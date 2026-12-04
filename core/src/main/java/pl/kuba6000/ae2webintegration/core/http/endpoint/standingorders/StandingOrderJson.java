@@ -59,7 +59,7 @@ public final class StandingOrderJson {
      * use count, {@code all} and {@code any} use children, {@code not} uses child.
      *
      * @param type        {@code stockBelow}, {@code stockAtLeast}, {@code stockRatioBelow}, {@code stockRatioAtLeast},
-     *                    {@code idleCpusAtLeast}, {@code all}, {@code any} or
+     *                    {@code idleCpusAtLeast}, {@code idlePlayerCpusAtLeast}, {@code all}, {@code any} or
      *                    {@code not}
      * @param resource    resource whose stored amount is compared
      * @param amount      quantity compared with the stored amount, at least 1

@@ -1234,7 +1234,7 @@ const translations: Dictionaries = {
         UNAUTHORIZED: 'Sesja wygasła. Powrót do logowania…',
         TOO_MANY_REQUESTS: 'Zbyt wiele zapytań. Poczekaj przed ponowieniem.',
         SERVER_BUSY: 'Serwer jest zajęty. Spróbuj ponownie.',
-        STANDING_ORDERS_UNAVAILABLE: 'Stałe zamówienia są niedostępne na tym serwerze.',
+        STANDING_ORDERS_UNAVAILABLE: 'Zlecenia stałe są niedostępne na tym serwerze.',
         SERVER_STOPPING: 'Serwer jest zatrzymywany.',
         TIMEOUT: 'Upłynął czas oczekiwania.',
         CSRF_REJECTED: 'Serwer odrzucił żądanie jako niebezpieczne. Odśwież stronę i spróbuj ponownie.',

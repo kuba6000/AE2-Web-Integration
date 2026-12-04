@@ -46,8 +46,8 @@ public final class StandingOrderValidator {
     }
 
     /**
-     * Checks that the server supports the crafting options the definition enables, for creating or editing a
-     * definition and for the engine to judge a stored one.
+     * Checks that the server supports the crafting options and CPU selection modes the definition uses, for creating or
+     * editing a definition and for the engine to judge a stored one.
      *
      * @param capabilities server-wide native features; an option is accepted only when its capability is true
      */
@@ -60,8 +60,32 @@ public final class StandingOrderValidator {
                 throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
             requireUnfilteredCpuCounts(definition.trigger(), "trigger");
         }
-        CraftingOptions options = definition.action()
-            .options();
+        validateCraftingOptions(
+            definition.action()
+                .options(),
+            capabilities);
+    }
+
+    /** Checks server support for an action supplied by a partial edit. */
+    public static void validateActionCapabilities(@NotNull CraftAction action,
+        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
+        if (action.cpu()
+            .machineOnly() && !Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
+            throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
+        }
+        validateCraftingOptions(action.options(), capabilities);
+    }
+
+    /** Checks server support for a trigger supplied by a partial edit. */
+    public static void validateTriggerCapabilities(@NotNull Condition trigger,
+        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
+        if (!Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
+            requireUnfilteredCpuCounts(trigger, "trigger");
+        }
+    }
+
+    private static void validateCraftingOptions(@NotNull CraftingOptions options,
+        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
         if (options.lightMode() && !Boolean.TRUE.equals(capabilities.get(ServerCapability.CRAFTING_LIGHT_MODE))) {
             throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.options.lightMode");
         }

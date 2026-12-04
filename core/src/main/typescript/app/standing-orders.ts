@@ -186,6 +186,7 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
     }
     function cancel() {
         generation++;
+        clearTimeout(settle);
         cancelRead();
     }
     function clearListing() {

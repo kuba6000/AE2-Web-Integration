@@ -711,7 +711,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         @Nullable IAECraftingJob plan, long now) {
         // Another order's edit or a timer can wake this one before a throttled manual read arrives.
         if (order.manualRunGeneration == grid.stockGeneration) {
-            setStatus(order, StandingOrderStatus.WAITING_FOR_STOCK, null, now);
+            if (grid.baseline == null && grid.stockFailed) {
+                waitForStock(order, StandingOrderReason.READ_FAILED, now);
+            } else {
+                setStatus(order, StandingOrderStatus.WAITING_FOR_STOCK, null, now);
+            }
             return;
         }
         // Gated on the time, not the status: an outage or a disable in between must not end the cooldown early.

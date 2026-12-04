@@ -1928,6 +1928,24 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void manualRunReportsReadFailureWhenStockIsInvalidatedBeforeReadArrives() {
+        grid.addCpu();
+        grid.stock("so-plastic", 1000);
+        grid.craftable("so-plastic");
+        StableKey order = post("Keep plastic", below("so-plastic", 100), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        assertEquals(IDLE, status(order));
+
+        grid.failReads = true;
+        engine.requestRun(gridKey, order);
+        tick(30_000);
+        tick(0);
+        assertEquals(WAITING_FOR_STOCK, status(order));
+        assertEquals(StandingOrderReason.READ_FAILED, snapshot(order).reason());
+    }
+
+    @Test
     void aJobOfAnotherResourceIsForgottenWhenAnOrderIsRedirected() {
         OrderGrid.Cpu cpu = grid.addCpu();
         grid.stock("so-plastic", 100);

@@ -1037,6 +1037,21 @@ class StandingOrderHttpTest {
     }
 
     @Test
+    void partialPatchRejectsUnsupportedTriggerCapability() throws Exception {
+        StandingOrderStore.Valid stored = seed("A", true, plate.web$getKey());
+        assertRejected(
+            request(
+                "PATCH",
+                orders + "/" + stored.key(),
+                OWNER,
+                "{\"trigger\":{\"type\":\"idlePlayerCpusAtLeast\",\"count\":1}}"),
+            HTTP_BAD_REQUEST,
+            "INVALID_STANDING_ORDER",
+            "CAPABILITY_UNAVAILABLE",
+            "trigger.type");
+    }
+
+    @Test
     void aCraftingOptionIsAcceptedOnceTheServerSupportsIt() throws Exception {
         JsonObject body = platesBelow(
             definition -> object(definition, "action", "options").addProperty("lightMode", true));

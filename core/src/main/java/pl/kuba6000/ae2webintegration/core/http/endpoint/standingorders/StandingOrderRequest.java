@@ -213,18 +213,26 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
      *
      * @throws InvalidStandingOrderException the definition violates the format, a limit or the capabilities
      */
-    private @NotNull StandingOrderDefinition parse(@NotNull StandingOrderJson.Definition body,
-        boolean checkCapabilities) throws InvalidStandingOrderException {
+    private @NotNull StandingOrderDefinition parse(@NotNull StandingOrderJson.Definition body, boolean checkTrigger,
+        boolean checkAction) throws InvalidStandingOrderException {
         StandingOrderDefinition definition = StandingOrderMapping.decode(body);
-        if (checkCapabilities)
+        if (checkTrigger && checkAction) {
             StandingOrderValidator.validateCapabilities(definition, AE2Controller.AE2Interface.web$getCapabilities());
+        } else if (checkAction) {
+            StandingOrderValidator
+                .validateActionCapabilities(definition.action(), AE2Controller.AE2Interface.web$getCapabilities());
+        } else if (checkTrigger) {
+            StandingOrderValidator
+                .validateTriggerCapabilities(definition.trigger(), AE2Controller.AE2Interface.web$getCapabilities());
+        }
         return definition;
     }
 
     /**
      * The stored definition with the changes applied, parsed like a submitted one. Server capabilities are checked
      * only for what the change supplies: an order stored with an option the server no longer supports can still be
-     * renamed or switched off, but a supplied action or a repair of an unreadable order must be supported.
+     * renamed or switched off, but a supplied trigger, a supplied action or a repair of an unreadable order must be
+     * supported.
      */
     protected final @NotNull StandingOrderDefinition merged(@NotNull StandingOrderStore.Entry current,
         @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
@@ -232,13 +240,14 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
         return parse(
             StandingOrderMapping
                 .merge(current instanceof StandingOrderStore.Valid valid ? valid.definition() : null, changes),
+            changes.trigger() != null || !stored,
             changes.action() != null || !stored);
     }
 
     /** Parses the submitted definition; answers and returns null if it is refused. */
     protected final @Nullable StandingOrderDefinition definition(@NotNull StandingOrderJson.Definition body) {
         try {
-            return parse(body, true);
+            return parse(body, true, true);
         } catch (InvalidStandingOrderException invalid) {
             reject(invalid);
             return null;

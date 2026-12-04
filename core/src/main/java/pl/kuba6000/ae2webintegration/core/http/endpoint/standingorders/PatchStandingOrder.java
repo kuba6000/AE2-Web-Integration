@@ -49,7 +49,7 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * @response 500 {@link ErrorResponse} INTERNAL_ERROR: unexpected server error.
  * @response 503 {@link ErrorResponse} STANDING_ORDERS_UNAVAILABLE or SERVER_STOPPING: orders could not be loaded or the
  *           server is stopping.
- * @responseExample 400 {"status":"INVALID_STANDING_ORDER","data":{"reason":"NAME_LENGTH","path":""}}
+ * @responseExample 400 {"status":"INVALID_STANDING_ORDER","data":{"reason":"NAME_LENGTH","path":"name"}}
  * @responseExample 401 {"status":"UNAUTHORIZED","data":null}
  * @responseExample 403 {"status":"STANDING_ORDERS_DISABLED","data":null}
  * @responseExample 404 {"status":"STANDING_ORDER_NOT_FOUND","data":null}

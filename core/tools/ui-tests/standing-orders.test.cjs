@@ -482,6 +482,29 @@ test('a stale refresh aborted by an icon setting change neither overwrites state
     );
 });
 
+test('blocking the listing cancels any pending settle refresh', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let reads = 0;
+    const terminal = await app(t, {
+        standingOrders: async () => {
+            reads++;
+            if (reads === 1) return listing([order('o1')]);
+            throw Object.assign(new Error('forbidden'), { status: 'NO_PERMISSIONS' });
+        },
+        runStandingOrder: async () => null
+    });
+    terminal.route(listRoute);
+    await terminal.refresh();
+    assert.equal(reads, 1);
+    await terminal.standingOrders.run('o1');
+    await terminal.standingOrders.refresh();
+    assert.equal(terminal.state.standingOrders.status, 'error');
+    const readsAtError = reads;
+    t.mock.timers.tick(2000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads, readsAtError, 'cancelled settle timer must not read a blocked grid');
+});
+
 test('item picks retain names without installing live icon references in the standing order catalogue', async (t) => {
     const saved = { itemKey: 'iron', displayName: 'Iron', icon: { page: 0, x: 0, y: 0 } };
     const live = { itemKey: 'iron', displayName: 'Iron (live)', icon: { page: 0, x: 64, y: 0 } };
