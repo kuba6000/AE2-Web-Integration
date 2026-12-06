@@ -106,6 +106,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private final Set<OrderState> calculating = new LinkedHashSet<>();
     private final Map<StableKey, CpuView> cpuViews = new HashMap<>();
     private ConfigSettings.StandingOrders config;
+    private int calculationLimit;
     private long epoch;
     private long nextSweep;
     private @Nullable Map<ServerCapability, Boolean> tickCapabilities;
@@ -126,6 +127,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         this.capabilities = capabilities;
         this.nanoClock = nanoClock;
         config = settings.get();
+        calculationLimit = config.maxCalculationsInFlightPerGrid;
         coordinator.setStockListener(this);
     }
 
@@ -216,6 +218,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
      */
     public void tick(long nowMillis) {
         guarded("settings", () -> config = settings.get());
+        boolean capacityIncreased = config.maxCalculationsInFlightPerGrid > calculationLimit;
+        calculationLimit = config.maxCalculationsInFlightPerGrid;
         tickCapabilities = null;
         epoch++;
         guarded("inbox", () -> drainInbox(nowMillis));
@@ -223,6 +227,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (sweep) nextSweep = nowMillis + SWEEP_MILLIS;
         for (GridState grid : grids.values()) {
             if (sweep || grid.pending) guarded("grid sync", () -> syncGrid(grid, nowMillis));
+            if (capacityIncreased) wakeCalculation(grid);
         }
         guarded("calculations", () -> pollCalculations(nowMillis));
         guarded("timers", () -> fireTimers(nowMillis));
@@ -359,6 +364,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         timers.removeIf(timer -> timer.order() == order);
         GridState grid = grids.get(gridKey);
         grid.orders.remove(order);
+        grid.waitingCalculations.remove(order);
+        wakeCalculation(grid);
         if (grid.orders.isEmpty()) {
             coordinator.releaseStock(gridKey);
             grids.remove(gridKey);
@@ -611,6 +618,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             cancelCalculation(order, now);
             fail(order, StandingOrderStatus.SUBMIT_FAILED, Cause.of(StandingOrderReason.UNEXPECTED_ERROR), now);
         }
+        if (order.status != StandingOrderStatus.QUEUED) grid.waitingCalculations.remove(order);
+        wakeCalculation(grid);
         publish(order, grid);
     }
 
@@ -865,10 +874,14 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private void beginCalculation(OrderState order, GridState grid, StockBaseline baseline,
         StandingOrderDefinition definition, IAEGrid live, IAECraftingGrid crafting, IAEKey resource, long amount,
         long now) {
-        if (grid.inFlight >= config.maxCalculationsInFlightPerGrid) {
+        if (grid.inFlight >= calculationLimit
+            || !grid.waitingCalculations.isEmpty() && grid.waitingCalculations.iterator()
+                .next() != order) {
+            grid.waitingCalculations.add(order);
             setStatus(order, StandingOrderStatus.QUEUED, Cause.of(StandingOrderReason.CALCULATION_SLOTS_FULL), now);
             return;
         }
+        grid.waitingCalculations.remove(order);
         order.calculation = crafting.web$beginCraftingJob(
             live,
             resource,
@@ -1020,8 +1033,15 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         calculating.remove(order);
         if (grid == null) return;
         grid.inFlight--;
-        for (OrderState waiting : grid.orders) {
-            if (waiting.status == StandingOrderStatus.QUEUED) enqueue(waiting);
+        wakeCalculation(grid);
+    }
+
+    /** Wake one FIFO waiter; after its guards run, evaluation passes unused capacity to the next one. */
+    private void wakeCalculation(GridState grid) {
+        if (grid.inFlight < calculationLimit && !grid.waitingCalculations.isEmpty()) {
+            enqueue(
+                grid.waitingCalculations.iterator()
+                    .next());
         }
     }
 
@@ -1200,6 +1220,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
         private final StableKey key;
         private final List<OrderState> orders = new ArrayList<>();
+        private final Set<OrderState> waitingCalculations = new LinkedHashSet<>();
         private final Set<StableKey> referenced = new HashSet<>();
         private @Nullable Availability availability;
         /**

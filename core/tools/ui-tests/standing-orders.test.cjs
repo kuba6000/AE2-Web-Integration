@@ -446,6 +446,40 @@ test('an unconfirmed create keeps saving locked until the follow-up read finishe
     assert.equal(terminal.state.standingOrders.editor.formError, 'standingOrderCreateUnconfirmed');
 });
 
+test('changing icon preferences during an uncertain create waits for a replacement reconciliation read', async (t) => {
+    let creates = 0;
+    const pendingReads = [];
+    const terminal = await app(t, {
+        standingOrders: (_grid, signal) => {
+            if (creates === 0) return Promise.resolve(listing([order('existing')]));
+            return new Promise((resolve, reject) => {
+                pendingReads.push(resolve);
+                signal.addEventListener('abort', () =>
+                    reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+                );
+            });
+        },
+        createStandingOrder: async () => {
+            creates++;
+            throw Object.assign(new Error('reply lost'), { status: 'NETWORK_ERROR' });
+        }
+    });
+    terminal.route(newIronRoute);
+    await terminal.refresh();
+    fillNewOrder(terminal);
+    const saving = terminal.standingOrders.save();
+    await new Promise((resolve) => setImmediate(resolve));
+    terminal.displayIcons(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(terminal.state.standingOrders.editor.saving, true, 'an aborted read cannot confirm the create result');
+    assert.equal(pendingReads.length, 2, 'the cancelled reconciliation is replaced');
+    await terminal.standingOrders.save();
+    assert.equal(creates, 1, 'retry stays blocked while the replacement read is pending');
+    pendingReads[1](listing([order('existing'), order('created')]));
+    await saving;
+    assert.equal(terminal.state.standingOrders.editor.saving, false);
+    assert.equal(terminal.state.standingOrders.editor.formError, 'standingOrderCreateUnconfirmed');
+});
 test('a stale refresh aborted by an icon setting change neither overwrites state nor breaks single-flight', async (t) => {
     let calls = 0;
     const resolvers = [];

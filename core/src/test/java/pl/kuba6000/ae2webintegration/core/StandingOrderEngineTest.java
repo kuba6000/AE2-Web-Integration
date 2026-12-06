@@ -1686,6 +1686,112 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void freeingOneCalculationSlotOnlyChecksTheNextWaitingOrder() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        List<StableKey> posted = new ArrayList<>();
+        for (int index = 0; index < 8; index++) {
+            posted.add(post("Order " + index, below("so-plastic", 1000), fixed("so-plastic", index + 1)));
+        }
+        tick(0);
+        tick(1000);
+        assertEquals(1, grid.calculations.size());
+        for (int index = 1; index < posted.size(); index++) assertEquals(QUEUED, status(posted.get(index)));
+        for (int completed = 0; completed < posted.size() - 1; completed++) {
+            int queries = grid.emitterQueries;
+            grid.calculations.get(completed).future.complete(new FakeJob(true));
+            tick(0);
+            assertEquals(completed + 2, grid.calculations.size());
+            assertEquals(CALCULATING, status(posted.get(completed + 1)));
+            assertEquals(queries + 1, grid.emitterQueries, "Only the next slot holder needs native guards");
+        }
+    }
+
+    @Test
+    void calculationWaitersKeepArrivalOrderWhenAnEarlierDefinitionIsEnabledLater() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey late = post("Later", below("so-plastic", 1000), fixed("so-plastic", 3), false, 0);
+        post("Running", below("so-plastic", 1000), fixed("so-plastic", 1));
+        StableKey waiting = post("Waiting", below("so-plastic", 1000), fixed("so-plastic", 2));
+        tick(0);
+        tick(1000);
+        post(late, "Later", below("so-plastic", 1000), fixed("so-plastic", 3), true, 0);
+        tick(0);
+        assertEquals(QUEUED, status(late));
+        grid.calculations.get(0).future.complete(new FakeJob(true));
+        tick(0);
+        assertEquals(CALCULATING, status(waiting));
+        assertEquals(QUEUED, status(late));
+        assertEquals(2, grid.calculations.get(1).amount);
+    }
+
+    @Test
+    void aWaitingOrderThatFailsANativeGuardPassesTheFreeSlotToTheNextOrder() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.stock("so-circuit", 100);
+        grid.craftable("so-circuit");
+        post("Running", below("so-plastic", 1000), fixed("so-plastic", 1));
+        StableKey skipped = post("Emitter", below("so-circuit", 1000), fixed("so-circuit", 2));
+        StableKey waiting = post("Waiting", below("so-plastic", 1000), fixed("so-plastic", 3));
+        tick(0);
+        tick(1000);
+        assertEquals(QUEUED, status(skipped));
+        grid.emitters.add(new ItemIdentityRequestTest.Resource("so-circuit", 0, true));
+        grid.calculations.get(0).future.complete(new FakeJob(true));
+        tick(0);
+        assertEquals(UNAVAILABLE, status(skipped));
+        assertEquals(StandingOrderReason.EMITTER_BACKED, snapshot(skipped).reason());
+        assertEquals(CALCULATING, status(waiting));
+        assertEquals(3, grid.calculations.get(1).amount);
+    }
+
+    @Test
+    void deletedAndDisabledWaitersDoNotHoldCalculationCapacity() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        post("Running", below("so-plastic", 1000), fixed("so-plastic", 1));
+        StableKey deleted = post("Deleted", below("so-plastic", 1000), fixed("so-plastic", 2));
+        StableKey disabled = post("Disabled", below("so-plastic", 1000), fixed("so-plastic", 3));
+        StableKey waiting = post("Waiting", below("so-plastic", 1000), fixed("so-plastic", 4));
+        tick(0);
+        tick(1000);
+        engine.postDeletion(gridKey, deleted);
+        post(disabled, "Disabled", below("so-plastic", 1000), fixed("so-plastic", 3), false, 0);
+        grid.calculations.get(0).future.complete(new FakeJob(true));
+        tick(0);
+        assertNull(engine.snapshot(deleted));
+        assertEquals(DISABLED, status(disabled));
+        assertEquals(CALCULATING, status(waiting));
+        assertEquals(2, grid.calculations.size());
+        assertEquals(4, grid.calculations.get(1).amount);
+    }
+
+    @Test
+    void increasingTheCalculationLimitWakesOnlyTheAdditionalCapacity() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        for (int index = 0; index < 5; index++) {
+            post("Order " + index, below("so-plastic", 1000), fixed("so-plastic", index + 1));
+        }
+        tick(0);
+        tick(1000);
+        int queries = grid.emitterQueries;
+        settings.maxCalculationsInFlightPerGrid = 3;
+        tick(0);
+        assertEquals(3, grid.calculations.size());
+        assertEquals(queries + 2, grid.emitterQueries);
+        tick(0);
+        assertEquals(queries + 2, grid.emitterQueries, "An unchanged limit must not wake blocked waiters");
+    }
+
+    @Test
     void evaluationIsBoundedByTheTickBudgetAndKeepsArrivalOrder() {
         long[] nanos = { 0 };
         clock = () -> nanos[0] += 400_000;

@@ -776,9 +776,22 @@ test('a modified click on a link leaves a dirty editor alone without asking', as
         await dialog.dismiss();
     });
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft name');
-    const popup = page.context().waitForEvent('page');
-    await page.getByRole('link', { name: 'Back to standing orders' }).click({ modifiers: ['Shift'] });
-    await (await popup).close();
+    const back = page.getByRole('link', { name: 'Back to standing orders' });
+    // Observe the application's handling, then suppress the browser's own new-window action.
+    const intercepted = await back.evaluate((link) => {
+        let intercepted;
+        window.addEventListener(
+            'click',
+            (event) => {
+                intercepted = event.defaultPrevented;
+                event.preventDefault();
+            },
+            { once: true }
+        );
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+        return intercepted;
+    });
+    assert.equal(intercepted, false);
     assert.equal(questions.length, 0);
     assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Draft name');
 });

@@ -116,7 +116,7 @@ const optionLabels: Record<string, string> = {
 
 /**
  * Why an order has its status, as text: the translated reason (null when there is none or this version does not
- * know it), the crafting system's own error message as it came, and one line per missing ingredient.
+ * know it), and the crafting system's own error message as it came.
  */
 export function statusExplanation(
     runtime: ReadonlyData<StandingOrderRuntime>,
@@ -139,10 +139,7 @@ export function statusExplanation(
             reason !== null && Object.hasOwn(statusReasons, reason)
                 ? t(`standingOrderStatusReason_${reason}`, { resource: plainMinecraftText(resourceName), option })
                 : null,
-        submitError: runtime.submitError,
-        missing: runtime.missing.map((entry) =>
-            t('standingOrderMissingIngredient', { amount: entry.amount, name: plainMinecraftText(entry.displayName) })
-        )
+        submitError: runtime.submitError
     };
 }
 
@@ -186,7 +183,6 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
     }
     function cancel() {
         generation++;
-        clearTimeout(settle);
         cancelRead();
     }
     function clearListing() {
@@ -273,6 +269,7 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
             editor.status = 'missing';
     }
     function block(error: string | null) {
+        clearTimeout(settle);
         cancel();
         clearListing();
         if (error === 'NO_PERMISSIONS' || (error !== null && gridGone.includes(error))) {
@@ -522,7 +519,12 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
                 // The create may have committed; keep saving locked until the follow-up read finishes.
                 changed();
                 try {
-                    await refresh(false, true);
+                    let checkedRead: number;
+                    do {
+                        checkedRead = readGeneration;
+                        await refresh(false, true);
+                        // Icon changes cancel reads independently of saves. Their replacement must also settle.
+                    } while (state.editor === editor && state.status === 'ready' && checkedRead !== readGeneration);
                     if (state.editor === editor && state.orders.some((entry) => !known.has(entry.orderKey))) {
                         editor.formError = 'standingOrderCreateUnconfirmed';
                     }

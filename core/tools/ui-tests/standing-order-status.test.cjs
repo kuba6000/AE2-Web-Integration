@@ -67,26 +67,6 @@ for (const language of ['en', 'pl']) {
         assert.ok(ambiguous.includes('Certus Quartz') && !ambiguous.includes('§'), ambiguous);
         assert.ok(texts[reasons.indexOf('CAPABILITY_UNAVAILABLE')].includes(locale.common('craftingLightMode')));
     });
-
-    test(`missing ingredients are listed by name and amount (${language})`, async () => {
-        const [{ statusExplanation }, { createI18n }] = await modules;
-        const locale = createI18n().forLanguage(language);
-        const { missing } = statusExplanation(
-            runtime({
-                status: 'BLOCKED_MISSING',
-                reason: 'MISSING_INGREDIENTS',
-                missing: [
-                    { resource: 'redstone', displayName: 'Redstone', amount: 12000 },
-                    { resource: null, displayName: 'Mystery Dust', amount: 3 }
-                ]
-            }),
-            {},
-            locale
-        );
-        assert.equal(missing.length, 2);
-        assert.ok(missing[0].includes('Redstone') && missing[0].includes(locale.number(12000)), missing[0]);
-        assert.ok(missing[1].includes('Mystery Dust') && missing[1].includes('3'), missing[1]);
-    });
 }
 
 test('the crafting system error is passed on as it came, and an unknown or absent reason adds no text', async () => {
