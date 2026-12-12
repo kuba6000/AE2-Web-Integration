@@ -202,6 +202,20 @@ class StorageCaptureTest {
     }
 
     @Test
+    void anExtraFullReadDoesNotActivatePerTransferTracking() {
+        IAEGrid grid = grid();
+        try (StorageCapture capture = new StorageCapture(grid, 1, false)) {
+            capture.setStockDemand(StorageCapture.StockDemand.NONE);
+            assertTrue(
+                capture.observe(grid, 1, true)
+                    .full());
+            AtomicInteger copies = new AtomicInteger();
+            capture.markChanged(resource(copies));
+            assertEquals(0, copies.get());
+        }
+    }
+
+    @Test
     void idleFlowCaptureReleasesDrainedResourcesAndReconcilesWhenStockReturns() {
         IAEKey item = resource(new AtomicInteger());
         List<IAEKey> craftables = new ArrayList<>(Collections.singletonList(item));

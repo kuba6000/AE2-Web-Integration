@@ -236,6 +236,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         for (IAEGrid grid : grids) {
             Binding known = byGrid.get(grid);
             if (backingOff(known, nowMillis)) {
+                updateStockDemand(known, nowMillis);
                 present.add(known.key);
                 continue;
             }

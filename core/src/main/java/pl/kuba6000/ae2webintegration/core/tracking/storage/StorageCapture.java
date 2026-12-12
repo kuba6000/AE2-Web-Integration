@@ -272,7 +272,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         if (!isProducerThread()) throw new IllegalStateException("Native observation requires the producer thread");
         if (closed) throw new IllegalStateException("Storage capture is closed");
         if (absoluteDepth != 0) throw new IllegalStateException("Native stock refresh is incomplete");
-        if (stockDemand == StockDemand.NONE) setStockDemand(StockDemand.LIVE);
+        if (stockDemand == StockDemand.NONE) setStockDemand(StockDemand.SAMPLED);
         boolean requested = reconcile.getAndSet(false);
         boolean complete = full || requested;
         List<StorageObservation.Row> rows = new ArrayList<>();

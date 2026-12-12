@@ -394,12 +394,13 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
-    void onlyLiveViewersNeedPerTransferStockChanges(boolean history) throws Exception {
+    void onlyLiveViewersNeedPerTransferStockChanges(boolean history) {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("sample-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710111, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
-        GRID_IDENTITIES.getPersistentData(key)
-            .getSettings()
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
+        assertNotNull(data);
+        data.getSettings()
             .setStorageTracked(history);
         AtomicInteger admissions = new AtomicInteger();
         ItemIdentityRequestTest.Resource transientItem = new ItemIdentityRequestTest.Resource("transient", 1, false) {
@@ -2114,6 +2115,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 cause,
                 assertThrows(IllegalStateException.class, () -> coordinator.observeForViewer(grid, 1500)));
             coordinator.tick(TestGridFixtures.ae(grid), 12000);
+            StorageCapture capture = grid.web$getStorageCapture();
+            assertNotNull(capture);
+            capture.markChanged(broken);
+            assertEquals(1, attempts.get(), "An expired viewer must stop capturing changes even during backoff");
             assertSame(
                 cause,
                 assertThrows(IllegalStateException.class, () -> coordinator.observeForViewer(grid, 13000)));
