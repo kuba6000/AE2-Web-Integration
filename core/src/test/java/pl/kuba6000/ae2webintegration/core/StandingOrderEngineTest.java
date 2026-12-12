@@ -373,10 +373,14 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void machineOrdersUseTheLargestEligibleCpuAndCanReserveIdlePlayerCapacity() {
+    void machineOrdersPreferTheSmallestFittingDedicatedCpuAndCanReservePlayerCapacity() {
         capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
         OrderGrid.Cpu mixed = grid.addCpu();
         mixed.mode = CpuSelectionMode.ALL;
+        mixed.storage = 64;
+        OrderGrid.Cpu large = grid.addCpu();
+        large.mode = CpuSelectionMode.AUTOMATION_ONLY;
+        large.storage = 512;
         OrderGrid.Cpu small = grid.addCpu();
         small.mode = CpuSelectionMode.AUTOMATION_ONLY;
         small.storage = 8;
@@ -395,7 +399,7 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         tick(1000);
         assertEquals(IDLE, status(order));
-        mixed.mode = CpuSelectionMode.PLAYER_ONLY;
+        grid.addCpu().mode = CpuSelectionMode.PLAYER_ONLY;
         tick(MINUTE);
         assertEquals(CALCULATING, status(order));
         FakeJob plan = new FakeJob(false);
@@ -405,6 +409,13 @@ class StandingOrderEngineTest extends GridTestScope {
         assertSame(machine, grid.submissions.get(0).target);
         assertTrue(grid.submissions.get(0).machine);
         assertEquals(CraftingRequester.Source.STANDING_ORDER, grid.submissions.get(0).requester.source());
+        assertEquals(
+            machine.web$getKey(),
+            snapshot(order).activeCpuKey(),
+            "Submission identifies the CPU before its output is visible");
+        machine.craft("so-plastic");
+        tick(MINUTE);
+        assertEquals(CRAFTING, status(order));
     }
 
     @Test
@@ -440,7 +451,7 @@ class StandingOrderEngineTest extends GridTestScope {
     // ----- Failures and backoff -----
 
     @Test
-    void machineOrdersCanUseMixedCpusButNeverPlayerOnlyCapacity() {
+    void machineOrdersBackOffUntilAMixedCpuFitsAndNeverUsePlayerOnlyCapacity() {
         capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
         OrderGrid.Cpu machine = grid.addCpu();
         machine.mode = CpuSelectionMode.ALL;
@@ -478,6 +489,12 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(2, grid.calculations.size());
         assertTrue(grid.submissions.isEmpty());
         machine.storage = 128;
+        OrderGrid.Cpu tooSmall = grid.addCpu();
+        tooSmall.mode = CpuSelectionMode.AUTOMATION_ONLY;
+        tooSmall.storage = 32;
+        OrderGrid.Cpu large = grid.addCpu();
+        large.mode = CpuSelectionMode.ALL;
+        large.storage = 512;
         grid.calculations.get(1).future.complete(plan);
         tick(0);
         assertSame(machine, grid.submissions.get(0).target);

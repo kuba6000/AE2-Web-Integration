@@ -288,7 +288,8 @@ that lack ingredients or fail are retried with a growing delay, from 30 seconds 
 list shows the status, the reason and the largest missing ingredients.
 
 On GTNH, Forge 1.20.1 and NeoForge 1.21.1 new orders default to CPUs that accept machine jobs,
-including mixed CPUs. You can also use any CPU that accepts player jobs or select one by name.
+including mixed CPUs. The order picks the smallest machine-only CPU that fits the plan, then
+tries mixed CPUs if needed. You can also use any CPU that accepts player jobs or select one by name.
 Forge 1.12.2 has no native CPU modes and defaults to automatic player selection. The separate
 player-only idle condition counts only free CPUs dedicated to players.
 

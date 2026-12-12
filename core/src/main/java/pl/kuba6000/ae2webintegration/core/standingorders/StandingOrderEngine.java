@@ -887,8 +887,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         StandingOrderReason unavailable = null;
         if (action.cpu()
             .machine()) {
-            target = cpus.machine;
-            if (target == null) unavailable = StandingOrderReason.NO_IDLE_MACHINE_CPU;
+            if (cpus.dedicated.isEmpty() && cpus.mixed.isEmpty()) unavailable = StandingOrderReason.NO_IDLE_MACHINE_CPU;
         } else if (selected == null) {
             if (cpus.eligibleIdle == 0) {
                 unavailable = Boolean.TRUE.equals(capabilities().get(ServerCapability.CPU_SELECTION_MODE))
@@ -926,15 +925,17 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         boolean oversizedRatioPlan = action.amount() instanceof AmountPolicy.FillToRatio
             && order.plannedAmount > amount.amount();
         if (plan != null && !oversizedRatioPlan) {
-            // No idle CPU accepting machine jobs is larger. Drop the plan and back off before calculating it again.
             if (action.cpu()
-                .machine() && target.web$getAvailableStorage() < plan.web$getByteTotal()) {
-                fail(
-                    order,
-                    StandingOrderStatus.SUBMIT_FAILED,
-                    Cause.of(StandingOrderReason.MACHINE_CPU_TOO_SMALL),
-                    now);
-                return;
+                .machine()) {
+                target = cpus.machineFor(plan.web$getByteTotal());
+                if (target == null) {
+                    fail(
+                        order,
+                        StandingOrderStatus.SUBMIT_FAILED,
+                        Cause.of(StandingOrderReason.MACHINE_CPU_TOO_SMALL),
+                        now);
+                    return;
+                }
             }
             submit(order, definition, live, crafting, plan, target, now);
         } else {
@@ -993,21 +994,24 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         // The submission changed the CPUs; later orders of this tick must not count on the earlier picture.
-        cpuViews.remove(order.grid);
+        CpuView cpus = cpuViews.remove(order.grid);
         order.lastSubmittedAmount = order.plannedAmount;
         order.failures = 0;
         order.backoffUntil = 0;
-        CpuView cpus = cpuView(grids.get(order.grid), live);
-        order.activeCraft = cpus.activeCraft(
-            definition.action()
-                .resource(),
-            now);
+        // A targeted submission identifies its CPU even before AE2 exposes the output.
+        if (target == null) {
+            cpus = cpuView(grids.get(order.grid), live);
+            target = cpus.finalOutputs.get(
+                definition.action()
+                    .resource());
+        }
+        order.activeCraft = cpus.activeCraft(target, now);
         updateCraftingStatus(order, order.activeCraft, now);
     }
 
     private boolean waitForExistingCraft(OrderState order, CpuView cpus, StableKey resource, long now) {
         if (!cpus.finalOutputs.containsKey(resource)) return false;
-        order.activeCraft = cpus.activeCraft(resource, 0);
+        order.activeCraft = cpus.activeCraft(cpus.finalOutputs.get(resource), 0);
         updateCraftingStatus(order, order.activeCraft, now);
         return true;
     }
@@ -1240,8 +1244,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private final Map<StableKey, ICraftingCPUCluster> finalOutputs = new HashMap<>();
         private int eligibleIdle;
         private int playerOnlyIdle;
-        /** Largest idle CPU accepting machine jobs; if this one cannot fit the completed plan, none can. */
-        private @Nullable ICraftingCPUCluster machine;
+        private final List<ICraftingCPUCluster> dedicated = new ArrayList<>();
+        private final List<ICraftingCPUCluster> mixed = new ArrayList<>();
         private final Map<StableKey, ICraftingCPUCluster> byKey = new LinkedHashMap<>();
 
         private static CpuView read(IAECraftingGrid crafting) {
@@ -1260,15 +1264,36 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                         view.eligibleIdle++;
                         if (mode == CpuSelectionMode.PLAYER_ONLY) view.playerOnlyIdle++;
                     }
-                    if (cpu.web$acceptsMachineOrders() && (view.machine == null
-                        || cpu.web$getAvailableStorage() > view.machine.web$getAvailableStorage())) view.machine = cpu;
+                    if (cpu.web$acceptsMachineOrders()) {
+                        if (mode == CpuSelectionMode.AUTOMATION_ONLY) view.dedicated.add(cpu);
+                        else view.mixed.add(cpu);
+                    }
                 }
             }
             return view;
         }
 
-        private ActiveCraft activeCraft(StableKey resource, long submittedAt) {
-            ICraftingCPUCluster cpu = finalOutputs.get(resource);
+        /** Leave shared CPUs and larger capacities available to other requests whenever possible. */
+        private @Nullable ICraftingCPUCluster machineFor(long bytes) {
+            ICraftingCPUCluster cpu = smallestFit(dedicated, bytes);
+            return cpu != null ? cpu : smallestFit(mixed, bytes);
+        }
+
+        private static @Nullable ICraftingCPUCluster smallestFit(List<ICraftingCPUCluster> candidates, long bytes) {
+            ICraftingCPUCluster best = null;
+            long smallest = Long.MAX_VALUE;
+            for (ICraftingCPUCluster cpu : candidates) {
+                long capacity = cpu.web$getAvailableStorage();
+                if (capacity >= bytes && (best == null || capacity < smallest)) {
+                    best = cpu;
+                    smallest = capacity;
+                    if (capacity == bytes) break;
+                }
+            }
+            return best;
+        }
+
+        private ActiveCraft activeCraft(@Nullable ICraftingCPUCluster cpu, long submittedAt) {
             StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
             StableKey link = cpuKey != null && byKey.get(cpuKey) == cpu ? cpuKey : null;
             return new ActiveCraft(new WeakReference<>(cpu), link, submittedAt);
