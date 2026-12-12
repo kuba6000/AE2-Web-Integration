@@ -219,12 +219,12 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     public void jobEnded(@Nullable IAEGrid live, @NotNull ICraftingCPUCluster cpu) {
         if (live == null || grids.isEmpty()) return;
         GridState grid = grids.get(identities.getBoundKey(live));
-        if (grid == null || !grid.hasEnabledOrder) return;
+        if (grid == null) return;
         // A ready plan can run before followers, and the submitting order may already be gone.
         // Native completion normally fires while the CPU still exposes its output.
         StableKey output = null;
         try {
-            output = finalOutput(cpu);
+            if (grid.hasEnabledOrder) output = finalOutput(cpu);
         } catch (RuntimeException unavailable) {
             // Fall back to the last observed followers. Never interrupt native completion.
         }
@@ -235,16 +235,16 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
         for (OrderState order : grid.orders) {
             if (order.activeCraft == null || order.definition == null) continue;
-            ICraftingCPUCluster followed = order.activeCraft.cpu()
-                .get();
+            WeakReference<ICraftingCPUCluster> reference = order.activeCraft.cpu();
+            ICraftingCPUCluster followed = reference.get();
             if (followed != null && followed != cpu) continue;
+            // Even while every order is disabled, this CPU may be reused for a different job with the same output.
+            if (followed == cpu) reference.clear();
+            if (!grid.hasEnabledOrder) continue;
             StableKey resource = order.definition.action()
                 .resource();
             if (output == null) grid.finishedOutputs.add(resource);
             else if (!output.equals(resource)) continue;
-            // This CPU can start another job for the same output before the next tick.
-            order.activeCraft.cpu()
-                .clear();
             if (order.definition.enabled()) enqueue(order);
         }
     }

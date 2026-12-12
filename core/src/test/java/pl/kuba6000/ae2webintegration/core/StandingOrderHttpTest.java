@@ -1120,7 +1120,7 @@ class StandingOrderHttpTest {
     }
 
     @Test
-    void cpuReservationsRequireSelectionModesAndSurviveAStoredRoundTrip() throws Exception {
+    void machineOrdersRequireSelectionModesAndReturnTheCanonicalCpuType() throws Exception {
         JsonObject body = platesBelow(definition -> {
             definition.add("trigger", new JsonParser().parse("{\"type\":\"idlePlayerCpusAtLeast\",\"count\":1}"));
             object(definition, "action").add("cpu", new JsonParser().parse("{\"type\":\"machine\"}"));
@@ -1133,13 +1133,19 @@ class StandingOrderHttpTest {
             "action.cpu.type");
         cpuModesSupported.set(true);
         data(post(OWNER, body));
-        assertEquals(
-            body,
-            withoutNulls(
-                list(OWNER).getAsJsonArray("orders")
-                    .get(0)
-                    .getAsJsonObject()
-                    .get("definition")));
+        JsonObject legacy = new JsonParser().parse(body.toString())
+            .getAsJsonObject();
+        object(object(legacy, "action"), "cpu").addProperty("type", "machineOnly");
+        data(post(OWNER, legacy));
+        JsonArray orders = list(OWNER).getAsJsonArray("orders");
+        assertEquals(2, orders.size());
+        for (JsonElement order : orders) {
+            assertEquals(
+                body,
+                withoutNulls(
+                    order.getAsJsonObject()
+                        .get("definition")));
+        }
     }
 
     @Test

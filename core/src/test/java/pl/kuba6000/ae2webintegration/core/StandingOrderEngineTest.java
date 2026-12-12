@@ -30,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.bsideup.jabel.Desugar;
 
@@ -1734,8 +1736,9 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(now + 30_000, snapshot(order).nextCheckAt());
     }
 
-    @Test
-    void anOrderEnabledAgainAfterItsJobFinishedWhileItWasOffWaitsForAReadTakenAfterwardsButServesNoCooldown() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void reEnablingAfterCompletionRequiresFreshStockAndSkipsCooldown(boolean replacementJob) {
         // The network continues to track history while the order is off.
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
@@ -1756,7 +1759,9 @@ class StandingOrderEngineTest extends GridTestScope {
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 3600);
         tick(0);
         assertEquals(DISABLED, status(order));
+        if (replacementJob) engine.jobEnded(grid, cpu);
         cpu.finish();
+        if (replacementJob) cpu.craft("so-plastic");
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 3600);
         tick(0);
         assertEquals(WAITING_FOR_STOCK, status(order), "The stock read in hand may predate the end of the job");
@@ -1766,7 +1771,13 @@ class StandingOrderEngineTest extends GridTestScope {
 
         tick(1000);
         assertEquals(reads + 1, grid.storageReads, "The read it waits for is requested, not left to the next sample");
-        assertEquals(CALCULATING, status(order), "That read releases the order, and no cooldown was served");
+        if (replacementJob) {
+            assertEquals(WAITING_FOR_CRAFTING, status(order));
+            assertEquals(0, snapshot(order).craftingSince());
+            cpu.finish();
+            tick(MINUTE);
+        }
+        assertEquals(CALCULATING, status(order), "Fresh stock releases the order without a cooldown");
         assertEquals(2, grid.calculations.size());
     }
 
