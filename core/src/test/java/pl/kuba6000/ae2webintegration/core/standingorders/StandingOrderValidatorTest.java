@@ -59,7 +59,7 @@ class StandingOrderValidatorTest {
     void acceptsEveryConditionAndActionKind() {
         Condition trigger = new Condition.All(
             Arrays.asList(
-                new Condition.StockBelow(key(1), 1),
+                new Condition.StockRatioAtLeast(key(1), new StockRatio(key(3), 2, 3)),
                 new Condition.Any(
                     Arrays.asList(
                         new Condition.StockAtLeast(key(2), 1),
@@ -169,16 +169,17 @@ class StandingOrderValidatorTest {
 
     @Test
     void nonPositiveAmountsAreRejectedWherePathsPointAtTheField() {
-        InvalidStandingOrderException below = reject(definition(new Condition.StockBelow(key(1), 0)));
+        InvalidStandingOrderException below = reject(
+            definition(new Condition.Not(new Condition.StockAtLeast(key(1), 0))));
         assertEquals(Reason.AMOUNT_NOT_POSITIVE, below.reason());
-        assertEquals("trigger.amount", below.path());
+        assertEquals("trigger.child.amount", below.path());
         assertTrue(
             below.getMessage()
                 .contains("AMOUNT_NOT_POSITIVE"),
             below.getMessage());
         assertTrue(
             below.getMessage()
-                .contains("trigger.amount"),
+                .contains("trigger.child.amount"),
             below.getMessage());
 
         InvalidStandingOrderException atLeast = reject(

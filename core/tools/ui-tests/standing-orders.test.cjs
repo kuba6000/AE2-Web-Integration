@@ -12,7 +12,7 @@ const order = (orderKey, enabled = true) => ({
         name: orderKey,
         enabled,
         cooldownSeconds: 0,
-        trigger: { type: 'stockBelow', resource: 'iron', amount: 5, count: null, children: null, child: null },
+        trigger: { type: 'stockAtLeast', resource: 'iron', amount: 5, count: null, children: null, child: null },
         action: {
             resource: 'iron',
             amount: { type: 'fillTo', batch: null, target: 10, maxBatch: 10 },

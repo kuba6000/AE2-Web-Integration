@@ -82,24 +82,24 @@ public final class StandingOrderJson {
         @OptionalInput @Nullable Action action) {}
 
     /**
-     * One condition of a trigger, at most 32 conditions nested at most 4 levels deep. The type selects which other
-     * members apply: {@code stockBelow} and {@code stockAtLeast} use resource and amount. Stock ratio comparisons
-     * use resource, reference, numerator and denominator. {@code idleCpusAtLeast} and {@code idlePlayerCpusAtLeast}
-     * use count, {@code all} and {@code any} use children, {@code not} uses child.
+     * A trigger allows up to 32 conditions nested at most 4 levels deep. {@code stockAtLeast} uses resource
+     * and amount. {@code stockRatioAtLeast} uses resource, reference, numerator and denominator. Both idle CPU
+     * conditions use count. Groups use children. For a strict lower-than comparison, wrap the corresponding
+     * inclusive comparison in {@code not} as its child. Each wrapper counts as one condition.
      *
-     * @param type        {@code stockBelow}, {@code stockAtLeast}, {@code stockRatioBelow}, {@code stockRatioAtLeast},
+     * @param type        {@code stockAtLeast}, {@code stockRatioAtLeast},
      *                    {@code idleCpusAtLeast}, {@code idlePlayerCpusAtLeast}, {@code all}, {@code any} or
      *                    {@code not}
      * @param resource    resource whose stored amount is compared
      * @param amount      quantity compared with the stored amount, at least 1
      * @param count       idle crafting CPUs required, from 1 to 1024; the player-only filter also excludes mixed CPUs
      *                    and requires cpuSelectionMode
-     * @param reference   other resource whose observed stock is scaled for stockRatioBelow and stockRatioAtLeast
+     * @param reference   other resource whose observed stock is scaled for stockRatioAtLeast
      * @param numerator   positive multiplier of the reference stock
      * @param denominator positive divisor of the reference stock
      * @param children    conditions of a group, at least one
      * @param child       the condition a {@code not} negates
-     * @example type stockBelow
+     * @example type stockAtLeast
      * @example amount 1000
      */
     @Desugar

@@ -21,17 +21,6 @@ public interface Condition {
     @NotNull
     Truth evaluate(@NotNull ConditionInput input);
 
-    /** Stored amount of the resource is below {@code amount}. */
-    @Desugar
-    record StockBelow(@NotNull StableKey resource, long amount) implements Condition {
-
-        @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            OptionalLong stored = input.storedAmount(resource);
-            return stored.isPresent() ? Truth.of(stored.getAsLong() < amount) : Truth.UNKNOWN;
-        }
-    }
-
     /** Stored amount of the resource is at least {@code amount}. */
     @Desugar
     record StockAtLeast(@NotNull StableKey resource, long amount) implements Condition {
@@ -43,19 +32,18 @@ public interface Condition {
         }
     }
 
-    /** Compares stock with the scaled stock of another resource in the same observation. */
+    /** Stock meets or exceeds the scaled stock of another resource in the same observation. */
     @Desugar
-    record StockComparison(@NotNull StableKey resource, @NotNull StockRatio ratio, boolean atLeast)
-        implements Condition {
+    record StockRatioAtLeast(@NotNull StableKey resource, @NotNull StockRatio ratio) implements Condition {
 
         @Override
         public @NotNull Truth evaluate(@NotNull ConditionInput input) {
             OptionalLong actual = input.storedAmount(resource);
             OptionalLong reference = input.storedAmount(ratio.reference());
             if (!actual.isPresent() || !reference.isPresent()) return Truth.UNKNOWN;
-            boolean meetsTarget = BigInteger.valueOf(actual.getAsLong())
-                .compareTo(ratio.target(reference.getAsLong())) >= 0;
-            return Truth.of(atLeast == meetsTarget);
+            return Truth.of(
+                BigInteger.valueOf(actual.getAsLong())
+                    .compareTo(ratio.target(reference.getAsLong())) >= 0);
         }
     }
 

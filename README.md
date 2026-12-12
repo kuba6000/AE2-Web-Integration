@@ -250,9 +250,9 @@ topology change, the terminal loads a fresh snapshot automatically.
 
 ## Standing orders
 
-A standing order crafts a resource automatically. **Keep stocked** is the simple form: when stock falls
-below a low mark, craft up to a target. An order can also combine several conditions, met all or any:
-stock thresholds, stock ratios and counts of idle CPUs. Each of these conditions can be inverted.
+A standing order crafts a resource automatically. **Keep stocked** crafts up to a target when stock falls
+below a threshold. You can require all or any of several conditions. Choose **Stock**, **Stock proportion**
+or a count of idle CPUs, then select **Below** or **At least**. Only **At least** includes the threshold.
 **Condition 0** always applies, even with **Any**: no busy CPU on the network may already have the
 ordered resource as its final output.
 
@@ -263,10 +263,10 @@ editor or use **Refresh** to see resources added since you opened it.
 The editor keeps unsaved changes during a refresh. If another player changes the same part of an
 order before you save, the editor warns you and keeps your draft. Reopen the order to load their changes.
 
-To keep Infinity level with Hypogen, choose **Stock below a proportion of another resource**, compare Infinity to
-Hypogen using a multiplier of 1, and fill up to that same ratio with a maximum batch. With 80 Infinity and 120 Hypogen the
-shortfall is 40; a maximum batch of 24 orders 24. The condition and amount are independent: you can
-instead choose a fixed batch. Enter a decimal (such as 0.5 or 0,5) or an exact fraction (1/3) in
+To keep Infinity level with Hypogen, choose **Stock proportion** and **Below**. Compare Infinity to
+Hypogen using a multiplier of 1, and fill up to that same ratio with a maximum batch. With 80 Infinity and
+120 Hypogen the shortfall is 40. A maximum batch of 24 orders 24. You can also choose a fixed batch
+independently of the condition. Enter a decimal (such as 0.5 or 0,5) or an exact fraction (1/3) in
 the multiplier field. Ratio targets round up to a whole unit. Lite mode and ignoring missing ingredients are
 offered where the server supports them.
 

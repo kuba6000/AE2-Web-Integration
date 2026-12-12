@@ -128,7 +128,7 @@ class StandingOrderEditorTest extends GridTestScope {
         return new StandingOrderDefinition(
             name,
             enabled,
-            new Condition.StockBelow(trigger, 100),
+            new Condition.Not(new Condition.StockAtLeast(trigger, 100)),
             new CraftAction(crafted, new AmountPolicy.Fixed(64), new CraftingOptions(false, false), CpuTarget.any()),
             0);
     }

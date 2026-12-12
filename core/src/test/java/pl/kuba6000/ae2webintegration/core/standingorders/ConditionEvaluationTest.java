@@ -22,8 +22,8 @@ class ConditionEvaluationTest {
     @Test
     void ratioComparisonKeepsTheFractionAndUsesAnInclusiveLowerBound() {
         StockRatio ratio = new StockRatio(key(11), 2, 3);
-        Condition below = new Condition.StockComparison(PLATES, ratio, false);
-        Condition atLeast = new Condition.StockComparison(PLATES, ratio, true);
+        Condition atLeast = new Condition.StockRatioAtLeast(PLATES, ratio);
+        Condition below = new Condition.Not(atLeast);
         StandingOrderTestData.Stock stock = new StandingOrderTestData.Stock(0).with(PLATES, 2);
         assertEquals(Truth.UNKNOWN, below.evaluate(stock));
         stock.with(ratio.reference(), 4);
@@ -32,15 +32,6 @@ class ConditionEvaluationTest {
         stock.with(ratio.reference(), 3);
         assertEquals(Truth.FALSE, below.evaluate(stock));
         assertEquals(Truth.TRUE, atLeast.evaluate(stock));
-    }
-
-    @Test
-    void stockBelowIsStrict() {
-        Condition below = new Condition.StockBelow(PLATES, 10);
-
-        assertEquals(Truth.TRUE, below.evaluate(new StandingOrderTestData.Stock(0).with(PLATES, 9)));
-        assertEquals(Truth.FALSE, below.evaluate(new StandingOrderTestData.Stock(0).with(PLATES, 10)));
-        assertEquals(Truth.FALSE, below.evaluate(new StandingOrderTestData.Stock(0).with(PLATES, 11)));
     }
 
     @Test
@@ -57,8 +48,9 @@ class ConditionEvaluationTest {
         StandingOrderTestData.Stock unknown = new StandingOrderTestData.Stock(0);
         StandingOrderTestData.Stock zero = new StandingOrderTestData.Stock(0).with(PLATES, 0);
 
-        assertEquals(Truth.UNKNOWN, new Condition.StockBelow(PLATES, 1).evaluate(unknown));
-        assertEquals(Truth.TRUE, new Condition.StockBelow(PLATES, 1).evaluate(zero));
+        Condition below = new Condition.Not(new Condition.StockAtLeast(PLATES, 1));
+        assertEquals(Truth.UNKNOWN, below.evaluate(unknown));
+        assertEquals(Truth.TRUE, below.evaluate(zero));
         assertEquals(Truth.UNKNOWN, new Condition.StockAtLeast(PLATES, 1).evaluate(unknown));
         assertEquals(Truth.FALSE, new Condition.StockAtLeast(PLATES, 1).evaluate(zero));
     }
@@ -67,7 +59,7 @@ class ConditionEvaluationTest {
     void stockOfOtherResourcesDoesNotAnswerForThisOne() {
         StandingOrderTestData.Stock other = new StandingOrderTestData.Stock(0).with(key(11), 0);
 
-        assertEquals(Truth.UNKNOWN, new Condition.StockBelow(PLATES, 1).evaluate(other));
+        assertEquals(Truth.UNKNOWN, new Condition.StockAtLeast(PLATES, 1).evaluate(other));
     }
 
     @Test
@@ -84,7 +76,6 @@ class ConditionEvaluationTest {
         StandingOrderTestData.Stock full = new StandingOrderTestData.Stock(0).with(PLATES, Long.MAX_VALUE);
 
         assertEquals(Truth.TRUE, new Condition.StockAtLeast(PLATES, Long.MAX_VALUE).evaluate(full));
-        assertEquals(Truth.FALSE, new Condition.StockBelow(PLATES, Long.MAX_VALUE).evaluate(full));
     }
 
     @ParameterizedTest(name = "all({0}, {1}) = {2}")
@@ -114,7 +105,7 @@ class ConditionEvaluationTest {
         StableKey ethylene = key(21);
         Condition condition = new Condition.All(
             Arrays.asList(
-                new Condition.StockBelow(plastic, 10),
+                new Condition.Not(new Condition.StockAtLeast(plastic, 10)),
                 new Condition.Any(
                     Arrays.asList(
                         new Condition.StockAtLeast(ethylene, 50),

@@ -4614,8 +4614,52 @@ button.toast:hover {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: 16px;
+    gap: 6px 16px;
     max-width: 100%;
+}
+.standing-order-comparison {
+    display: flex;
+    max-width: 100%;
+}
+.standing-order-comparison label {
+    position: relative;
+}
+.standing-order-comparison input[type='radio'] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+}
+.standing-order-comparison span {
+    padding: 6px 10px;
+    border: 2px solid;
+    border-color: var(--control-edge-light) var(--control-edge-dark) var(--control-edge-dark) var(--control-edge-light);
+    background: var(--surface);
+    color: var(--surface-text);
+    white-space: nowrap;
+}
+.standing-order-comparison input:enabled:not(:checked):hover + span {
+    background: var(--surface-hover);
+}
+.standing-order-comparison input:checked + span {
+    border-color: var(--control-edge-dark) var(--control-edge-light) var(--control-edge-light) var(--control-edge-dark);
+    background: var(--selected);
+    color: var(--text);
+    box-shadow: inset 0 -2px var(--accent);
+}
+.standing-order-comparison input:focus-visible + span {
+    outline: 2px solid var(--focus);
+    outline-offset: -3px;
+}
+.standing-order-comparison input:disabled + span {
+    opacity: 0.55;
+}
+@media (forced-colors: active) {
+    .standing-order-comparison input:checked + span {
+        border-color: Highlight;
+        text-decoration: underline;
+    }
 }
 .standing-order-guard-status {
     color: var(--muted);
@@ -4737,6 +4781,9 @@ button.toast:hover {
     }
     .standing-order-condition-heading {
         column-gap: 8px;
+    }
+    .standing-order-comparison span {
+        padding-inline: 5px;
     }
     .standing-order-buttons .checkbox {
         flex-basis: 100%;

@@ -36,9 +36,8 @@ public record StandingOrderDefinition(@NotNull String name, boolean enabled, @No
     }
 
     private static void collect(Condition condition, Set<StableKey> resources) {
-        if (condition instanceof Condition.StockBelow below) resources.add(below.resource());
-        else if (condition instanceof Condition.StockAtLeast atLeast) resources.add(atLeast.resource());
-        else if (condition instanceof Condition.StockComparison compared) {
+        if (condition instanceof Condition.StockAtLeast atLeast) resources.add(atLeast.resource());
+        else if (condition instanceof Condition.StockRatioAtLeast compared) {
             resources.add(compared.resource());
             resources.add(
                 compared.ratio()

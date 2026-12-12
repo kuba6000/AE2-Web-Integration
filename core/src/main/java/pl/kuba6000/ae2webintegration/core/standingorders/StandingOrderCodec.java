@@ -130,16 +130,12 @@ public final class StandingOrderCodec {
 
     private static JsonObject encodeCondition(Condition condition, Map<StableKey, Integer> slots) {
         JsonObject result = new JsonObject();
-        if (condition instanceof Condition.StockBelow below) {
-            result.addProperty("type", "stockBelow");
-            result.addProperty("resource", slot(slots, below.resource()));
-            result.addProperty("amount", below.amount());
-        } else if (condition instanceof Condition.StockAtLeast atLeast) {
+        if (condition instanceof Condition.StockAtLeast atLeast) {
             result.addProperty("type", "stockAtLeast");
             result.addProperty("resource", slot(slots, atLeast.resource()));
             result.addProperty("amount", atLeast.amount());
-        } else if (condition instanceof Condition.StockComparison compared) {
-            result.addProperty("type", compared.atLeast() ? "stockRatioAtLeast" : "stockRatioBelow");
+        } else if (condition instanceof Condition.StockRatioAtLeast compared) {
+            result.addProperty("type", "stockRatioAtLeast");
             result.addProperty("resource", slot(slots, compared.resource()));
             encodeRatio(result, compared.ratio(), slots);
         } else if (condition instanceof Condition.IdleCpusAtLeast idle) {
@@ -376,18 +372,12 @@ public final class StandingOrderCodec {
             String type = fields.string("type");
             Condition result;
             switch (type) {
-                case "stockBelow" -> {
-                    StableKey resource = resource(fields, "resource");
-                    result = new Condition.StockBelow(resource, fields.integer("amount"));
-                }
-                case "stockAtLeast" -> {
-                    StableKey resource = resource(fields, "resource");
-                    result = new Condition.StockAtLeast(resource, fields.integer("amount"));
-                }
-                case "stockRatioBelow", "stockRatioAtLeast" -> result = new Condition.StockComparison(
+                case "stockAtLeast" -> result = new Condition.StockAtLeast(
                     resource(fields, "resource"),
-                    ratio(fields),
-                    type.equals("stockRatioAtLeast"));
+                    fields.integer("amount"));
+                case "stockRatioAtLeast" -> result = new Condition.StockRatioAtLeast(
+                    resource(fields, "resource"),
+                    ratio(fields));
                 case "idlePlayerCpusAtLeast" -> result = new Condition.IdleCpusAtLeast(fields.integer("count"), true);
                 case "idleCpusAtLeast" -> result = new Condition.IdleCpusAtLeast(fields.integer("count"));
                 case "all" -> result = new Condition.All(conditions(fields.children()));

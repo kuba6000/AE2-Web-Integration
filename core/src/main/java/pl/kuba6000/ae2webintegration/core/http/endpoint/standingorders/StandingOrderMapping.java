@@ -74,17 +74,12 @@ final class StandingOrderMapping {
     private static Condition condition(StandingOrderJson.Condition input, String path)
         throws InvalidStandingOrderException {
         Condition result = switch (input.type()) {
-            case "stockBelow" -> new Condition.StockBelow(
-                required(input.resource(), path + ".resource"),
-                required(input.amount(), path + ".amount"));
             case "stockAtLeast" -> new Condition.StockAtLeast(
                 required(input.resource(), path + ".resource"),
                 required(input.amount(), path + ".amount"));
-            case "stockRatioBelow", "stockRatioAtLeast" -> new Condition.StockComparison(
+            case "stockRatioAtLeast" -> new Condition.StockRatioAtLeast(
                 required(input.resource(), path + ".resource"),
-                ratio(input.reference(), input.numerator(), input.denominator(), path),
-                input.type()
-                    .equals("stockRatioAtLeast"));
+                ratio(input.reference(), input.numerator(), input.denominator(), path));
             case "idlePlayerCpusAtLeast" -> new Condition.IdleCpusAtLeast(
                 required(input.count(), path + ".count"),
                 true);
@@ -94,8 +89,8 @@ final class StandingOrderMapping {
             case "not" -> new Condition.Not(condition(required(input.child(), path + ".child"), path + ".child"));
             default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".type");
         };
-        boolean stock = result instanceof Condition.StockBelow || result instanceof Condition.StockAtLeast;
-        boolean relative = result instanceof Condition.StockComparison;
+        boolean stock = result instanceof Condition.StockAtLeast;
+        boolean relative = result instanceof Condition.StockRatioAtLeast;
         checkRatioFields(input.reference(), input.numerator(), input.denominator(), relative, path);
         unexpected(input.resource(), stock || relative, path + ".resource");
         unexpected(input.amount(), stock, path + ".amount");
@@ -182,9 +177,7 @@ final class StandingOrderMapping {
     }
 
     private static StandingOrderJson.Condition json(Condition condition) {
-        if (condition instanceof Condition.StockBelow below) {
-            return new StandingOrderJson.Condition("stockBelow", below.resource(), below.amount(), null, null, null);
-        } else if (condition instanceof Condition.StockAtLeast atLeast) {
+        if (condition instanceof Condition.StockAtLeast atLeast) {
             return new StandingOrderJson.Condition(
                 "stockAtLeast",
                 atLeast.resource(),
@@ -192,10 +185,10 @@ final class StandingOrderMapping {
                 null,
                 null,
                 null);
-        } else if (condition instanceof Condition.StockComparison compared) {
+        } else if (condition instanceof Condition.StockRatioAtLeast compared) {
             StockRatio ratio = compared.ratio();
             return new StandingOrderJson.Condition(
-                compared.atLeast() ? "stockRatioAtLeast" : "stockRatioBelow",
+                "stockRatioAtLeast",
                 compared.resource(),
                 null,
                 null,

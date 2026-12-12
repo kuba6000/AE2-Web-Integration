@@ -35,7 +35,7 @@ class StandingOrderCodecTest {
 
     /** Slot 0 is the crafted resource key(1), slot 1 is the trigger resource key(2). */
     private static final String VALID = "{\"name\":\"Keep plates\",\"enabled\":true,\"cooldownSeconds\":30,"
-        + "\"trigger\":{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100},"
+        + "\"trigger\":{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100},"
         + "\"action\":{\"resource\":0,\"amount\":{\"type\":\"fixed\",\"batch\":64},"
         + "\"options\":{\"lightMode\":false,\"ignoreMissing\":false},\"cpu\":{\"type\":\"any\"}}}";
     private static final List<StableKey> VALID_RESOURCES = Arrays.asList(key(1), key(2));
@@ -60,7 +60,7 @@ class StandingOrderCodecTest {
         StandingOrderDefinition expected = new StandingOrderDefinition(
             "Keep plates",
             true,
-            new Condition.StockBelow(key(2), 100),
+            new Condition.StockAtLeast(key(2), 100),
             new CraftAction(key(1), new AmountPolicy.Fixed(64), PLAIN, CpuTarget.any()),
             30);
 
@@ -78,7 +78,7 @@ class StandingOrderCodecTest {
     void roundTripsEveryConditionKind() throws Exception {
         Condition trigger = new Condition.All(
             Arrays.asList(
-                new Condition.StockBelow(key(2), 10),
+                new Condition.Not(new Condition.StockRatioAtLeast(key(2), new StockRatio(key(4), 2, 3))),
                 new Condition.Any(
                     Arrays.asList(
                         new Condition.StockAtLeast(key(3), 5),
@@ -94,7 +94,7 @@ class StandingOrderCodecTest {
         StandingOrderDefinition definition = new StandingOrderDefinition(
             "Plastic",
             false,
-            new Condition.StockBelow(key(2), 10_000),
+            new Condition.StockAtLeast(key(2), 10_000),
             new CraftAction(
                 key(1),
                 new AmountPolicy.FillTo(50_000, 8_000),
@@ -126,7 +126,7 @@ class StandingOrderCodecTest {
     @Test
     void encodingIsDeterministic() {
         StandingOrderDefinition definition = StandingOrderTestData.definition(
-            new Condition.All(Arrays.asList(new Condition.StockBelow(key(2), 1), new Condition.IdleCpusAtLeast(1))));
+            new Condition.All(Arrays.asList(new Condition.StockAtLeast(key(2), 1), new Condition.IdleCpusAtLeast(1))));
 
         StandingOrderCodec.Encoded first = StandingOrderCodec.encode(definition);
         StandingOrderCodec.Encoded second = StandingOrderCodec.encode(definition);
@@ -143,9 +143,9 @@ class StandingOrderCodecTest {
         StandingOrderDefinition definition = StandingOrderTestData.definition(
             new Condition.All(
                 Arrays.asList(
-                    new Condition.StockBelow(first, 1),
+                    new Condition.StockAtLeast(first, 1),
                     new Condition.Any(
-                        Arrays.asList(new Condition.StockAtLeast(second, 1), new Condition.StockBelow(crafted, 5))),
+                        Arrays.asList(new Condition.StockAtLeast(second, 1), new Condition.StockAtLeast(crafted, 5))),
                     new Condition.Not(new Condition.StockAtLeast(first, 9)))));
 
         StandingOrderCodec.Encoded encoded = StandingOrderCodec.encode(definition);
@@ -155,7 +155,7 @@ class StandingOrderCodecTest {
 
     @Test
     void documentReferencesResourcesBySlotOnly() {
-        StandingOrderDefinition definition = StandingOrderTestData.definition(new Condition.StockBelow(key(2), 7));
+        StandingOrderDefinition definition = StandingOrderTestData.definition(new Condition.StockAtLeast(key(2), 7));
 
         StandingOrderCodec.Encoded encoded = StandingOrderCodec.encode(definition);
 
@@ -184,7 +184,7 @@ class StandingOrderCodecTest {
     void cpuKeyStaysInsideTheDocument() {
         StableKey cpu = key(9);
         StandingOrderDefinition definition = StandingOrderTestData.definition(
-            new Condition.StockBelow(key(2), 7),
+            new Condition.StockAtLeast(key(2), 7),
             new CraftAction(key(1), new AmountPolicy.Fixed(1), PLAIN, CpuTarget.specific(cpu)));
 
         StandingOrderCodec.Encoded encoded = StandingOrderCodec.encode(definition);
@@ -201,7 +201,7 @@ class StandingOrderCodecTest {
     void decodeAcceptsFieldsInAnyOrder() throws Exception {
         String reordered = "{\"action\":{\"cpu\":{\"type\":\"any\"},\"options\":{\"ignoreMissing\":false,"
             + "\"lightMode\":false},\"amount\":{\"batch\":64,\"type\":\"fixed\"},\"resource\":0},"
-            + "\"trigger\":{\"amount\":100,\"resource\":1,\"type\":\"stockBelow\"},\"cooldownSeconds\":30,"
+            + "\"trigger\":{\"amount\":100,\"resource\":1,\"type\":\"stockAtLeast\"},\"cooldownSeconds\":30,"
             + "\"enabled\":true,\"name\":\"Keep plates\"}";
 
         assertEquals(decode(VALID), decode(reordered));
@@ -256,34 +256,35 @@ class StandingOrderCodecTest {
                 "name" + String.join("", Collections.nCopies(63, "[0]"))),
             Arguments.of(
                 "not chain bomb",
-                valid("{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}", deepNots),
+                valid("{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}", deepNots),
                 VALID_RESOURCES,
                 Reason.TREE_TOO_DEEP,
                 "trigger" + String.join("", Collections.nCopies(63, ".child"))),
             Arguments.of(
                 "five nested nots",
                 valid(
-                    "{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}",
+                    "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}",
                     "{\"type\":\"not\",\"child\":{\"type\":\"not\",\"child\":{\"type\":\"not\",\"child\":"
-                        + "{\"type\":\"not\",\"child\":{\"type\":\"stockBelow\",\"resource\":1,\"amount\":1}}}}}"),
+                        + "{\"type\":\"not\",\"child\":{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":1}}}}}"),
                 VALID_RESOURCES,
                 Reason.TREE_TOO_DEEP,
                 "trigger.child.child.child.child"),
-            Arguments
-                .of(
-                    "thirty-three nodes",
-                    valid(
-                        "{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}",
-                        "{\"type\":\"all\",\"children\":[" + String
-                            .join(",", Collections.nCopies(32, "{\"type\":\"stockBelow\",\"resource\":1,\"amount\":1}"))
-                            + "]}"),
-                    VALID_RESOURCES,
-                    Reason.TREE_TOO_LARGE,
-                    "trigger.children[31]"),
+            Arguments.of(
+                "thirty-three nodes",
+                valid(
+                    "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}",
+                    "{\"type\":\"all\",\"children\":[" + String
+                        .join(",", Collections.nCopies(32, "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":1}"))
+                        + "]}"),
+                VALID_RESOURCES,
+                Reason.TREE_TOO_LARGE,
+                "trigger.children[31]"),
             // version and structure
             Arguments.of(
                 "empty group",
-                valid("{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}", "{\"type\":\"any\",\"children\":[]}"),
+                valid(
+                    "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}",
+                    "{\"type\":\"any\",\"children\":[]}"),
                 oneKey,
                 Reason.EMPTY_GROUP,
                 "trigger.children"),
@@ -343,7 +344,7 @@ class StandingOrderCodecTest {
                 "action.amount.batch"),
             Arguments.of(
                 "missing condition kind",
-                valid("\"type\":\"stockBelow\",", ""),
+                valid("\"type\":\"stockAtLeast\",", ""),
                 VALID_RESOURCES,
                 Reason.MISSING_FIELD,
                 "trigger.type"),
@@ -394,7 +395,7 @@ class StandingOrderCodecTest {
                 "cooldownSeconds"),
             Arguments.of(
                 "trigger as array",
-                valid("{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}", "[]"),
+                valid("{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}", "[]"),
                 VALID_RESOURCES,
                 Reason.WRONG_TYPE,
                 "trigger"),
@@ -406,20 +407,22 @@ class StandingOrderCodecTest {
                 "trigger.resource"),
             Arguments.of(
                 "numeric kind",
-                valid("\"type\":\"stockBelow\"", "\"type\":3"),
+                valid("\"type\":\"stockAtLeast\"", "\"type\":3"),
                 VALID_RESOURCES,
                 Reason.WRONG_TYPE,
                 "trigger.type"),
             Arguments.of(
                 "children not an array",
-                valid("{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}", "{\"type\":\"all\",\"children\":{}}"),
+                valid(
+                    "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}",
+                    "{\"type\":\"all\",\"children\":{}}"),
                 VALID_RESOURCES,
                 Reason.WRONG_TYPE,
                 "trigger.children"),
             // kinds
             Arguments.of(
                 "unknown condition kind",
-                valid("stockBelow", "stockMaybe"),
+                valid("stockAtLeast", "stockRatioBelow"),
                 VALID_RESOURCES,
                 Reason.UNKNOWN_KIND,
                 "trigger.type"),
@@ -437,7 +440,7 @@ class StandingOrderCodecTest {
                 "action.cpu.type"),
             Arguments.of(
                 "case differs",
-                valid("stockBelow", "StockBelow"),
+                valid("stockAtLeast", "StockAtLeast"),
                 VALID_RESOURCES,
                 Reason.UNKNOWN_KIND,
                 "trigger.type"),
@@ -529,7 +532,7 @@ class StandingOrderCodecTest {
             Arguments.of(
                 "zero idle cpus",
                 valid(
-                    "{\"type\":\"stockBelow\",\"resource\":1,\"amount\":100}",
+                    "{\"type\":\"stockAtLeast\",\"resource\":1,\"amount\":100}",
                     "{\"type\":\"idleCpusAtLeast\",\"count\":0}"),
                 oneKey,
                 Reason.IDLE_CPU_COUNT_OUT_OF_RANGE,

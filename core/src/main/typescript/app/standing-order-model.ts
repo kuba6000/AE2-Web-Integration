@@ -20,16 +20,7 @@ export const maxConditions = 15;
 
 export type RatioDraft = { reference: string | null; multiplier: string };
 export const defaultRatio: Readonly<RatioDraft> = { reference: null, multiplier: '1' };
-export function isRatioCondition(type: string): type is 'stockRatioBelow' | 'stockRatioAtLeast' {
-    return type === 'stockRatioBelow' || type === 'stockRatioAtLeast';
-}
-export type ConditionKind =
-    | 'stockRatioBelow'
-    | 'stockRatioAtLeast'
-    | 'stockBelow'
-    | 'stockAtLeast'
-    | 'idleCpusAtLeast'
-    | 'idlePlayerCpusAtLeast';
+export type ConditionKind = Exclude<StandingOrderCondition['type'], 'all' | 'any' | 'not'>;
 export function isIdleCpuCondition(kind: string): kind is 'idleCpusAtLeast' | 'idlePlayerCpusAtLeast' {
     return kind === 'idleCpusAtLeast' || kind === 'idlePlayerCpusAtLeast';
 }
@@ -110,8 +101,6 @@ export type DraftChange =
 
 export const isFlat = (draft: OrderDraft): draft is FlatDraft => draft.rules.locked === null;
 
-const stockKinds: readonly string[] = ['stockBelow', 'stockAtLeast'];
-
 /** The template of the "Keep stocked" shortcut: order the resource up to a target whenever its stock runs low. */
 export function keepStockedDraft(resource: string | null, cpuSelectionMode = false): FlatDraft {
     return {
@@ -121,7 +110,7 @@ export function keepStockedDraft(resource: string | null, cpuSelectionMode = fal
         rules: {
             locked: null,
             match: 'all',
-            conditions: [{ kind: 'stockBelow', resource, value: '', negate: false }],
+            conditions: [{ kind: 'stockAtLeast', resource, value: '', negate: true }],
             resource,
             amount: { type: 'fillTo', batch: '', target: '', maxBatch: '' },
             lightMode: false,
@@ -136,7 +125,7 @@ function row(condition: StandingOrderCondition): ConditionDraft | null {
         return condition.count === null
             ? null
             : { kind: condition.type, resource: null, value: String(condition.count), negate: false };
-    if (isRatioCondition(condition.type) && condition.resource !== null)
+    if (condition.type === 'stockRatioAtLeast' && condition.resource !== null)
         return {
             kind: condition.type,
             resource: condition.resource,
@@ -144,9 +133,9 @@ function row(condition: StandingOrderCondition): ConditionDraft | null {
             ratio: readRatio(condition),
             negate: false
         };
-    if (stockKinds.includes(condition.type) && condition.resource !== null && condition.amount !== null)
+    if (condition.type === 'stockAtLeast' && condition.resource !== null && condition.amount !== null)
         return {
-            kind: condition.type as ConditionKind,
+            kind: condition.type,
             resource: condition.resource,
             value: String(condition.amount),
             negate: false
@@ -243,7 +232,9 @@ function edited(rules: FlatRules, change: DraftChange): FlatRules {
         case 'target': {
             const watched = rules.conditions[0];
             const follows =
-                watched.kind === 'stockBelow' && (watched.resource === null || watched.resource === rules.resource);
+                watched.kind === 'stockAtLeast' &&
+                watched.negate &&
+                (watched.resource === null || watched.resource === rules.resource);
             return {
                 ...rules,
                 resource: change.resource.itemKey,
@@ -351,7 +342,7 @@ function triggerInput(rules: FlatRules, errors: FieldErrors): StandingOrderCondi
             const count = idleCount(condition.value);
             if (count === null) errors[`condition.${index}.value`] = reasonMessageKey('IDLE_CPU_COUNT_OUT_OF_RANGE');
             else input = { type: condition.kind, count };
-        } else if (isRatioCondition(condition.kind)) {
+        } else if (condition.kind === 'stockRatioAtLeast') {
             const scale = ratioInput(condition.ratio, `condition.${index}`, errors);
             if (!condition.resource) errors[`condition.${index}.resource`] = resourceError;
             if (scale && condition.resource) input = { type: condition.kind, resource: condition.resource, ...scale };

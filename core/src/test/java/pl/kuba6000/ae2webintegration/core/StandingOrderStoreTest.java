@@ -78,7 +78,7 @@ class StandingOrderStoreTest extends GridTestScope {
         return new StandingOrderDefinition(
             name,
             true,
-            new Condition.StockBelow(resource, 100),
+            new Condition.Not(new Condition.StockAtLeast(resource, 100)),
             new CraftAction(resource, new AmountPolicy.Fixed(64), new CraftingOptions(false, false), CpuTarget.any()),
             0);
     }
@@ -89,7 +89,7 @@ class StandingOrderStoreTest extends GridTestScope {
             false,
             new Condition.All(
                 Arrays.asList(
-                    new Condition.StockBelow(PLATE, 10_000),
+                    new Condition.Not(new Condition.StockAtLeast(PLATE, 10_000)),
                     new Condition.Any(
                         Arrays.asList(
                             new Condition.StockAtLeast(INGOT, 50_000),
@@ -407,7 +407,10 @@ class StandingOrderStoreTest extends GridTestScope {
         StandingOrderDefinition swapped = new StandingOrderDefinition(
             "Swap",
             true,
-            new Condition.All(Arrays.asList(new Condition.StockBelow(DUST, 20), new Condition.StockAtLeast(PLATE, 1))),
+            new Condition.All(
+                Arrays.asList(
+                    new Condition.Not(new Condition.StockAtLeast(DUST, 20)),
+                    new Condition.StockAtLeast(PLATE, 1))),
             new CraftAction(INGOT, new AmountPolicy.Fixed(8), new CraftingOptions(false, false), CpuTarget.any()),
             0);
         assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), swapped, Collections.emptyMap()));
@@ -422,7 +425,7 @@ class StandingOrderStoreTest extends GridTestScope {
         StandingOrderDefinition unnamed = new StandingOrderDefinition(
             "",
             true,
-            new Condition.StockBelow(PLATE, 100),
+            new Condition.Not(new Condition.StockAtLeast(PLATE, 100)),
             new CraftAction(PLATE, new AmountPolicy.Fixed(64), new CraftingOptions(false, false), CpuTarget.any()),
             0);
         InvalidStandingOrderException create = assertThrows(

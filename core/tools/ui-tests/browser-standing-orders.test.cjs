@@ -13,12 +13,13 @@ const {
 } = require('./fixtures.cjs');
 
 const plastic = { ...iron, displayName: 'Plastic Sheet', itemKey: 'plastic', registryPath: 'plastic_sheet' };
-const stockBelow = (resource, amount) => ({ type: 'stockBelow', resource, amount });
+const atLeast = (resource, amount) => ({ type: 'stockAtLeast', resource, amount });
+const below = (resource, amount) => ({ type: 'not', child: atLeast(resource, amount) });
 const definition = (overrides = {}) => ({
     name: 'Keep iron',
     enabled: true,
     cooldownSeconds: 0,
-    trigger: stockBelow('iron', 1000),
+    trigger: below('iron', 1000),
     action: {
         resource: 'iron',
         amount: { type: 'fillTo', target: 10000, maxBatch: 2000 },
@@ -250,7 +251,7 @@ test('keeping an item stocked from the terminal opens a prefilled editor that cr
         name: 'Keep iron stocked',
         enabled: true,
         cooldownSeconds: 0,
-        trigger: { type: 'stockBelow', resource: 'iron', amount: 1000 },
+        trigger: { type: 'not', child: { type: 'stockAtLeast', resource: 'iron', amount: 1000 } },
         action: {
             resource: 'iron',
             amount: { type: 'fillTo', target: 10000, maxBatch: 10000 },
@@ -288,7 +289,7 @@ test('a server refusal is shown at the field its path names, in the user languag
     options.standingOrderFailure = {
         status: 'INVALID_STANDING_ORDER',
         httpStatus: 400,
-        data: { reason: 'AMOUNT_NOT_POSITIVE', path: 'trigger.amount' }
+        data: { reason: 'AMOUNT_NOT_POSITIVE', path: 'trigger.child.amount' }
     };
     await page.getByRole('button', { name: 'Save' }).click();
     const field = page.getByLabel('Amount', { exact: true });
@@ -348,7 +349,7 @@ test('a composed order sends one group with per-row negation, and options appear
     );
     await third.getByLabel('Kind').selectOption('idleCpusAtLeast');
     await third.getByLabel('CPUs', { exact: true }).fill('2');
-    await third.getByLabel('Invert (not)').check();
+    await third.getByRole('radio', { name: 'Below' }).check();
     await page.getByLabel('Craft when').selectOption('any');
     await page.getByLabel('Cooldown (seconds)').fill('30');
     await page.getByRole('button', { name: 'Save' }).click();
@@ -356,7 +357,7 @@ test('a composed order sends one group with per-row negation, and options appear
     assert.deepEqual(lastChange(options).body.trigger, {
         type: 'any',
         children: [
-            { type: 'stockBelow', resource: 'plastic', amount: 100 },
+            below('plastic', 100),
             { type: 'stockAtLeast', resource: 'iron', amount: 50000 },
             { type: 'not', child: { type: 'idleCpusAtLeast', count: 2 } }
         ]
@@ -406,7 +407,11 @@ test('crafting options and the CPU choice follow the server capabilities and the
     await page.getByRole('link', { name: /^Edit/ }).click();
     assert.equal(await cpu.inputValue(), 'cpu-a');
     await cpu.selectOption(await cpu.getByRole('option', { name: /machine jobs/ }).getAttribute('value'));
-    await page.getByRole('group', { name: 'Condition 1' }).getByLabel('Kind').selectOption('idlePlayerCpusAtLeast');
+    const first = page.getByRole('group', { name: 'Condition 1', exact: true });
+    assert.ok(await first.getByRole('radio', { name: 'Below' }).isChecked());
+    assert.equal(await first.getByLabel('Kind').getByRole('option').count(), 4);
+    await first.getByLabel('Kind').selectOption('idlePlayerCpusAtLeast');
+    await first.getByRole('radio', { name: 'At least' }).check();
     await page.getByLabel('CPUs', { exact: true }).fill('2');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: 'Options' }).waitFor();
@@ -418,7 +423,7 @@ test('crafting options and the CPU choice follow the server capabilities and the
 test('an order with nested conditions stays read-only for its rules but can still be renamed', async (t) => {
     const nested = {
         type: 'all',
-        children: [stockBelow('iron', 5), { type: 'any', children: [stockBelow('iron', 1), stockBelow('plastic', 2)] }]
+        children: [below('iron', 5), { type: 'any', children: [atLeast('iron', 1), atLeast('plastic', 2)] }]
     };
     const { page, options } = await open(
         t,
@@ -533,6 +538,11 @@ test('the Polish interface names the view, statuses and errors', async (t) => {
     assert.match(await cpu.locator('option:checked').innerText(), /zadania graczy/);
     assert.equal(await cpu.getByRole('option', { name: /zadania maszyn/ }).count(), 1);
     const save = page.getByRole('button', { name: 'Zapisz' });
+    const belowStock = page.getByRole('radio', { name: 'Poniżej' });
+    assert.ok(await belowStock.isChecked());
+    await belowStock.press('ArrowRight');
+    assert.ok(await page.getByRole('radio', { name: 'Co najmniej' }).isChecked());
+    await belowStock.check();
     await save.click();
     await page.getByRole('link', { name: /^Edytuj:/ }).waitFor();
     assert.equal(lastChange(options), undefined, 'an unchanged save returns to the list without a write');
@@ -542,7 +552,7 @@ test('the Polish interface names the view, statuses and errors', async (t) => {
     options.standingOrderFailure = {
         status: 'INVALID_STANDING_ORDER',
         httpStatus: 400,
-        data: { reason: 'AMOUNT_NOT_POSITIVE', path: 'trigger.amount' }
+        data: { reason: 'AMOUNT_NOT_POSITIVE', path: 'trigger.child.amount' }
     };
     await save.click();
     await amount.and(page.locator('[aria-invalid="true"]')).waitFor();
@@ -627,7 +637,7 @@ test('automatic updates refresh the order status without disturbing an open draf
 test('an open condition picker survives status polls but closes when its row is replaced', async (t) => {
     const { page, options, base } = await refreshingFixture(t);
     options.itemsA = [iron, quartz, plastic];
-    const trigger = { type: 'all', children: [stockBelow('iron', 5), stockBelow('plastic', 10)] };
+    const trigger = { type: 'all', children: [below('iron', 5), below('plastic', 10)] };
     const order = listed('a', { trigger });
     Object.assign(options.standingOrders, { orders: [order], resources: { iron, plastic } });
     await page.goto(`${base}#/grids/${gridA}/standing-orders/a`);
@@ -640,7 +650,7 @@ test('an open condition picker survives status polls but closes when its row is 
     // The following poll only starts once the preceding refresh has completed.
     await poll(page);
     assert.equal(await search.inputValue(), 'quartz');
-    options.standingOrders.orders = [listed('a', { trigger: stockBelow('plastic', 10) })];
+    options.standingOrders.orders = [listed('a', { trigger: below('plastic', 10) })];
     await poll(page);
     await poll(page);
     assert.equal(await page.getByRole('dialog').count(), 0);
@@ -870,7 +880,7 @@ test('a stock comparison and a fill target can use the stock of another resource
     await page.getByLabel('Name', { exact: true }).fill('Match quartz reserves');
     const condition = page.getByRole('group', { name: 'Condition 1', exact: true });
     const craft = page.getByRole('group', { name: 'Then craft', exact: true });
-    await condition.getByLabel('Kind').selectOption('stockRatioBelow');
+    await condition.getByLabel('Kind').selectOption({ label: 'Stock proportion' });
     await craft.getByLabel('How much').selectOption('fillToRatio');
     for (const group of [condition, craft]) {
         await group.getByRole('button', { name: /^Reference resource/ }).click();
@@ -883,11 +893,8 @@ test('a stock comparison and a fill target can use the stock of another resource
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: 'Match quartz reserves' }).waitFor();
     assert.deepEqual(lastChange(options).body.trigger, {
-        type: 'stockRatioBelow',
-        resource: 'iron',
-        reference: 'quartz',
-        numerator: 3,
-        denominator: 2
+        type: 'not',
+        child: { type: 'stockRatioAtLeast', resource: 'iron', reference: 'quartz', numerator: 3, denominator: 2 }
     });
     assert.deepEqual(lastChange(options).body.action.amount, {
         type: 'fillToRatio',
@@ -940,7 +947,7 @@ test('the fixed condition and pickers paint a saved item even when it is absent 
         listed('b', {
             trigger: {
                 type: 'not',
-                child: { type: 'all', children: [{ type: 'stockRatioBelow', resource: 'iron', ...ratio }] }
+                child: { type: 'all', children: [{ type: 'stockRatioAtLeast', resource: 'iron', ...ratio }] }
             },
             action: { ...definition().action, amount: { type: 'fillToRatio', ...ratio, maxBatch: 10 } }
         })

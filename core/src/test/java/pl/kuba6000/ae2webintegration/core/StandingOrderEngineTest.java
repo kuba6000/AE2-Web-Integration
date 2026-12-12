@@ -890,7 +890,7 @@ class StandingOrderEngineTest extends GridTestScope {
             CpuTarget.any());
         StableKey order = post(
             "Match reference",
-            new Condition.StockComparison(key("so-plastic"), ratio, false),
+            new Condition.Not(new Condition.StockRatioAtLeast(key("so-plastic"), ratio)),
             action);
         tick(0);
         tick(1000);
@@ -2557,7 +2557,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     private static Condition below(String id, long amount) {
-        return new Condition.StockBelow(key(id), amount);
+        return new Condition.Not(new Condition.StockAtLeast(key(id), amount));
     }
 
     private static CraftAction fixed(String id, long batch) {

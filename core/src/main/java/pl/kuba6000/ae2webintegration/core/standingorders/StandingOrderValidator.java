@@ -131,11 +131,9 @@ public final class StandingOrderValidator {
         int nodes = nodesBefore + 1;
         if (depth > MAX_TREE_DEPTH) throw new InvalidStandingOrderException(Reason.TREE_TOO_DEEP, path);
         if (nodes > MAX_TREE_NODES) throw new InvalidStandingOrderException(Reason.TREE_TOO_LARGE, path);
-        if (condition instanceof Condition.StockBelow below) {
-            requirePositive(below.amount(), path + ".amount");
-        } else if (condition instanceof Condition.StockAtLeast atLeast) {
+        if (condition instanceof Condition.StockAtLeast atLeast) {
             requirePositive(atLeast.amount(), path + ".amount");
-        } else if (condition instanceof Condition.StockComparison compared) {
+        } else if (condition instanceof Condition.StockRatioAtLeast compared) {
             validateRatio(compared.ratio(), path);
         } else if (condition instanceof Condition.IdleCpusAtLeast idle) {
             if (idle.count() < 1 || idle.count() > MAX_IDLE_CPUS) {

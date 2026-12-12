@@ -372,7 +372,7 @@ class CoreEngineTest {
                 new StandingOrderDefinition(
                     "Keep iron",
                     true,
-                    new Condition.StockBelow(ironKey, 5),
+                    new Condition.Not(new Condition.StockAtLeast(ironKey, 5)),
                     new CraftAction(
                         ironKey,
                         new AmountPolicy.Fixed(64),
@@ -427,7 +427,7 @@ class CoreEngineTest {
                     new StandingOrderDefinition(
                         "Keep iron",
                         true,
-                        new Condition.StockBelow(ironKey, 5),
+                        new Condition.Not(new Condition.StockAtLeast(ironKey, 5)),
                         new CraftAction(
                             ironKey,
                             new AmountPolicy.Fixed(64),

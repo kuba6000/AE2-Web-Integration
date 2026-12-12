@@ -16,10 +16,10 @@ const leaf = (type, extra) => ({
     child: null,
     ...extra
 });
-const below = (resource, amount) => leaf('stockBelow', { resource, amount });
 const atLeast = (resource, amount) => leaf('stockAtLeast', { resource, amount });
 const idle = (count) => leaf('idleCpusAtLeast', { count });
 const not = (child) => leaf('not', { child });
+const below = (resource, amount) => not(atLeast(resource, amount));
 const group = (type, children) => leaf(type, { children });
 const action = (overrides = {}) => ({
     resource: 'plastic',
@@ -42,21 +42,21 @@ test('a stored order made of one stock condition or a flat group becomes an edit
     const single = draftFromDefinition(definition(below('plastic', 1000)));
     assert.equal(single.rules.locked, null);
     assert.deepEqual(single.rules.conditions, [
-        { kind: 'stockBelow', resource: 'plastic', value: '1000', negate: false }
+        { kind: 'stockAtLeast', resource: 'plastic', value: '1000', negate: true }
     ]);
     assert.equal(single.name, 'Keep plastic');
     assert.equal(single.cooldownSeconds, '30');
 
     const composed = draftFromDefinition(
-        definition(group('any', [below('plastic', 10000), not(atLeast('ethylene', 50000)), idle(2)]))
+        definition(group('any', [below('plastic', 10000), atLeast('ethylene', 50000), idle(2)]))
     );
     assert.equal(composed.rules.locked, null);
     assert.equal(composed.rules.match, 'any');
     assert.deepEqual(
         composed.rules.conditions.map(({ kind, negate }) => [kind, negate]),
         [
-            ['stockBelow', false],
             ['stockAtLeast', true],
+            ['stockAtLeast', false],
             ['idleCpusAtLeast', false]
         ]
     );
@@ -74,7 +74,7 @@ test('nested groups and double negations are locked instead of being flattened',
     for (const trigger of [
         group('all', [below('a', 1), group('any', [below('b', 1), below('c', 1)])]),
         not(group('all', [below('a', 1), below('b', 1)])),
-        not(not(below('a', 1)))
+        not(not(atLeast('a', 1)))
     ])
         assert.equal(draftFromDefinition(definition(trigger)).rules.locked, 'nested');
 });
@@ -107,7 +107,7 @@ test('action settings round trip through the draft for fixed and fill-to amounts
         name: 'Keep plastic',
         enabled: true,
         cooldownSeconds: 30,
-        trigger: { type: 'stockBelow', resource: 'plastic', amount: 5 },
+        trigger: { type: 'not', child: { type: 'stockAtLeast', resource: 'plastic', amount: 5 } },
         action: {
             resource: 'plastic',
             amount: { type: 'fixed', batch: 64 },
@@ -128,7 +128,10 @@ test('the keep-stocked template watches the resource it crafts and fills it up t
     draft.rules.amount.target = '10k';
     const built = buildDefinition(draft);
     assert.equal(built.ok, true);
-    assert.deepEqual(built.value.trigger, { type: 'stockBelow', resource: 'plastic', amount: 1000 });
+    assert.deepEqual(built.value.trigger, {
+        type: 'not',
+        child: { type: 'stockAtLeast', resource: 'plastic', amount: 1000 }
+    });
     assert.equal(built.value.action.resource, 'plastic');
     assert.equal(built.value.action.amount.type, 'fillTo');
     assert.equal(built.value.action.amount.target, 10000);
@@ -160,7 +163,7 @@ test('several rows build one group of the chosen kind and negation wraps only it
     assert.deepEqual(buildDefinition(draft).value.trigger, {
         type: 'any',
         children: [
-            { type: 'stockBelow', resource: 'plastic', amount: 5 },
+            { type: 'not', child: { type: 'stockAtLeast', resource: 'plastic', amount: 5 } },
             { type: 'stockAtLeast', resource: 'ethylene', amount: 50000 },
             { type: 'not', child: { type: 'idleCpusAtLeast', count: 2 } }
         ]
@@ -214,7 +217,7 @@ test('only the parts that changed are sent when an existing order is edited', as
 
     draft = applyChange(baseline, { type: 'conditionValue', index: 0, value: '2k' });
     assert.deepEqual(buildChanges(baseline, draft).value, {
-        trigger: { type: 'stockBelow', resource: 'plastic', amount: 2000 }
+        trigger: { type: 'not', child: { type: 'stockAtLeast', resource: 'plastic', amount: 2000 } }
     });
 
     draft = applyChange(baseline, { type: 'cpu', key: 'cpu-9' });
@@ -247,6 +250,9 @@ test('changing the crafted resource moves a stock condition that watched it and 
     );
     draft = applyChange(keepStockedDraft(null), { type: 'target', resource: { itemKey: 'rubber' } });
     assert.equal(draft.rules.conditions[0].resource, 'rubber');
+    draft = applyChange(draft, { type: 'conditionNegate', index: 0, value: false });
+    draft = applyChange(draft, { type: 'target', resource: { itemKey: 'plastic' } });
+    assert.equal(draft.rules.conditions[0].resource, 'rubber', 'an At least requirement is independent of the output');
 });
 
 test('rows can be added up to the server tree limit and removed down to one', async () => {
@@ -265,7 +271,7 @@ test('switching between stock and CPU conditions clears the value that no longer
     const { keepStockedDraft, applyChange } = await model;
     let draft = keepStockedDraft('plastic');
     draft = applyChange(draft, { type: 'conditionValue', index: 0, value: '5k' });
-    draft = applyChange(draft, { type: 'conditionKind', index: 0, kind: 'stockAtLeast' });
+    draft = applyChange(draft, { type: 'conditionNegate', index: 0, value: false });
     assert.equal(draft.rules.conditions[0].value, '5k');
     draft = applyChange(draft, { type: 'conditionKind', index: 0, kind: 'idleCpusAtLeast' });
     assert.equal(draft.rules.conditions[0].value, '');
@@ -273,10 +279,9 @@ test('switching between stock and CPU conditions clears the value that no longer
 
 test('a rejection path points at the editor field that produced it', async () => {
     const { keepStockedDraft, applyChange, fieldForPath } = await model;
-    let single = keepStockedDraft('plastic');
+    const single = keepStockedDraft('plastic');
     assert.equal(fieldForPath('trigger.amount', single), 'condition.0.value');
     assert.equal(fieldForPath('trigger.resource', single), 'condition.0.resource');
-    single = applyChange(single, { type: 'conditionNegate', index: 0, value: true });
     assert.equal(fieldForPath('trigger.child.amount', single), 'condition.0.value');
 
     let draft = applyChange(keepStockedDraft('plastic'), { type: 'addCondition' });
@@ -309,7 +314,7 @@ test('known refusal reasons keep their own message and an unknown one falls back
 test('editable stock ratios retain their reference, scale and batch limit when rebuilding a saved rule', async () => {
     const { draftFromDefinition, buildDefinition, applyChange, fieldForPath } = await model;
     const scale = { reference: 'hypogen', numerator: 2, denominator: 3 };
-    const trigger = { type: 'stockRatioBelow', resource: 'infinity', ...scale };
+    const trigger = { type: 'stockRatioAtLeast', resource: 'infinity', ...scale };
     const amount = { type: 'fillToRatio', ...scale, maxBatch: 64 };
     const draft = draftFromDefinition(
         definition(leaf(trigger.type, trigger), {

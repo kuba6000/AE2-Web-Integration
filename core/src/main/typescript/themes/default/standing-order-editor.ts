@@ -8,7 +8,6 @@ import { standingOrdersHref } from '../../app/router.js';
 import {
     defaultRatio,
     isIdleCpuCondition,
-    isRatioCondition,
     maxConditions,
     reasonMessageKey,
     type OrderDraft,
@@ -21,10 +20,8 @@ import { createResourceCatalog, createResourcePicker, type ResourceChoice } from
 let nextId = 0;
 
 const kinds: { kind: ConditionKind; label: string }[] = [
-    { kind: 'stockBelow', label: 'conditionStockBelow' },
-    { kind: 'stockAtLeast', label: 'conditionStockAtLeast' },
-    { kind: 'stockRatioBelow', label: 'conditionRatioBelow' },
-    { kind: 'stockRatioAtLeast', label: 'conditionRatioAtLeast' },
+    { kind: 'stockAtLeast', label: 'conditionStock' },
+    { kind: 'stockRatioAtLeast', label: 'conditionStockProportion' },
     { kind: 'idleCpusAtLeast', label: 'conditionIdleCpus' },
     { kind: 'idlePlayerCpusAtLeast', label: 'conditionIdlePlayerCpus' }
 ];
@@ -88,20 +85,15 @@ function ratioSummary(
 function conditionSummary(condition: ReadonlyData<StandingOrderCondition>, label: ResourceLabel, locale: Translator) {
     const item = element('li');
     const { common: t } = locale;
-    if (condition.type === 'stockBelow' || condition.type === 'stockAtLeast' || isRatioCondition(condition.type)) {
+    if (condition.type === 'stockAtLeast' || condition.type === 'stockRatioAtLeast') {
         item.append(
-            resourceMessage(
-                locale,
-                condition.type === 'stockBelow' || condition.type === 'stockRatioBelow'
-                    ? 'standingOrderSummaryBelow'
-                    : 'standingOrderSummaryAtLeast',
-                {
-                    resource: label(condition.resource),
-                    amount: isRatioCondition(condition.type)
+            resourceMessage(locale, 'standingOrderSummaryAtLeast', {
+                resource: label(condition.resource),
+                amount:
+                    condition.type === 'stockRatioAtLeast'
                         ? ratioSummary(condition, label, locale)
                         : numberText(condition.amount, locale)
-                }
-            )
+            })
         );
     } else if (isIdleCpuCondition(condition.type)) {
         item.textContent = t(
@@ -227,15 +219,27 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         return { wrap, picker, reference, input, multiplier, help };
     }
 
+    function comparisonOption(name: string) {
+        const input = element('input');
+        input.type = 'radio';
+        input.name = name;
+        const text = element('span');
+        const label = element('label');
+        label.append(input, text);
+        return { label, input, text };
+    }
+
     function createRow() {
+        const id = `standing-order-condition-${nextId++}`;
         const row = {
             index: 0,
             group: element('fieldset', '', 'standing-order-condition'),
             title: element('span'),
             kind: element('select'),
             value: element('input'),
-            negate: element('input'),
-            negateText: element('span'),
+            comparison: element('span', '', 'standing-order-comparison'),
+            below: comparisonOption(id),
+            atLeast: comparisonOption(id),
             remove: element('button', '', 'standing-order-remove')
         };
         for (const { kind, label } of kinds) row.kind.append(option(kind, label));
@@ -244,13 +248,12 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         row.value.autocomplete = 'off';
         row.value.inputMode = 'numeric';
         const valueField = labelledField(row.value, 'standing-order-value');
-        row.negate.type = 'checkbox';
-        const negateLabel = element('label', '', 'checkbox');
-        negateLabel.append(row.negate, row.negateText);
         const legend = element('legend', '', 'standing-order-condition-heading');
-        row.title.id = `standing-order-condition-${nextId++}`;
-        row.group.setAttribute('aria-labelledby', row.title.id);
-        legend.append(row.title, negateLabel);
+        row.title.id = id;
+        row.group.setAttribute('aria-labelledby', id);
+        row.comparison.role = 'radiogroup';
+        row.comparison.append(row.below.label, row.atLeast.label);
+        legend.append(row.title, row.comparison);
         row.remove.type = 'button';
         const picker = createResourcePicker(
             (item) => edit({ type: 'conditionResource', index: row.index, resource: { itemKey: item.itemKey! } }, item),
@@ -266,8 +269,8 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         row.value.addEventListener('input', () =>
             edit({ type: 'conditionValue', index: row.index, value: row.value.value })
         );
-        row.negate.addEventListener('change', () =>
-            edit({ type: 'conditionNegate', index: row.index, value: row.negate.checked })
+        row.comparison.addEventListener('change', () =>
+            edit({ type: 'conditionNegate', index: row.index, value: row.below.input.checked })
         );
         row.remove.addEventListener('click', () => edit({ type: 'removeCondition', index: row.index }));
         return Object.assign(row, { kindField, valueField, resourceField, picker, ratio });
@@ -594,12 +597,16 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
                     idle ? 'standingOrderConditionCpuCount' : 'standingOrderConditionAmount'
                 );
                 if (row.value.value !== condition.value) row.value.value = condition.value;
-                row.negate.checked = condition.negate;
-                row.negateText.textContent = t('standingOrderConditionNegate');
+                row.comparison.setAttribute('aria-label', t('standingOrderComparison'));
+                row.below.input.checked = condition.negate;
+                row.atLeast.input.checked = !condition.negate;
+                row.below.text.textContent = t('standingOrderBelow');
+                row.atLeast.text.textContent = t('standingOrderAtLeast');
                 row.resourceField.text.textContent = t('standingOrderResource');
                 row.resourceField.wrap.hidden = idle;
-                row.valueField.wrap.hidden = isRatioCondition(condition.kind);
-                renderRatio(row.ratio, isRatioCondition(condition.kind), condition.ratio, `condition.${index}`);
+                const relative = condition.kind === 'stockRatioAtLeast';
+                row.valueField.wrap.hidden = relative;
+                renderRatio(row.ratio, relative, condition.ratio, `condition.${index}`);
                 row.picker.render(
                     resourceChoice,
                     condition.resource,
@@ -608,7 +615,14 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
                 );
                 row.remove.textContent = t('standingOrderRemoveCondition', { index: index + 1 });
                 row.remove.hidden = rules.conditions.length < 2;
-                for (const control of [row.kind, row.value, row.negate, row.remove, row.picker.choice])
+                for (const control of [
+                    row.kind,
+                    row.value,
+                    row.below.input,
+                    row.atLeast.input,
+                    row.remove,
+                    row.picker.choice
+                ])
                     control.disabled = !editable;
                 errorTargets.set(`condition.${index}.resource`, {
                     target: row.resourceField,

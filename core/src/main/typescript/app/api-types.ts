@@ -361,16 +361,7 @@ export type StandingOrderRuntime = {
 export type StandingOrderRatioInput = { reference: string; numerator: number; denominator: number };
 type ListedRatio = { [K in keyof StandingOrderRatioInput]?: StandingOrderRatioInput[K] | null };
 export type StandingOrderCondition = ListedRatio & {
-    type:
-        | 'stockBelow'
-        | 'stockAtLeast'
-        | 'stockRatioBelow'
-        | 'stockRatioAtLeast'
-        | 'idleCpusAtLeast'
-        | 'idlePlayerCpusAtLeast'
-        | 'all'
-        | 'any'
-        | 'not';
+    type: 'stockAtLeast' | 'stockRatioAtLeast' | 'idleCpusAtLeast' | 'idlePlayerCpusAtLeast' | 'all' | 'any' | 'not';
     resource: string | null;
     amount: number | null;
     count: number | null;
@@ -396,8 +387,8 @@ export type StandingOrderDefinition = {
     action: StandingOrderAction;
 };
 export type StandingOrderConditionInput =
-    | ({ type: 'stockRatioBelow' | 'stockRatioAtLeast'; resource: string } & StandingOrderRatioInput)
-    | { type: 'stockBelow' | 'stockAtLeast'; resource: string; amount: number }
+    | ({ type: 'stockRatioAtLeast'; resource: string } & StandingOrderRatioInput)
+    | { type: 'stockAtLeast'; resource: string; amount: number }
     | { type: 'idleCpusAtLeast' | 'idlePlayerCpusAtLeast'; count: number }
     | { type: 'all' | 'any'; children: StandingOrderConditionInput[] }
     | { type: 'not'; child: StandingOrderConditionInput };

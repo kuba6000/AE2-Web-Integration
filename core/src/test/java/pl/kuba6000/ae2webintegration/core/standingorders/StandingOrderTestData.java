@@ -44,7 +44,7 @@ final class StandingOrderTestData {
     }
 
     static @NotNull Condition leaf() {
-        return new Condition.StockBelow(key(2), 100);
+        return new Condition.StockAtLeast(key(2), 100);
     }
 
     /** Stored amounts by resource; a resource without an entry is unknown, not zero. */

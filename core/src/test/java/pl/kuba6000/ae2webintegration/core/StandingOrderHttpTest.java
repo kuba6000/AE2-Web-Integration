@@ -201,9 +201,9 @@ class StandingOrderHttpTest {
 
     private String platesBelow(String name) {
         return "{\"name\":\"" + name
-            + "\",\"enabled\":true,\"cooldownSeconds\":30,\"trigger\":{\"type\":\"all\",\"children\":[{\"type\":\"stockBelow\",\"resource\":\""
+            + "\",\"enabled\":true,\"cooldownSeconds\":30,\"trigger\":{\"type\":\"all\",\"children\":[{\"type\":\"not\",\"child\":{\"type\":\"stockAtLeast\",\"resource\":\""
             + key(plate)
-            + "\",\"amount\":100},{\"type\":\"not\",\"child\":{\"type\":\"idleCpusAtLeast\",\"count\":2}}]},"
+            + "\",\"amount\":100}},{\"type\":\"not\",\"child\":{\"type\":\"idleCpusAtLeast\",\"count\":2}}]},"
             + "\"action\":{\"resource\":\""
             + key(plate)
             + "\",\"amount\":{\"type\":\"fillTo\",\"target\":1000,\"maxBatch\":500},"
@@ -297,7 +297,7 @@ class StandingOrderHttpTest {
             new StandingOrderDefinition(
                 name,
                 enabled,
-                new Condition.StockBelow(resource, 100),
+                new Condition.Not(new Condition.StockAtLeast(resource, 100)),
                 new CraftAction(
                     resource,
                     new AmountPolicy.Fixed(64),
@@ -426,7 +426,7 @@ class StandingOrderHttpTest {
         definition.add(
             "trigger",
             new JsonParser().parse(
-                "{\"type\":\"stockRatioBelow\",\"resource\":\"" + key(plate)
+                "{\"type\":\"stockRatioAtLeast\",\"resource\":\"" + key(plate)
                     + "\",\"reference\":\""
                     + key(ingot)
                     + "\",\"numerator\":2,\"denominator\":3}"));
@@ -461,7 +461,7 @@ class StandingOrderHttpTest {
             JsonObject trigger = new JsonParser().parse(
                 "{\"type\":\"any\",\"children\":[{\"type\":\"stockAtLeast\",\"resource\":\"" + key(ingot)
                     + "\",\"amount\":9223372036854775807},{\"type\":\"all\",\"children\":[{\"type\":\"idleCpusAtLeast\",\"count\":1024},"
-                    + "{\"type\":\"not\",\"child\":{\"type\":\"stockBelow\",\"resource\":\""
+                    + "{\"type\":\"not\",\"child\":{\"type\":\"stockAtLeast\",\"resource\":\""
                     + key(plate)
                     + "\",\"amount\":5}}]}]}")
                 .getAsJsonObject();
@@ -769,7 +769,7 @@ class StandingOrderHttpTest {
                 "PATCH",
                 order,
                 OWNER,
-                "{\"trigger\":{\"type\":\"stockBelow\",\"resource\":\"" + key(plate) + "\"}}"),
+                "{\"trigger\":{\"type\":\"stockAtLeast\",\"resource\":\"" + key(plate) + "\"}}"),
             HTTP_BAD_REQUEST,
             "INVALID_STANDING_ORDER",
             "MISSING_FIELD",
@@ -817,7 +817,7 @@ class StandingOrderHttpTest {
                 new StandingOrderDefinition(
                     "Lite",
                     true,
-                    new Condition.StockBelow(plate.web$getKey(), 100),
+                    new Condition.Not(new Condition.StockAtLeast(plate.web$getKey(), 100)),
                     new CraftAction(
                         plate.web$getKey(),
                         new AmountPolicy.Fixed(64),
@@ -1022,16 +1022,19 @@ class StandingOrderHttpTest {
                 def -> def.addProperty("cooldownSeconds", 604801)),
             new InvalidDefinition(
                 "AMOUNT_NOT_POSITIVE",
-                "trigger.children[0].amount",
-                def -> child(trigger(def), 0).addProperty("amount", 0)),
+                "trigger.children[0].child.amount",
+                def -> child(trigger(def), 0).getAsJsonObject("child")
+                    .addProperty("amount", 0)),
             new InvalidDefinition(
                 "UNKNOWN_KIND",
-                "trigger.children[0].type",
-                def -> child(trigger(def), 0).addProperty("type", "stockSideways")),
+                "trigger.children[0].child.type",
+                def -> child(trigger(def), 0).getAsJsonObject("child")
+                    .addProperty("type", "stockBelow")),
             new InvalidDefinition(
                 "MISSING_FIELD",
-                "trigger.children[0].amount",
-                def -> child(trigger(def), 0).remove("amount")),
+                "trigger.children[0].child.amount",
+                def -> child(trigger(def), 0).getAsJsonObject("child")
+                    .remove("amount")),
             new InvalidDefinition(
                 "UNKNOWN_FIELD",
                 "trigger.children[1].child.resource",
@@ -1044,12 +1047,11 @@ class StandingOrderHttpTest {
             new InvalidDefinition("TREE_TOO_DEEP", "trigger.children[0].children[0].children[0].children[0]", def -> {
                 JsonObject nest = child(trigger(def), 0);
                 nest.addProperty("type", "all");
-                nest.remove("resource");
+                nest.remove("child");
                 nest.add(
                     "children",
                     new JsonParser().parse(
                         "[{\"type\":\"all\",\"children\":[{\"type\":\"all\",\"children\":[{\"type\":\"idleCpusAtLeast\",\"count\":1}]}]}]"));
-                nest.remove("amount");
             }),
             new InvalidDefinition(
                 "IDLE_CPU_COUNT_OUT_OF_RANGE",
