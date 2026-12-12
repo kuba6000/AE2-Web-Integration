@@ -154,7 +154,7 @@ test('a refusal that says the list is outdated reads the list again', async (t) 
     terminal.route(listRoute);
     await terminal.refresh();
     await terminal.standingOrders.run('o1');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(reads, 2);
     assert.deepEqual(terminal.state.standingOrders.orders, []);
 });
@@ -173,7 +173,7 @@ test('an editor whose order disappears becomes a missing one instead of repeatin
     present = false;
     terminal.standingOrders.edit({ type: 'name', value: 'Renamed' });
     await terminal.standingOrders.save();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     const editor = terminal.state.standingOrders.editor;
     assert.equal(editor.status, 'missing');
     assert.equal(editor.saving, false);
@@ -254,7 +254,7 @@ test('a manual terminal loads one full list even if icon discovery finishes late
     assert.equal(reads.length, 2, 'manual refresh requests another snapshot');
 });
 
-test('the terminal still stops its live stream when automatic updates are turned off', async (t) => {
+test('disabling automatic updates closes the terminal stream even before its ready event', async (t) => {
     const items = liveItems();
     const terminal = await app(t, items.api, { autoRefresh: true });
     terminal.route({ view: 'items', gridKey: 'a' });
@@ -286,32 +286,6 @@ test('an editor for an order missing from the cached list waits for a fresh read
     terminal.route({ view: 'standing-orders', gridKey: 'a', editor: { order: 'gone', itemKey: null } });
     await terminal.refresh();
     assert.equal(terminal.state.standingOrders.editor.status, 'missing');
-});
-
-test('an unconfirmed create reads the list and warns when a new order appeared, so a retry is a conscious one', async (t) => {
-    let orders = [order('o1')];
-    let creates = 0;
-    const terminal = await app(t, {
-        standingOrders: async () => listing(orders),
-        createStandingOrder: async () => {
-            creates++;
-            orders = [order('o1'), order('o2')];
-            throw Object.assign(new Error('timeout'), { status: 'TIMEOUT' });
-        }
-    });
-    terminal.route(newIronRoute);
-    await terminal.refresh();
-    fillNewOrder(terminal);
-    await terminal.standingOrders.save();
-    const state = terminal.state.standingOrders;
-    assert.equal(creates, 1);
-    assert.deepEqual(
-        state.orders.map((entry) => entry.orderKey),
-        ['o1', 'o2'],
-        'the list was read again'
-    );
-    assert.equal(state.editor.formError, 'standingOrderCreateUnconfirmed');
-    assert.equal(state.editor.saving, false);
 });
 
 test('an unconfirmed create that left no new order keeps the generic unconfirmed message', async (t) => {
@@ -551,8 +525,14 @@ test('an unconfirmed create keeps saving locked until the follow-up read finishe
     assert.equal(creates, 1, 'a second save while checking cannot duplicate the order');
     releaseRead();
     await firstSave;
-    assert.equal(terminal.state.standingOrders.editor.saving, false);
-    assert.equal(terminal.state.standingOrders.editor.formError, 'standingOrderCreateUnconfirmed');
+    const state = terminal.state.standingOrders;
+    assert.equal(creates, 1, 'a successful follow-up read must not retry the create');
+    assert.deepEqual(
+        state.orders.map((entry) => entry.orderKey),
+        ['o1', 'o2']
+    );
+    assert.equal(state.editor.saving, false);
+    assert.equal(state.editor.formError, 'standingOrderCreateUnconfirmed');
 });
 
 test('changing icon preferences during an uncertain create waits for a replacement reconciliation read', async (t) => {

@@ -476,7 +476,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .setStockSampleIntervalSeconds(2);
         RecordingStockListener listener = new RecordingStockListener();
         TerminalRegistry terminals = new TerminalRegistry(new LiveHub());
-        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
+        InMemoryStorageHistoryStore history = new InMemoryStorageHistoryStore();
+        try (StorageTrackingService service = new StorageTrackingService(history, 100);
             StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
                 service,
                 GRID_IDENTITIES,
@@ -510,11 +511,6 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertEquals(2, listener.observations.size());
             assertEquals(2, grid.storageReads);
             assertTrue(
-                service.history(key, null, 0, 100)
-                    .points()
-                    .isEmpty(),
-                "A lease takes a stock sample without writing history");
-            assertTrue(
                 terminals.viewedGrids(4000)
                     .isEmpty(),
                 "A lease never activates the terminal view");
@@ -524,6 +520,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertNull(grid.web$getStorageCapture(), "Releasing the last need detaches the capture");
             assertEquals(2, listener.observations.size());
         }
+        // Closing the service drains pending writes before we check for an empty history.
+        assertTrue(
+            history.read(key, null, 0, 100)
+                .points()
+                .isEmpty(),
+            "A lease must not persist stock samples");
     }
 
     @Test
@@ -831,14 +833,22 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void failedStockReadIsReportedToTheListener() {
+    void aFailedStockReadIsReportedEvenWhenTheListenerThrows() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("failure-iron", 20, false);
         FaultGrid grid = new FaultGrid(710104, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()
             .setStockSampleIntervalSeconds(1);
-        RecordingStockListener listener = new RecordingStockListener();
+        List<StableKey> failures = new ArrayList<>();
+        RecordingStockListener listener = new RecordingStockListener() {
+
+            @Override
+            public void stockInvalidated(@NotNull StableKey failed) {
+                failures.add(failed);
+                throw new IllegalStateException("listener bug");
+            }
+        };
         try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
             StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
                 service,
@@ -849,8 +859,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             assertEquals(1, listener.observations.size());
             grid.failEligibility = true;
-            coordinator.tick(TestGridFixtures.ae(grid), 2000);
-            assertEquals(Collections.singletonList(key), listener.failedGrids);
+            assertDoesNotThrow(() -> coordinator.tick(TestGridFixtures.ae(grid), 2000));
+            assertEquals(Collections.singletonList(key), failures);
         }
     }
 
@@ -889,36 +899,6 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void aFailureReportThatThrowsDoesNotEscapeTheTick() {
-        ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("throwing-failure", 20, false);
-        FaultGrid grid = new FaultGrid(710106, iron);
-        StableKey key = TestGridFixtures.resolvedKey(grid);
-        GRID_IDENTITIES.getPersistentData(key)
-            .getSettings()
-            .setStockSampleIntervalSeconds(1);
-        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
-            StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
-                service,
-                GRID_IDENTITIES,
-                new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(new StockObservationListener() {
-
-                @Override
-                public void stockObserved(@NotNull StableKey observed, @NotNull StorageObservation observation) {}
-
-                @Override
-                public void stockInvalidated(@NotNull StableKey failed) {
-                    throw new IllegalStateException("listener bug");
-                }
-            });
-            coordinator.leaseStock(key);
-            coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            grid.failEligibility = true;
-            assertDoesNotThrow(() -> coordinator.tick(TestGridFixtures.ae(grid), 2000));
-        }
-    }
-
-    @Test
     void aLeasedReadThatCrossesATerminalEpochIsRetriedOnTheNextTick() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("epoch-iron", 20, false);
         FaultGrid grid = new FaultGrid(710107, iron);
@@ -950,11 +930,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
-    private static final class RecordingStockListener implements StockObservationListener {
+    private static class RecordingStockListener implements StockObservationListener {
 
         private final List<StableKey> grids = new ArrayList<>();
         private final List<StorageObservation> observations = new ArrayList<>();
-        private final List<StableKey> failedGrids = new ArrayList<>();
 
         @Override
         public void stockObserved(@NotNull StableKey grid, @NotNull StorageObservation observation) {
@@ -963,9 +942,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
 
         @Override
-        public void stockInvalidated(@NotNull StableKey grid) {
-            failedGrids.add(grid);
-        }
+        public void stockInvalidated(@NotNull StableKey grid) {}
     }
 
     private static StableKey trackStock(IAEGrid grid) {

@@ -10,32 +10,21 @@ const modules = Promise.all(
     )
 );
 
-for (const language of ['en', 'pl']) {
-    test(`a standing order requester shows its name rather than Automation (${language})`, async () => {
-        const [{ requesterLabel }, { createI18n }] = await modules;
-        const { common } = createI18n().forLanguage(language);
-        const automation = requesterLabel({ source: 'AUTOMATION', player: null }, common);
-        const label = requesterLabel(
-            { source: 'STANDING_ORDER', player: null, orderKey: 'key', orderName: '<b>Keep plastic</b>' },
-            common
-        );
-        assert.ok(label.includes('<b>Keep plastic</b>'), 'the order name is shown literally');
-        assert.notEqual(label, automation);
-        assert.notEqual(label, requesterLabel({ source: 'WEB', player: null }, common));
-        assert.ok(!label.includes('{'), 'the name placeholder is filled in');
-    });
-}
-
-test('the English and Polish labels read as the documented wording', async () => {
+test('standing orders have a localized prefix and a literal order name', async () => {
     const [{ requesterLabel }, { createI18n }] = await modules;
-    const order = { source: 'STANDING_ORDER', player: null, orderKey: 'k', orderName: 'Plastic' };
-    assert.equal(requesterLabel(order, createI18n().forLanguage('en').common), 'Standing order: Plastic');
-    assert.equal(requesterLabel(order, createI18n().forLanguage('pl').common), 'Zlecenie stałe: Plastic');
+    const i18n = createI18n();
+    const order = { source: 'STANDING_ORDER', player: null, orderKey: 'key', orderName: '<b>Plastic</b>' };
+    assert.equal(requesterLabel(order, i18n.forLanguage('en').common), 'Standing order: <b>Plastic</b>');
+    assert.equal(requesterLabel(order, i18n.forLanguage('pl').common), 'Zlecenie stałe: <b>Plastic</b>');
 });
 
 test('players keep their own names, including look-alikes of the reserved sources', async () => {
     const [{ requesterLabel }, { createI18n }] = await modules;
-    const { common } = createI18n().forLanguage('en');
-    assert.equal(requesterLabel({ source: 'PLAYER', player: { uuid: 'u', name: 'Automation' } }, common), 'Automation');
+    const i18n = createI18n();
+    const { common } = i18n.forLanguage('en');
+    const polish = i18n.forLanguage('pl').common;
+    const player = { source: 'PLAYER', player: { uuid: 'u', name: 'Automation' } };
+    assert.equal(requesterLabel(player, polish), 'Automation');
+    assert.notEqual(requesterLabel(player, polish), requesterLabel({ source: 'AUTOMATION', player: null }, polish));
     assert.equal(requesterLabel({ source: 'WEB', player: null }, common), 'Web');
 });

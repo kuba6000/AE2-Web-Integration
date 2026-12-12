@@ -277,6 +277,10 @@ test('the editor refuses an incomplete order before sending and shows what to fi
 test('a server refusal is shown at the field its path names, in the user language', async (t) => {
     const { page, options } = await open(t, [listed('a', { name: 'Keep iron' })], {}, '/a');
     await page.getByRole('heading', { name: 'Edit standing order' }).waitFor();
+    const guard = page.getByRole('group', { name: 'Condition 0 Always active', exact: true });
+    await guard.waitFor();
+    assert.match(await guard.innerText(), /Iron Ingot/);
+    assert.equal(await guard.locator('select,input,button').count(), 0);
     await page.getByLabel('Amount', { exact: true }).fill('5');
     options.standingOrderFailure = {
         status: 'INVALID_STANDING_ORDER',
@@ -330,6 +334,12 @@ test('a composed order sends one group with per-row negation, and options appear
     await second.getByLabel('Amount').fill('50k');
     await page.getByRole('button', { name: 'Add condition' }).click();
     const third = page.getByRole('group', { name: 'Condition 3' });
+    const playerOnly = third.locator('option[value="idlePlayerCpusAtLeast"]');
+    assert.equal(await playerOnly.evaluate((option) => option.disabled && option.hidden), true);
+    assert.equal(
+        await page.getByLabel('Crafting CPU').getByRole('option', { name: 'Any machine-only CPU' }).count(),
+        0
+    );
     await third.getByLabel('Kind').selectOption('idleCpusAtLeast');
     await third.getByLabel('CPUs', { exact: true }).fill('2');
     await third.getByLabel('Invert (not)').check();
@@ -381,6 +391,16 @@ test('crafting options and the CPU choice follow the server capabilities and the
     const { action } = lastChange(options).body;
     assert.deepEqual(action.options, { lightMode: true, ignoreMissing: true });
     assert.deepEqual(action.cpu, { type: 'specific', key: 'cpu-a' });
+
+    await page.getByRole('link', { name: /^Edit/ }).click();
+    await cpu.selectOption({ label: 'Any machine-only CPU' });
+    await page.getByRole('group', { name: 'Condition 1' }).getByLabel('Kind').selectOption('idlePlayerCpusAtLeast');
+    await page.getByLabel('CPUs', { exact: true }).fill('2');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('heading', { name: 'Options' }).waitFor();
+    const edit = lastChange(options).body;
+    assert.deepEqual(edit.action.cpu, { type: 'machineOnly' });
+    assert.deepEqual(edit.trigger, { type: 'idlePlayerCpusAtLeast', count: 2 });
 });
 
 test('an order with nested conditions stays read-only for its rules but can still be renamed', async (t) => {
@@ -390,12 +410,19 @@ test('an order with nested conditions stays read-only for its rules but can stil
     };
     const { page, options } = await open(
         t,
-        [listed('a', { name: 'Nested', trigger: nested })],
+        [
+            listed('a', {
+                name: 'Nested',
+                trigger: nested,
+                action: { ...definition().action, options: { lightMode: true, ignoreMissing: true } }
+            })
+        ],
         { resources: { iron, plastic } },
         '/a'
     );
     await page.getByText('nested groups created through the API', { exact: false }).waitFor();
     await page.getByText('Any of:').waitFor();
+    await page.getByText('Crafting options: Lite mode, Ignore missing ingredients').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Add condition' }).count(), 0);
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Renamed');
     await page.getByLabel('Enabled').uncheck();
@@ -419,6 +446,15 @@ test('an unreadable stored order is listed with its reason and can be repaired w
     ]);
     await page.getByText('It was stored by a newer or unknown version.', { exact: false }).waitFor();
     assert.equal(await page.getByRole('checkbox').count(), 0, 'it cannot be switched');
+    page.removeAllListeners('dialog');
+    const confirmation = page.waitForEvent('dialog');
+    const deletion = page.getByRole('button', { name: /^Delete/ }).click();
+    const dialog = await confirmation;
+    await dialog.dismiss();
+    await deletion;
+    assert.match(dialog.message(), /Unreadable standing order/);
+    assert.doesNotMatch(dialog.message(), /Repair/);
+    assert.equal(lastChange(options), undefined, 'dismissing the confirmation keeps the order');
     await page.getByRole('link', { name: /^Repair/ }).click();
     await page.getByRole('heading', { name: 'Repair standing order' }).waitFor();
     await page.getByRole('button', { name: /^Resource to craft/ }).click();
@@ -480,8 +516,25 @@ test('the Polish interface names the view, statuses and errors', async (t) => {
     await page.getByRole('heading', { name: 'Zlecenia stałe' }).waitFor();
     await page.getByText('Czeka na wolny CPU').waitFor();
     await page.getByRole('link', { name: 'Edytuj: Żelazo' }).click();
-    await page.getByRole('button', { name: 'Zapisz' }).click();
-    assert.equal(await page.getByRole('alert').count(), 0);
+    const save = page.getByRole('button', { name: 'Zapisz' });
+    await save.click();
+    await page.getByRole('link', { name: /^Edytuj:/ }).waitFor();
+    assert.equal(lastChange(options), undefined, 'an unchanged save returns to the list without a write');
+    await page.getByRole('link', { name: /^Edytuj:/ }).click();
+    const amount = page.getByLabel('Ilość', { exact: true });
+    await amount.fill('5');
+    options.standingOrderFailure = {
+        status: 'INVALID_STANDING_ORDER',
+        httpStatus: 400,
+        data: { reason: 'AMOUNT_NOT_POSITIVE', path: 'trigger.amount' }
+    };
+    await save.click();
+    await amount.and(page.locator('[aria-invalid="true"]')).waitFor();
+    const error = await amount.evaluate(
+        (input) => document.getElementById(input.getAttribute('aria-describedby')).textContent
+    );
+    assert.match(error, /ilość.*1/i);
+    assert.equal(await amount.inputValue(), '5');
 });
 
 test('the phone layout keeps the list and the editor inside the screen width', async (t) => {
@@ -651,18 +704,6 @@ test('an editor whose order was deleted elsewhere turns into a missing one on th
     );
 });
 
-test('deleting an unreadable order names it as unreadable in the confirmation', async (t) => {
-    const { page } = await open(t, [
-        { orderKey: 'broken', definition: null, invalid: { reason: 'UNSUPPORTED_VERSION', path: '' }, status: null }
-    ]);
-    const messages = [];
-    page.on('dialog', (dialog) => messages.push(dialog.message()));
-    await page.getByRole('button', { name: /^Delete/ }).click();
-    await serverState(() => messages.length, 1);
-    assert.match(messages[0], /Unreadable standing order/);
-    assert.doesNotMatch(messages[0], /Repair/);
-});
-
 test('typing into the editor searches its snapshot until the next visit', async (t) => {
     const { page, options } = await open(t, [listed('a', { name: 'Keep iron' })]);
     options.liveView = { generation: '1', revision: '1' };
@@ -723,26 +764,6 @@ test('with the server switch off orders can be disabled, edited and deleted, but
     assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), true);
 });
 
-test('a locked order shows its crafting options in the read-only summary', async (t) => {
-    const nested = {
-        type: 'all',
-        children: [stockBelow('iron', 5), { type: 'any', children: [stockBelow('iron', 1)] }]
-    };
-    const { page } = await open(
-        t,
-        [
-            listed('a', {
-                name: 'Nested',
-                trigger: nested,
-                action: { ...definition().action, options: { lightMode: true, ignoreMissing: true } }
-            })
-        ],
-        {},
-        '/a'
-    );
-    await page.getByText('Crafting options: Lite mode, Ignore missing ingredients').waitFor();
-});
-
 test('leaving an editor with unsaved changes asks first, while an unchanged editor or a save leaves at once', async (t) => {
     const { page, options } = await open(t, [listed('a', { name: 'Keep iron' })], {}, '/a');
     const questions = [];
@@ -761,6 +782,24 @@ test('leaving an editor with unsaved changes asks first, while an unchanged edit
 
     await page.getByRole('link', { name: /^Edit/ }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft name');
+    // Observe the application's handling, then suppress the browser's own new-window action.
+    const intercepted = await back.evaluate((link) => {
+        let intercepted;
+        window.addEventListener(
+            'click',
+            (event) => {
+                intercepted = event.defaultPrevented;
+                event.preventDefault();
+            },
+            { once: true }
+        );
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+        return intercepted;
+    });
+    assert.equal(intercepted, false);
+    assert.equal(questions.length, 0);
+    assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Draft name');
+
     await back.click();
     await serverState(() => questions.length, 1);
     assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Draft name');
@@ -795,35 +834,6 @@ test('choosing a condition resource leaves the form in place and restores keyboa
     assert.ok(await trigger.evaluate((button) => button === document.activeElement));
 });
 
-test('a modified click on a link leaves a dirty editor alone without asking', async (t) => {
-    const { page } = await open(t, [listed('a', { name: 'Keep iron' })], {}, '/a');
-    const questions = [];
-    page.removeAllListeners('dialog');
-    page.on('dialog', async (dialog) => {
-        questions.push(dialog.message());
-        await dialog.dismiss();
-    });
-    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft name');
-    const back = page.getByRole('link', { name: 'Back to standing orders' });
-    // Observe the application's handling, then suppress the browser's own new-window action.
-    const intercepted = await back.evaluate((link) => {
-        let intercepted;
-        window.addEventListener(
-            'click',
-            (event) => {
-                intercepted = event.defaultPrevented;
-                event.preventDefault();
-            },
-            { once: true }
-        );
-        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
-        return intercepted;
-    });
-    assert.equal(intercepted, false);
-    assert.equal(questions.length, 0);
-    assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Draft name');
-});
-
 test('an editor whose list read fails shows the error without a loading message', async (t) => {
     const { page, options, base } = await fixture(t);
     options.itemsA = [iron];
@@ -831,15 +841,6 @@ test('an editor whose list read fails shows the error without a loading message'
     await page.goto(`${base}#/grids/${gridA}/standing-orders/a`);
     await page.getByText('The server is busy.').first().waitFor();
     assert.equal(await page.getByText('Loading', { exact: false }).filter({ visible: true }).count(), 0);
-});
-
-test('the built-in condition identifies the output and cannot be edited', async (t) => {
-    const { page } = await open(t, [listed('a', { name: 'Keep iron' })], {}, '/a');
-    await page.getByLabel('Name', { exact: true }).waitFor();
-    const guard = page.getByRole('group', { name: 'Condition 0 Always active', exact: true });
-    assert.equal(await guard.count(), 1);
-    assert.match(await guard.innerText(), /Iron Ingot/);
-    assert.equal(await guard.locator('select,input,button').count(), 0);
 });
 
 test('a stock comparison and a fill target can use the stock of another resource', async (t) => {

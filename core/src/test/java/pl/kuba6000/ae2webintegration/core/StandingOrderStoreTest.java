@@ -129,20 +129,7 @@ class StandingOrderStoreTest extends GridTestScope {
         assertEquals("admin", third.createdBy());
         assertEquals(3, new HashSet<>(Arrays.asList(first.key(), second.key(), third.key())).size());
         List<StandingOrderStore.Entry> expected = Arrays.asList(first, second, third);
-        List<StandingOrderStore.Entry> listed = store.list(grid);
-        assertEquals(expected, listed);
-        for (int index = 0; index < listed.size(); index++) {
-            StandingOrderStore.Entry entry = listed.get(index);
-            assertEquals(
-                expected.get(index)
-                    .key(),
-                entry.key());
-            assertEquals(index, entry.ordinal());
-            assertEquals(
-                expected.get(index)
-                    .createdBy(),
-                entry.createdBy());
-        }
+        assertEquals(expected, store.list(grid));
         assertEquals(second, store.get(grid, second.key()));
         worlds.close(TestGridFixtures.Worlds.source(gridSave));
         database = worlds.database(TestGridFixtures.Worlds.source(gridSave));

@@ -40,6 +40,8 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor.RunResult;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor.UpdateResult;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEngine;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderSnapshot;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStatus;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -164,31 +166,25 @@ class StandingOrderEditorTest extends GridTestScope {
     }
 
     @Test
-    void aReplacementKeepsTheOrdersIdentityAndIsPostedToTheEngine() throws Exception {
+    void acceptedEditsKeepIdentityAndReachTheEngineWhileRefusedEditsChangeNothing() throws Exception {
         StandingOrderStore.Valid created = editor
             .create(grid, TestGridFixtures.principal(3), order("Keep plates", true, PLATE, PLATE), descriptions());
-        StandingOrderDefinition changed = order("Renamed", false, PLATE, PLATE);
-        assertEquals(UpdateResult.UPDATED, replace(grid, created.key(), changed, Collections.emptyMap()));
-        assertEquals(
-            new StandingOrderStore.Valid(created.key(), created.ordinal(), created.createdBy(), changed),
-            store.get(grid, created.key()));
-        assertTrue(engineKnows(created.key()));
-        assertEquals(UpdateResult.NOT_FOUND, replace(grid, TestGridFixtures.key(5), changed, Collections.emptyMap()));
-    }
-
-    @Test
-    void anEditIsDerivedFromTheStoredOrderAndARefusedEditChangesNothing() throws Exception {
-        StandingOrderStore.Valid created = editor
-            .create(grid, WebPrincipal.admin(), order("Keep plates", true, PLATE, PLATE), descriptions());
-        StableKey[] seen = new StableKey[1];
+        StandingOrderDefinition changed = order("Disabled", false, PLATE, PLATE);
         assertEquals(UpdateResult.UPDATED, editor.update(WebPrincipal.admin(), grid, created.key(), current -> {
-            seen[0] = current.key();
-            return order("Disabled", false, PLATE, PLATE);
+            assertEquals(created, current);
+            return changed;
         }, ignored -> Collections.emptyMap(), true));
-        assertEquals(created.key(), seen[0]);
-        assertFalse(
-            ((StandingOrderStore.Valid) store.get(grid, created.key())).definition()
-                .enabled());
+        StandingOrderStore.Valid edited = new StandingOrderStore.Valid(
+            created.key(),
+            created.ordinal(),
+            created.createdBy(),
+            changed);
+        assertEquals(edited, store.get(grid, created.key()));
+        engine.tick(System.currentTimeMillis());
+        StandingOrderSnapshot snapshot = engine.snapshot(created.key());
+        assertNotNull(snapshot);
+        assertEquals(StandingOrderStatus.DISABLED, snapshot.status());
+
         assertThrows(
             InvalidStandingOrderException.class,
             () -> editor.update(WebPrincipal.admin(), grid, created.key(), current -> {
@@ -203,10 +199,7 @@ class StandingOrderEditorTest extends GridTestScope {
                 current -> fail("A missing order is never edited"),
                 ignored -> Collections.emptyMap(),
                 true));
-        assertEquals(
-            "Disabled",
-            ((StandingOrderStore.Valid) store.get(grid, created.key())).definition()
-                .name());
+        assertEquals(edited, store.get(grid, created.key()));
     }
 
     @Test

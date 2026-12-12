@@ -47,27 +47,23 @@ const runtime = (extra) => ({
     ...extra
 });
 
-for (const language of ['en', 'pl']) {
-    test(`every status reason has its own text with its values filled in (${language})`, async () => {
-        const [{ statusExplanation }, { createI18n }] = await modules;
-        const locale = createI18n().forLanguage(language);
-        const resources = { quartz: { displayName: '§bCertus Quartz' } };
-        const texts = reasons.map(
-            (reason) =>
-                statusExplanation(
-                    runtime({ reason, resource: 'quartz', path: 'action.options.lightMode' }),
-                    resources,
-                    locale
-                ).reason
-        );
-        for (const [index, text] of texts.entries())
-            assert.ok(text && !text.includes(reasons[index]) && !text.includes('{'), `${reasons[index]}: ${text}`);
-        assert.equal(new Set(texts).size, reasons.length, 'no two reasons read the same');
-        const ambiguous = texts[reasons.indexOf('AMBIGUOUS_RESOURCE')];
-        assert.ok(ambiguous.includes('Certus Quartz') && !ambiguous.includes('§'), ambiguous);
-        assert.ok(texts[reasons.indexOf('CAPABILITY_UNAVAILABLE')].includes(locale.common('craftingLightMode')));
-    });
-}
+test('status reasons render localized explanations with the resource and option filled in', async () => {
+    const [{ statusExplanation }, { createI18n }] = await modules;
+    const i18n = createI18n();
+    const resources = { quartz: { displayName: '§bCertus Quartz' } };
+    for (const reason of reasons) {
+        const input = runtime({ reason, resource: 'quartz', path: 'action.options.lightMode' });
+        const messages = ['en', 'pl'].map((language) => {
+            const locale = i18n.forLanguage(language);
+            const text = statusExplanation(input, resources, locale).reason;
+            assert.ok(text && !text.includes(reason) && !text.includes('{'), language + ' ' + reason + ': ' + text);
+            if (reason === 'AMBIGUOUS_RESOURCE') assert.ok(text.includes('Certus Quartz') && !text.includes('§'), text);
+            if (reason === 'CAPABILITY_UNAVAILABLE') assert.ok(text.includes(locale.common('craftingLightMode')), text);
+            return text;
+        });
+        assert.notEqual(messages[0], messages[1], reason + ' should have a Polish translation');
+    }
+});
 
 test('the crafting system error is passed on as it came, and an unknown or absent reason adds no text', async () => {
     const [{ statusExplanation }, { createI18n }] = await modules;

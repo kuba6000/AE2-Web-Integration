@@ -172,6 +172,14 @@ class StandingOrderValidatorTest {
         InvalidStandingOrderException below = reject(definition(new Condition.StockBelow(key(1), 0)));
         assertEquals(Reason.AMOUNT_NOT_POSITIVE, below.reason());
         assertEquals("trigger.amount", below.path());
+        assertTrue(
+            below.getMessage()
+                .contains("AMOUNT_NOT_POSITIVE"),
+            below.getMessage());
+        assertTrue(
+            below.getMessage()
+                .contains("trigger.amount"),
+            below.getMessage());
 
         InvalidStandingOrderException atLeast = reject(
             definition(new Condition.All(Arrays.asList(leaf(), new Condition.StockAtLeast(key(1), -5)))));
@@ -307,21 +315,4 @@ class StandingOrderValidatorTest {
         assertEquals("action.options.lightMode", rejectCapabilities(definition(leaf(), both), capabilities).path());
     }
 
-    @Test
-    void failureCarriesAStableCodeAndHumanReadableMessage() {
-        InvalidStandingOrderException failure = reject(definition(new Condition.StockBelow(key(1), 0)));
-
-        assertEquals(
-            "AMOUNT_NOT_POSITIVE",
-            failure.reason()
-                .name());
-        assertTrue(
-            failure.getMessage()
-                .contains("AMOUNT_NOT_POSITIVE"),
-            failure.getMessage());
-        assertTrue(
-            failure.getMessage()
-                .contains("trigger.amount"),
-            failure.getMessage());
-    }
 }

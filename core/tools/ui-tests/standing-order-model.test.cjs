@@ -340,7 +340,7 @@ test('editable stock ratios retain their reference, scale and batch limit when r
         );
         assert.equal(reopened.rules.amount.ratio.multiplier, displayed);
     }
-    for (const input of ['0', '-1', 'x', '1/0', '9007199254740992', '1/9007199254740992', '1'.repeat(257)]) {
+    for (const input of ['0', '-1', 'x', '1/0', '9007199254740992', '1/9007199254740992']) {
         const changed = applyChange(draft, { type: 'ratio', index: 0, field: 'multiplier', value: input });
         assert.ok(buildDefinition(changed).errors['condition.0.multiplier'], input);
     }

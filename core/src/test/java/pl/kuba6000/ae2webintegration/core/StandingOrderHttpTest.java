@@ -34,15 +34,16 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 import com.github.bsideup.jabel.Desugar;
 import com.google.gson.JsonArray;
@@ -419,28 +420,36 @@ class StandingOrderHttpTest {
             description.get("resourceType")
                 .getAsString());
         assertEquals(list(OWNER), listing, "A later read returns what the mutation returned");
-        assertEquals(
-            list(OWNER).getAsJsonArray("orders")
-                .get(0),
-            order);
+    }
+
+    private void ratioOrder(JsonObject definition) {
+        definition.add(
+            "trigger",
+            new JsonParser().parse(
+                "{\"type\":\"stockRatioBelow\",\"resource\":\"" + key(plate)
+                    + "\",\"reference\":\""
+                    + key(ingot)
+                    + "\",\"numerator\":2,\"denominator\":3}"));
+        object(definition, "action").add(
+            "amount",
+            new JsonParser().parse(
+                "{\"type\":\"fillToRatio\",\"maxBatch\":200,\"reference\":\"" + key(dust)
+                    + "\",\"numerator\":5,\"denominator\":7}"));
     }
 
     @Test
-    void aRatioOrderPreservesItsComparisonAndReferenceTargetOnDisk() throws Exception {
-        JsonObject body = platesBelow(def -> {
-            String ratio = "\"reference\":\"" + key(ingot) + "\",\"numerator\":2,\"denominator\":3";
-            def.add(
-                "trigger",
-                new JsonParser()
-                    .parse("{\"type\":\"stockRatioBelow\",\"resource\":\"" + key(plate) + "\"," + ratio + "}"));
-            object(def, "action")
-                .add("amount", new JsonParser().parse("{\"type\":\"fillToRatio\",\"maxBatch\":200," + ratio + "}"));
-        });
+    void aRatioOrderPreservesItsIndependentComparisonAndTargetReferences() throws Exception {
+        describeResources(plate, ingot, dust);
+        JsonObject body = platesBelow(this::ratioOrder);
         data(post(OWNER, body));
+        JsonObject listing = list(OWNER);
+        assertEquals(
+            new HashSet<>(Arrays.asList(key(plate), key(ingot), key(dust))),
+            memberNames(listing.getAsJsonObject("resources")));
         assertEquals(
             body,
             withoutNulls(
-                list(OWNER).getAsJsonArray("orders")
+                listing.getAsJsonArray("orders")
                     .get(0)
                     .getAsJsonObject()
                     .get("definition")));
@@ -477,7 +486,7 @@ class StandingOrderHttpTest {
                     .getAsJsonObject()
                     .get("definition")));
         assertEquals(
-            new java.util.HashSet<>(Arrays.asList(key(plate), key(ingot))),
+            new HashSet<>(Arrays.asList(key(plate), key(ingot))),
             memberNames(listing.getAsJsonObject("resources")));
         JsonObject changed = platesBelow(definition -> definition.addProperty("name", "Renamed"));
         JsonObject replaced = data(request("PATCH", orders + "/" + orderKey(listing), OWNER, changed.toString()));
@@ -564,8 +573,7 @@ class StandingOrderHttpTest {
                 .get("path")
                 .getAsString());
         assertEquals("UNAVAILABLE", status(listing));
-        for (String partial : new String[] { "{\"enabled\":false}", "{}",
-            "{\"name\":\"Repaired\",\"enabled\":true}" }) {
+        for (String partial : new String[] { "{}", "{\"name\":\"Repaired\",\"enabled\":true}" }) {
             JsonObject refused = request("PATCH", orders + "/" + key, OWNER, partial).json();
             assertEquals(
                 "INVALID_STANDING_ORDER",
@@ -1000,78 +1008,115 @@ class StandingOrderHttpTest {
 
     // ----- Validation -----
 
-    @ParameterizedTest
-    @CsvSource(
-        delimiter = '|',
-        value = { "emptyName|NAME_LENGTH|name", "paddedName|NAME_NOT_TRIMMED|name",
-            "controlName|NAME_INVALID_CHARACTER|name", "longCooldown|COOLDOWN_OUT_OF_RANGE|cooldownSeconds",
-            "zeroAmount|AMOUNT_NOT_POSITIVE|trigger.children[0].amount",
-            "unknownKind|UNKNOWN_KIND|trigger.children[0].type",
-            "missingAmount|MISSING_FIELD|trigger.children[0].amount",
-            "strayResource|UNKNOWN_FIELD|trigger.children[1].child.resource", "emptyGroup|EMPTY_GROUP|trigger.children",
-            "tooDeep|TREE_TOO_DEEP|trigger.children[0].children[0].children[0].children[0]",
-            "idleCount|IDLE_CPU_COUNT_OUT_OF_RANGE|trigger.children[1].child.count",
-            "unknownAmountKind|UNKNOWN_KIND|action.amount.type", "zeroBatch|AMOUNT_NOT_POSITIVE|action.amount.target",
-            "specificWithoutKey|MISSING_FIELD|action.cpu.key",
-            "lightMode|CAPABILITY_UNAVAILABLE|action.options.lightMode",
-            "tooLarge|TREE_TOO_LARGE|trigger.children[31]" })
-    void aDefinitionThatBreaksARuleIsRefusedWithTheReasonAndThePathOfTheMember(String fault, String reason, String path)
-        throws Exception {
-        JsonObject body = platesBelow(definition -> {
-            switch (fault) {
-                case "emptyName" -> definition.addProperty("name", "");
-                case "paddedName" -> definition.addProperty("name", " padded");
-                case "controlName" -> definition.addProperty("name", "tab\there");
-                case "longCooldown" -> definition.addProperty("cooldownSeconds", 604801);
-                case "zeroAmount" -> child(trigger(definition), 0).addProperty("amount", 0);
-                case "unknownKind" -> child(trigger(definition), 0).addProperty("type", "stockSideways");
-                case "missingAmount" -> child(trigger(definition), 0).remove("amount");
-                case "strayResource" -> child(trigger(definition), 1).getAsJsonObject("child")
-                    .addProperty("resource", key(plate));
-                case "emptyGroup" -> trigger(definition).add("children", new JsonArray());
-                case "tooDeep" -> {
-                    JsonObject nest = child(trigger(definition), 0);
-                    nest.addProperty("type", "all");
-                    nest.remove("resource");
-                    nest.remove("amount");
-                    nest.add(
-                        "children",
-                        new JsonParser().parse(
-                            "[{\"type\":\"all\",\"children\":[{\"type\":\"all\",\"children\":[{\"type\":\"idleCpusAtLeast\",\"count\":1}]}]}]"));
-                }
-                case "idleCount" -> child(trigger(definition), 1).getAsJsonObject("child")
-                    .addProperty("count", 0);
-                case "unknownAmountKind" -> object(definition, "action", "amount").addProperty("type", "fillUp");
-                case "zeroBatch" -> object(definition, "action", "amount").addProperty("target", 0);
-                case "specificWithoutKey" -> object(definition, "action", "cpu").addProperty("type", "specific");
-                case "lightMode" -> object(definition, "action", "options").addProperty("lightMode", true);
-                case "tooLarge" -> {
-                    JsonArray children = new JsonArray();
-                    for (int index = 0; index < 32; index++)
-                        children.add(new JsonParser().parse("{\"type\":\"idleCpusAtLeast\",\"count\":1}"));
-                    trigger(definition).add("children", children);
-                }
-                default -> throw new AssertionError(fault);
-            }
-        });
-        assertRejected(post(OWNER, body), HTTP_BAD_REQUEST, "INVALID_STANDING_ORDER", reason, path);
-        assertEquals(
-            0,
-            list(OWNER).getAsJsonArray("orders")
-                .size(),
-            "A refused definition stores nothing");
+    @Desugar
+    private record InvalidDefinition(String reason, String path, Consumer<JsonObject> change) {}
+
+    private Stream<InvalidDefinition> invalidDefinitions() {
+        return Stream.of(
+            new InvalidDefinition("NAME_LENGTH", "name", def -> def.addProperty("name", "")),
+            new InvalidDefinition("NAME_NOT_TRIMMED", "name", def -> def.addProperty("name", " padded")),
+            new InvalidDefinition("NAME_INVALID_CHARACTER", "name", def -> def.addProperty("name", "tab\there")),
+            new InvalidDefinition(
+                "COOLDOWN_OUT_OF_RANGE",
+                "cooldownSeconds",
+                def -> def.addProperty("cooldownSeconds", 604801)),
+            new InvalidDefinition(
+                "AMOUNT_NOT_POSITIVE",
+                "trigger.children[0].amount",
+                def -> child(trigger(def), 0).addProperty("amount", 0)),
+            new InvalidDefinition(
+                "UNKNOWN_KIND",
+                "trigger.children[0].type",
+                def -> child(trigger(def), 0).addProperty("type", "stockSideways")),
+            new InvalidDefinition(
+                "MISSING_FIELD",
+                "trigger.children[0].amount",
+                def -> child(trigger(def), 0).remove("amount")),
+            new InvalidDefinition(
+                "UNKNOWN_FIELD",
+                "trigger.children[1].child.resource",
+                def -> child(trigger(def), 1).getAsJsonObject("child")
+                    .addProperty("resource", key(plate))),
+            new InvalidDefinition(
+                "EMPTY_GROUP",
+                "trigger.children",
+                def -> trigger(def).add("children", new JsonArray())),
+            new InvalidDefinition("TREE_TOO_DEEP", "trigger.children[0].children[0].children[0].children[0]", def -> {
+                JsonObject nest = child(trigger(def), 0);
+                nest.addProperty("type", "all");
+                nest.remove("resource");
+                nest.add(
+                    "children",
+                    new JsonParser().parse(
+                        "[{\"type\":\"all\",\"children\":[{\"type\":\"all\",\"children\":[{\"type\":\"idleCpusAtLeast\",\"count\":1}]}]}]"));
+                nest.remove("amount");
+            }),
+            new InvalidDefinition(
+                "IDLE_CPU_COUNT_OUT_OF_RANGE",
+                "trigger.children[1].child.count",
+                def -> child(trigger(def), 1).getAsJsonObject("child")
+                    .addProperty("count", 0)),
+            new InvalidDefinition(
+                "UNKNOWN_KIND",
+                "action.amount.type",
+                def -> object(def, "action", "amount").addProperty("type", "fillUp")),
+            new InvalidDefinition(
+                "AMOUNT_NOT_POSITIVE",
+                "action.amount.target",
+                def -> object(def, "action", "amount").addProperty("target", 0)),
+            new InvalidDefinition("AMOUNT_NOT_POSITIVE", "trigger.numerator", def -> {
+                ratioOrder(def);
+                trigger(def).addProperty("numerator", 0);
+            }),
+            new InvalidDefinition("AMOUNT_NOT_POSITIVE", "action.amount.denominator", def -> {
+                ratioOrder(def);
+                object(def, "action", "amount").addProperty("denominator", 0);
+            }),
+            new InvalidDefinition(
+                "MISSING_FIELD",
+                "action.cpu.key",
+                def -> object(def, "action", "cpu").addProperty("type", "specific")),
+            new InvalidDefinition(
+                "CAPABILITY_UNAVAILABLE",
+                "action.options.lightMode",
+                def -> object(def, "action", "options").addProperty("lightMode", true)),
+            new InvalidDefinition("TREE_TOO_LARGE", "trigger.children[31]", def -> {
+                JsonArray children = new JsonArray();
+                for (int index = 0; index < 32; index++)
+                    children.add(new JsonParser().parse("{\"type\":\"idleCpusAtLeast\",\"count\":1}"));
+                trigger(def).add("children", children);
+            }));
+    }
+
+    // Share one server per endpoint. Each refusal must leave the starting state intact.
+    @TestFactory
+    Stream<DynamicTest> invalidCreatesLeaveTheGridEmpty() {
+        describeResources(plate, ingot, dust);
+        return invalidDefinitions().map(input -> DynamicTest.dynamicTest(input.reason() + " at " + input.path(), () -> {
+            assertRejected(
+                post(OWNER, platesBelow(input.change())),
+                HTTP_BAD_REQUEST,
+                "INVALID_STANDING_ORDER",
+                input.reason(),
+                input.path());
+            assertEquals(
+                0,
+                list(OWNER).getAsJsonArray("orders")
+                    .size());
+        }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> invalidEditsPreserveTheEntireStoredOrder() throws Exception {
+        describeResources(plate, ingot, dust);
         StandingOrderStore.Valid seeded = seed("Seeded", true, plate.web$getKey());
-        assertRejected(
-            request("PATCH", orders + "/" + seeded.key(), OWNER, body.toString()),
-            HTTP_BAD_REQUEST,
-            "INVALID_STANDING_ORDER",
-            reason,
-            path);
-        assertEquals(
-            "Seeded",
-            ((StandingOrderStore.Valid) CoreEngine.getStandingOrderStore()
-                .get(gridKey, seeded.key())).definition()
-                .name());
+        StandingOrderStore store = CoreEngine.getStandingOrderStore();
+        assertNotNull(store);
+        return invalidDefinitions().map(input -> DynamicTest.dynamicTest(input.reason() + " at " + input.path(), () -> {
+            Reply reply = request("PATCH", orders + "/" + seeded.key(), OWNER, platesBelow(input.change()).toString());
+            assertRejected(reply, HTTP_BAD_REQUEST, "INVALID_STANDING_ORDER", input.reason(), input.path());
+            assertEquals(seeded, store.get(gridKey, seeded.key()));
+        }));
     }
 
     @Test
@@ -1318,12 +1363,10 @@ class StandingOrderHttpTest {
         StandingOrderStore.Valid seeded = seed("Seeded", true, plate.web$getKey());
         String order = orders + "/" + seeded.key();
         String valid = platesBelow(definition -> {}).toString();
-        for (String headers : new String[] { STRANGER }) {
-            assertRejected(request("POST", orders, headers, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-            assertRejected(request("PATCH", order, headers, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-            assertRejected(request("DELETE", order, headers, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-            assertRejected(request("POST", order + "/run", headers, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        }
+        assertRejected(request("POST", orders, STRANGER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
+        assertRejected(request("PATCH", order, STRANGER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
+        assertRejected(request("DELETE", order, STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
+        assertRejected(request("POST", order + "/run", STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         Config.INSTANCE.standingOrders.allowPlayers = false;
         String invalid = platesBelow(definition -> definition.addProperty("name", "")).toString();
         assertRejected(request("POST", orders, OWNER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);

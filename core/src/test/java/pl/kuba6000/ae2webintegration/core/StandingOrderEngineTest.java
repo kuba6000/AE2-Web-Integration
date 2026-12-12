@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
@@ -96,10 +99,11 @@ class StandingOrderEngineTest extends GridTestScope {
     private LongSupplier clock = () -> 0;
     private long now = 10_000_000;
     private boolean settingsFail;
-    private int ordinal;
+    private final Map<StableKey, Integer> ordinals = new HashMap<>();
     private OrderGrid grid;
     private TestGridFixtures.TestAE ae;
     private StableKey gridKey;
+    private final InMemoryStorageHistoryStore history = new InMemoryStorageHistoryStore();
     private StorageTrackingService service;
     private StorageTrackingCoordinator coordinator;
     private StandingOrderEngine engine;
@@ -112,7 +116,7 @@ class StandingOrderEngineTest extends GridTestScope {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
             .setStockSampleIntervalSeconds(60);
-        service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
+        service = new StorageTrackingService(history, 100);
         coordinator = new StorageTrackingCoordinator(
             service,
             GRID_IDENTITIES,
@@ -165,6 +169,7 @@ class StandingOrderEngineTest extends GridTestScope {
         assertSame(calculation.future.getNow(null), submission.job);
         assertNull(submission.target);
         assertTrue(submission.prioritizePower);
+        assertFalse(submission.machine);
         assertEquals(CraftingRequester.Source.STANDING_ORDER, submission.requester.source());
         assertEquals(order, submission.requester.orderKey());
         assertEquals("Keep plastic", submission.requester.orderName());
@@ -377,6 +382,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(0).future.complete(plan);
         tick(1000);
         assertSame(machine, grid.submissions.get(0).target);
+        assertTrue(grid.submissions.get(0).machine);
         assertEquals(CraftingRequester.Source.STANDING_ORDER, grid.submissions.get(0).requester.source());
     }
 
@@ -418,6 +424,9 @@ class StandingOrderEngineTest extends GridTestScope {
         OrderGrid.Cpu machine = grid.addCpu();
         machine.mode = CpuSelectionMode.AUTOMATION_ONLY;
         machine.storage = 8;
+        OrderGrid.Cpu mixed = grid.addCpu();
+        mixed.mode = CpuSelectionMode.ALL;
+        mixed.storage = 256;
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         CraftAction action = new CraftAction(
@@ -434,6 +443,7 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         assertEquals(SUBMIT_FAILED, status(order));
         assertEquals(StandingOrderReason.MACHINE_CPU_TOO_SMALL, snapshot(order).reason());
+        assertTrue(grid.submissions.isEmpty(), "An idle mixed CPU cannot substitute for a reserved machine CPU");
         tick(29_999);
         assertEquals(1, grid.calculations.size());
         tick(1);
@@ -1315,6 +1325,7 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(GRID_UNAVAILABLE, status(order));
         grid.controllerState(AEControllerState.CONTROLLER_ONLINE);
         engineTick(SWEEP);
+        tick(50);
         assertEquals(IDLE, status(order), "The stock read before the outage is still the baseline");
         assertEquals(reads, grid.storageReads);
         assertTrue(grid.calculations.isEmpty());
@@ -1437,10 +1448,6 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(1, grid.storageReads);
         tick(MINUTE);
         assertEquals(2, grid.storageReads);
-        assertTrue(
-            service.history(gridKey, null, 0, 100)
-                .points()
-                .isEmpty());
 
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
         tick(0);
@@ -1448,6 +1455,11 @@ class StandingOrderEngineTest extends GridTestScope {
         assertNull(grid.web$getStorageCapture(), "No enabled order, no lease");
         tick(MINUTE);
         assertEquals(2, grid.storageReads);
+        service.close(); // Drain the writer before checking that the engine never enabled persistence.
+        assertTrue(
+            history.read(gridKey, null, 0, 100)
+                .points()
+                .isEmpty());
     }
 
     @Test
@@ -2374,28 +2386,17 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(32, grid.calculations.get(1).amount);
     }
 
-    private void rename(StableKey order, int storedOrdinal, String name) {
-        engine.post(
-            gridKey,
-            new StandingOrderStore.Valid(
-                order,
-                storedOrdinal,
-                "admin",
-                new StandingOrderDefinition(name, true, below("so-plastic", 1000), fixed("so-plastic", 64), 0)));
-    }
-
     @Test
     void renamingAnOrderKeepsItsRunningCalculationAndTheNewNameIsUsedForTheSubmission() {
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
-        int stored = ordinal;
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
         tick(0);
         tick(1000);
         assertEquals(CALCULATING, status(order));
         OrderGrid.Calculation calculation = grid.calculations.get(0);
-        rename(order, stored, "Renamed");
+        post(order, "Renamed", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
         tick(0);
         assertEquals(CALCULATING, status(order));
         assertFalse(calculation.future.isCancelled());
@@ -2410,14 +2411,13 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
-        int stored = ordinal;
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
         tick(0);
         tick(1000);
         grid.calculations.get(0).future.complete(new FakeJob(true));
         tick(0);
         assertEquals(BLOCKED_MISSING, status(order));
-        rename(order, stored, "Renamed");
+        post(order, "Renamed", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
         tick(0);
         tick(1000);
         assertEquals(BLOCKED_MISSING, status(order));
@@ -2426,6 +2426,7 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         assertEquals(CALCULATING, status(order));
         assertEquals(2, grid.calculations.size());
+        assertEquals(32, grid.calculations.get(1).amount);
     }
 
     private static final class Variant extends ItemIdentityRequestTest.Resource {
@@ -2505,7 +2506,7 @@ class StandingOrderEngineTest extends GridTestScope {
             gridKey,
             new StandingOrderStore.Valid(
                 order,
-                ordinal++,
+                ordinals.computeIfAbsent(order, ignored -> ordinals.size()),
                 "admin",
                 new StandingOrderDefinition(name, enabled, trigger, action, cooldown)));
     }
@@ -2573,21 +2574,9 @@ class StandingOrderEngineTest extends GridTestScope {
             }
         }
 
-        private static final class Submission {
-
-            private final IAECraftingJob job;
-            private final @Nullable ICraftingCPUCluster target;
-            private final boolean prioritizePower;
-            private final CraftingRequester requester;
-
-            private Submission(IAECraftingJob job, @Nullable ICraftingCPUCluster target, boolean prioritizePower,
-                CraftingRequester requester) {
-                this.job = job;
-                this.target = target;
-                this.prioritizePower = prioritizePower;
-                this.requester = requester;
-            }
-        }
+        @Desugar
+        private record Submission(IAECraftingJob job, @Nullable ICraftingCPUCluster target, boolean prioritizePower,
+            boolean machine, CraftingRequester requester) {}
 
         private final class Cpu implements ICraftingCPUCluster {
 
@@ -2773,13 +2762,19 @@ class StandingOrderEngineTest extends GridTestScope {
 
         @Override
         public String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
-            return web$submitJob(job, target, true, grid);
+            return submit(job, target, true, true);
         }
 
         @Override
         public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower,
             IAEGrid grid) {
-            submissions.add(new Submission(job, target, prioritizePower, CraftingRequesterContext.resolve(null)));
+            return submit(job, target, prioritizePower, false);
+        }
+
+        private String submit(IAECraftingJob job, @Nullable ICraftingCPUCluster target, boolean prioritizePower,
+            boolean machine) {
+            submissions
+                .add(new Submission(job, target, prioritizePower, machine, CraftingRequesterContext.resolve(null)));
             if (submitError != null) return submitError;
             if (onSubmit != null) onSubmit.run();
             return null;
