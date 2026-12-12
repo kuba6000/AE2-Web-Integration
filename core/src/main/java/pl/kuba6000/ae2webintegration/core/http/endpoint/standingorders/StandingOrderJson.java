@@ -45,10 +45,39 @@ public final class StandingOrderJson {
      * @param cooldownSeconds minimum seconds after a submission before the next one, from 0 to 604800
      * @param trigger         complete replacement trigger
      * @param action          complete replacement action
+     * @param expected        original values of exactly the supplied settings, to prevent overwriting another edit
+     * @param expectedInvalid true to require an unreadable order when repairing it. Omit expected in this case.
      * @example enabled false
      */
     @Desugar
     public record Changes(@OptionalInput @Nullable String name, @OptionalInput @Nullable Boolean enabled,
+        @OptionalInput @Nullable Long cooldownSeconds, @OptionalInput @Nullable Condition trigger,
+        @OptionalInput @Nullable Action action, @OptionalInput @Nullable Expected expected,
+        @OptionalInput @Nullable Boolean expectedInvalid) {
+
+        boolean validExpectation() {
+            if (expectedInvalid != null) return expectedInvalid && expected == null;
+            return expected == null
+                || (name == null) == (expected.name() == null) && (enabled == null) == (expected.enabled() == null)
+                    && (cooldownSeconds == null) == (expected.cooldownSeconds() == null)
+                    && (trigger == null) == (expected.trigger() == null)
+                    && (action == null) == (expected.action() == null);
+        }
+    }
+
+    /**
+     * Original values for a conditional edit. Send the complete original trigger or action when changing it,
+     * omitting null members from the listing.
+     *
+     * @param name            original display name
+     * @param enabled         original enabled setting
+     * @param cooldownSeconds original cooldown
+     * @param trigger         original trigger
+     * @param action          original action
+     * @example enabled true
+     */
+    @Desugar
+    public record Expected(@OptionalInput @Nullable String name, @OptionalInput @Nullable Boolean enabled,
         @OptionalInput @Nullable Long cooldownSeconds, @OptionalInput @Nullable Condition trigger,
         @OptionalInput @Nullable Action action) {}
 

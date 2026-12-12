@@ -215,13 +215,14 @@ public final class HttpBindingProcessor extends AbstractProcessor {
         CodeBlock factory = request ? CodeBlock.of("$T::new", endpointName) : CodeBlock.of("null");
         CodeBlock.Builder initializer = CodeBlock.builder()
             .add(
-                "new $T($T.$L,$W$S,$W$T.$L,$W$L,$W(request, values) -> {\n",
+                "new $T($T.$L,$W$S,$W$T.$L,$W$L,$W$L,$W(request, values) -> {\n",
                 HTTP_BINDING,
                 ClassName.get(HTTP + ".contract", "HttpMethod"),
                 value(route, "method"),
                 value(route, "path"),
                 ClassName.get(HTTP + ".contract", "Authentication"),
                 value(route, "authentication"),
+                value(route, "maxBodyBytes"),
                 factory)
             .indent();
         List<TypeElement> owners = hierarchy(endpoint);

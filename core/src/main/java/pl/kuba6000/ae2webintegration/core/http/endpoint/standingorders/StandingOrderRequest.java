@@ -79,8 +79,9 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     public record Rejection(@NotNull InvalidStandingOrderException.Reason reason, @NotNull String path) {}
 
     /**
-     * @param serverEnabled whether standing orders are enabled on the server; when false nothing runs, orders can
-     *                      only be deleted or switched off, and none can be created, switched on or run
+     * @param serverEnabled whether standing orders run on the server. When false, accounts with edit permission
+     *                      may still edit, switch off or delete orders. Creating, switching on and running are
+     *                      disabled.
      * @param gridEnabled   whether standing orders are switched on for this network
      * @param canEdit       whether the current account may change orders: it needs the server's allow_players setting
      *                      unless it is an administrator. Does not account for serverEnabled.
@@ -209,13 +210,13 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     }
 
     /**
-     * Parses a definition and checks the server supports its options.
+     * Validates the definition and checks that the server supports the supplied options.
      *
      * @throws InvalidStandingOrderException the definition violates the format, a limit or the capabilities
      */
-    private @NotNull StandingOrderDefinition parse(@NotNull StandingOrderJson.Definition body, boolean checkTrigger,
-        boolean checkAction) throws InvalidStandingOrderException {
-        StandingOrderDefinition definition = StandingOrderMapping.decode(body);
+    private @NotNull StandingOrderDefinition validated(@NotNull StandingOrderDefinition definition,
+        boolean checkTrigger, boolean checkAction) throws InvalidStandingOrderException {
+        StandingOrderValidator.validate(definition);
         if (checkTrigger && checkAction) {
             StandingOrderValidator.validateCapabilities(definition, AE2Controller.AE2Interface.web$getCapabilities());
         } else if (checkAction) {
@@ -232,22 +233,24 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
      * The stored definition with the changes applied, parsed like a submitted one. Server capabilities are checked
      * only for what the change supplies: an order stored with an option the server no longer supports can still be
      * renamed or switched off, but a supplied trigger, a supplied action or a repair of an unreadable order must be
-     * supported.
+     * supported. Returns null when the order has changed since the caller read it.
      */
-    protected final @NotNull StandingOrderDefinition merged(@NotNull StandingOrderStore.Entry current,
+    protected final @Nullable StandingOrderDefinition merged(@NotNull StandingOrderStore.Entry current,
         @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
-        boolean stored = current instanceof StandingOrderStore.Valid;
-        return parse(
-            StandingOrderMapping
-                .merge(current instanceof StandingOrderStore.Valid valid ? valid.definition() : null, changes),
-            changes.trigger() != null || !stored,
-            changes.action() != null || !stored);
+        StandingOrderDefinition stored = current instanceof StandingOrderStore.Valid valid ? valid.definition() : null;
+        if (stored != null && Boolean.TRUE.equals(changes.expectedInvalid())) return null;
+        if (changes.expected() != null && (stored == null || !StandingOrderMapping.matches(stored, changes.expected())))
+            return null;
+        return validated(
+            StandingOrderMapping.merge(stored, changes),
+            changes.trigger() != null,
+            changes.action() != null);
     }
 
     /** Parses the submitted definition; answers and returns null if it is refused. */
     protected final @Nullable StandingOrderDefinition definition(@NotNull StandingOrderJson.Definition body) {
         try {
-            return parse(body, true, true);
+            return validated(StandingOrderMapping.decode(body), true, true);
         } catch (InvalidStandingOrderException invalid) {
             reject(invalid);
             return null;

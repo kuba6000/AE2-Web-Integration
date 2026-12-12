@@ -158,7 +158,7 @@ public final class StandingOrderStore {
             }
             if (count >= maxOrdersPerGrid.getAsInt()) throw new OrderLimitReached();
             StableKey key = StableKey.random();
-            List<Long> resources = reference(db, owner, gridId, descriptions, encoded.resources());
+            Map<Integer, Long> resources = reference(db, owner, gridId, descriptions, encoded.resources());
             try (PreparedStatement insert = db.prepareStatement("""
                 INSERT INTO standing_orders (order_key, grid_id, ordinal, created_by, definition, definition_version)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -188,8 +188,8 @@ public final class StandingOrderStore {
         return database.write(db -> {
             Long gridId = orderGridId(db, grid, order);
             if (gridId == null) return false;
-            Set<Long> previous = new HashSet<>(resourceIds(db, order));
-            List<Long> resources = reference(db, owner(principal), gridId, descriptions, encoded.resources());
+            Map<Integer, Long> previous = resourceIds(db, order);
+            Map<Integer, Long> resources = reference(db, owner(principal), gridId, descriptions, encoded.resources());
             try (PreparedStatement update = db.prepareStatement(
                 "UPDATE standing_orders SET definition = ?, definition_version = ? WHERE order_key = ?")) {
                 update.setString(1, encoded.json());
@@ -197,13 +197,14 @@ public final class StandingOrderStore {
                 update.setString(3, order.toString());
                 update.executeUpdate();
             }
+            if (previous.equals(resources)) return true;
             try (PreparedStatement delete = db
                 .prepareStatement("DELETE FROM standing_order_resources WHERE order_key = ?")) {
                 delete.setString(1, order.toString());
                 delete.executeUpdate();
             }
             insertResources(db, order, resources);
-            ResourceCatalogue.removeUnreferenced(db, previous);
+            ResourceCatalogue.removeUnreferenced(db, new HashSet<>(previous.values()));
             return true;
         });
     }
@@ -212,12 +213,12 @@ public final class StandingOrderStore {
     public boolean delete(@NotNull StableKey grid, @NotNull StableKey order) throws IOException {
         return database.write(db -> {
             if (orderGridId(db, grid, order) == null) return false;
-            Set<Long> previous = new HashSet<>(resourceIds(db, order));
+            Map<Integer, Long> previous = resourceIds(db, order);
             try (PreparedStatement delete = db.prepareStatement("DELETE FROM standing_orders WHERE order_key = ?")) {
                 delete.setString(1, order.toString());
                 delete.executeUpdate();
             }
-            ResourceCatalogue.removeUnreferenced(db, previous);
+            ResourceCatalogue.removeUnreferenced(db, new HashSet<>(previous.values()));
             return true;
         });
     }
@@ -265,21 +266,21 @@ public final class StandingOrderStore {
         }
     }
 
-    private static @NotNull List<Long> resourceIds(@NotNull Connection db, @NotNull StableKey order)
+    private static @NotNull Map<Integer, Long> resourceIds(@NotNull Connection db, @NotNull StableKey order)
         throws SQLException {
-        List<Long> ids = new ArrayList<>();
+        Map<Integer, Long> ids = new HashMap<>();
         try (PreparedStatement query = db
-            .prepareStatement("SELECT resource_id FROM standing_order_resources WHERE order_key = ?")) {
+            .prepareStatement("SELECT slot, resource_id FROM standing_order_resources WHERE order_key = ?")) {
             query.setString(1, order.toString());
             try (ResultSet rows = query.executeQuery()) {
-                while (rows.next()) ids.add(rows.getLong(1));
+                while (rows.next()) ids.put(rows.getInt(1), rows.getLong(2));
             }
         }
         return ids;
     }
 
     /** Stores the supplied descriptions of referenced resources and resolves every slot to its catalogue row. */
-    private static @NotNull List<Long> reference(@NotNull Connection db, @NotNull String owner, long gridId,
+    private static @NotNull Map<Integer, Long> reference(@NotNull Connection db, @NotNull String owner, long gridId,
         @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull List<StableKey> resources)
         throws SQLException {
         Map<StableKey, ResourceDescriptor> supplied = new HashMap<>();
@@ -288,24 +289,24 @@ public final class StandingOrderStore {
             if (description != null) supplied.put(resource, description);
         }
         if (!supplied.isEmpty()) ResourceCatalogue.upsert(db, supplied, supplied.keySet());
-        List<Long> ids = new ArrayList<>();
+        Map<Integer, Long> ids = new HashMap<>();
         for (StableKey resource : resources) {
             Long id = ResourceCatalogue
                 .admissibleResource(db, owner, gridId, resource, supplied.containsKey(resource), true);
             if (id == null) throw new UnknownResource(resource);
-            ids.add(id);
+            ids.put(ids.size(), id);
         }
         return ids;
     }
 
-    private static void insertResources(@NotNull Connection db, @NotNull StableKey order, @NotNull List<Long> resources)
-        throws SQLException {
+    private static void insertResources(@NotNull Connection db, @NotNull StableKey order,
+        @NotNull Map<Integer, Long> resources) throws SQLException {
         try (PreparedStatement insert = db
             .prepareStatement("INSERT INTO standing_order_resources (order_key, slot, resource_id) VALUES (?, ?, ?)")) {
-            for (int slot = 0; slot < resources.size(); slot++) {
+            for (Map.Entry<Integer, Long> slot : resources.entrySet()) {
                 insert.setString(1, order.toString());
-                insert.setInt(2, slot);
-                insert.setLong(3, resources.get(slot));
+                insert.setInt(2, slot.getKey());
+                insert.setLong(3, slot.getValue());
                 insert.addBatch();
             }
             if (!resources.isEmpty()) insert.executeBatch();

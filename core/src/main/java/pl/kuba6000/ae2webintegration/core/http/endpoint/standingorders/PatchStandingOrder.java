@@ -29,6 +29,11 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * switched off, but not switched on. An edit that makes the order refer to a resource it did not use, or enables it,
  * may make the server read the whole network once; such reads are spaced by the server and never refused.
  *
+ * <p>
+ * To detect concurrent edits, include the original values of exactly the members being replaced in {@code expected}.
+ * Use {@code expectedInvalid: true} instead to repair an unreadable order. The server checks these conditions and
+ * applies the edit in one operation. Omitting both conditions allows an unconditional edit.
+ *
  * @pathParam gridKey Persistent network identifier.
  * @pathParam orderKey Standing order identifier.
  * @response 200 {@link Response} The network's standing orders with the changed one.
@@ -42,7 +47,8 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * @response 404 {@link ErrorResponse} GRID_NOT_FOUND: network not found. STANDING_ORDER_NOT_FOUND: the network has no
  *           such order. ITEM_NOT_FOUND: a resource is not known to the network.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method. Allow lists supported methods.
- * @response 413 {@link ErrorResponse} REQUEST_TOO_LARGE: the request body exceeds 8192 bytes.
+ * @response 409 {@link ErrorResponse} STANDING_ORDER_CHANGED: an expected value no longer matches the order.
+ * @response 413 {@link ErrorResponse} REQUEST_TOO_LARGE: the request body exceeds 16384 bytes.
  * @response 415 {@link ErrorResponse} UNSUPPORTED_MEDIA_TYPE: a nonempty request body requires Content-Type:
  *           application/json.
  * @response 429 {@link ErrorResponse} TOO_MANY_REQUESTS: the unauthenticated request rate limit was exceeded.
@@ -54,13 +60,15 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * @responseExample 403 {"status":"STANDING_ORDERS_DISABLED","data":null}
  * @responseExample 404 {"status":"STANDING_ORDER_NOT_FOUND","data":null}
  * @responseExample 405 {"status":"METHOD_NOT_ALLOWED","data":null}
+ * @responseExample 409 {"status":"STANDING_ORDER_CHANGED","data":null}
  * @responseExample 413 {"status":"REQUEST_TOO_LARGE","data":null}
  * @responseExample 415 {"status":"UNSUPPORTED_MEDIA_TYPE","data":null}
  * @responseExample 429 {"status":"TOO_MANY_REQUESTS","data":null}
  * @responseExample 500 {"status":"INTERNAL_ERROR","data":null}
  * @responseExample 503 {"status":"STANDING_ORDERS_UNAVAILABLE","data":null}
  */
-@Endpoint(method = HttpMethod.PATCH, path = "/api/grids/{gridKey}/standing-orders/{orderKey}")
+// A conditional edit may carry two full definitions.
+@Endpoint(method = HttpMethod.PATCH, path = "/api/grids/{gridKey}/standing-orders/{orderKey}", maxBodyBytes = 16 * 1024)
 public final class PatchStandingOrder extends StandingOrderRequest {
 
     @PathParam("orderKey")
@@ -74,6 +82,10 @@ public final class PatchStandingOrder extends StandingOrderRequest {
     public void handle() {
         StandingOrderEditor editor = editor();
         if (editor == null || refusesChange()) return;
+        if (!input.validExpectation()) {
+            deny(ApiStatus.BAD_PARAM);
+            return;
+        }
         try {
             switch (editor.update(
                 context.getPrincipal(),
@@ -84,6 +96,7 @@ public final class PatchStandingOrder extends StandingOrderRequest {
                 Config.INSTANCE.standingOrders.enabled)) {
                 case NOT_FOUND -> deny(ApiStatus.STANDING_ORDER_NOT_FOUND);
                 case ENABLING_REFUSED -> deny(ApiStatus.STANDING_ORDERS_DISABLED);
+                case CHANGED -> deny(ApiStatus.STANDING_ORDER_CHANGED);
                 case UPDATED -> reply();
             }
         } catch (InvalidStandingOrderException invalid) {

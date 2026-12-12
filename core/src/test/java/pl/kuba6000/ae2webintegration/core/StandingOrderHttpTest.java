@@ -582,8 +582,20 @@ class StandingOrderHttpTest {
             "INVALID_STANDING_ORDER",
             "MISSING_FIELD",
             "name");
-        JsonObject repaired = data(
-            request("PATCH", orders + "/" + key, OWNER, platesBelow(definition -> {}).toString()));
+        assertRejected(
+            request("PATCH", orders + "/" + key, OWNER, "{\"name\":\"B\",\"expected\":{\"name\":\"A\"}}"),
+            HTTP_CONFLICT,
+            "STANDING_ORDER_CHANGED",
+            null,
+            null);
+        String repair = platesBelow(definition -> definition.addProperty("expectedInvalid", true)).toString();
+        JsonObject repaired = data(request("PATCH", orders + "/" + key, OWNER, repair));
+        assertRejected(
+            request("PATCH", orders + "/" + key, OWNER, repair),
+            HTTP_CONFLICT,
+            "STANDING_ORDER_CHANGED",
+            null,
+            null);
         assertTrue(
             repaired.getAsJsonArray("orders")
                 .get(0)
@@ -667,6 +679,34 @@ class StandingOrderHttpTest {
     }
 
     @Test
+    void guardedPatchPreservesIndependentEditsAndRejectsAnOverlappingSaveInFull() throws Exception {
+        JsonObject original = platesBelow(definition -> {});
+        String key = orderKey(data(post(OWNER, original)));
+        patched(key, "{\"name\":\"Renamed\"}");
+
+        JsonObject reduced = copy(original);
+        object(reduced, "action", "amount").addProperty("maxBatch", 3);
+        JsonObject changes = new JsonObject();
+        changes.add("action", reduced.get("action"));
+        JsonObject expected = new JsonObject();
+        expected.add("action", original.get("action"));
+        changes.add("expected", expected);
+        reduced.addProperty("name", "Renamed");
+        assertEquals(reduced, withoutNulls(patched(key, changes.toString())));
+
+        changes.add("action", original.get("action"));
+        changes.addProperty("enabled", false);
+        expected.addProperty("enabled", true);
+        assertRejected(
+            request("PATCH", orders + "/" + key, OWNER, changes.toString()),
+            HTTP_CONFLICT,
+            "STANDING_ORDER_CHANGED",
+            null,
+            null);
+        assertEquals(reduced, withoutNulls(patched(key, "{}")));
+    }
+
+    @Test
     void aPresentTriggerOrActionReplacesThatWholePartAndKeepsTheOther() throws Exception {
         JsonObject original = platesBelow(definition -> {});
         String key = orderKey(data(post(OWNER, original)));
@@ -718,7 +758,10 @@ class StandingOrderHttpTest {
             "CAPABILITY_UNAVAILABLE",
             "action.options.lightMode");
         for (String malformed : new String[] { "", "[]", "{\"enabled\":null}", "{\"enabled\":\"no\"}",
-            "{\"unknown\":1}", "{\"trigger\":{}}", "{\"name\":\"A\",\"name\":\"B\"}" }) {
+            "{\"name\":\"B\",\"expected\":{}}", "{\"name\":\"B\",\"expected\":{\"enabled\":true}}",
+            "{\"name\":\"B\",\"expectedInvalid\":false}",
+            "{\"name\":\"B\",\"expected\":{\"name\":\"Seeded\"},\"expectedInvalid\":true}", "{\"unknown\":1}",
+            "{\"trigger\":{}}", "{\"name\":\"A\",\"name\":\"B\"}" }) {
             assertRejected(request("PATCH", order, OWNER, malformed), HTTP_BAD_REQUEST, "BAD_PARAM", null, null);
         }
         assertEquals(
@@ -1353,13 +1396,15 @@ class StandingOrderHttpTest {
     }
 
     @Test
-    void aLargestDefinitionFitsTheBodyLimit() throws Exception {
+    void aFullSizeDefinitionFitsBothCreationAndConditionalEditing() throws Exception {
         StringBuilder children = new StringBuilder();
         for (int index = 0; index < 31; index++) {
             if (index > 0) children.append(',');
-            children.append("{\"type\":\"stockAtLeast\",\"resource\":\"")
+            children.append("{\"type\":\"stockRatioAtLeast\",\"resource\":\"")
                 .append(key(plate))
-                .append("\",\"amount\":9223372036854775807}");
+                .append("\",\"reference\":\"")
+                .append(key(ingot))
+                .append("\",\"numerator\":9223372036854775807,\"denominator\":9223372036854775807}");
         }
         JsonObject largest = platesBelow(definition -> {
             definition.add("trigger", new JsonParser().parse("{\"type\":\"any\",\"children\":[" + children + "]}"));
@@ -1368,10 +1413,21 @@ class StandingOrderHttpTest {
         assertTrue(
             largest.toString()
                 .getBytes(UTF_8).length < 8192);
-        assertEquals(
-            1,
-            data(post(OWNER, largest)).getAsJsonArray("orders")
-                .size());
+        String key = orderKey(data(post(OWNER, largest)));
+        JsonObject updated = copy(largest);
+        child(trigger(updated), 30).addProperty("numerator", 3);
+        JsonObject guarded = copy(updated);
+        guarded.add("expected", largest);
+        assertTrue(
+            guarded.toString()
+                .getBytes(UTF_8).length > 8192);
+        assertEquals(updated, withoutNulls(patched(key, guarded.toString())));
+        assertRejected(
+            request("PATCH", orders + "/" + key, OWNER, String.join("", Collections.nCopies(16385, " "))),
+            HTTP_ENTITY_TOO_LARGE,
+            "REQUEST_TOO_LARGE",
+            null,
+            null);
     }
 
     // ----- Plumbing -----

@@ -15,7 +15,6 @@ import pl.kuba6000.ae2webintegration.core.standingorders.CraftAction;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderValidator;
 import pl.kuba6000.ae2webintegration.core.standingorders.StockRatio;
 
 /** Maps the typed API representation to the domain; domain limits are shared with persisted definitions. */
@@ -23,49 +22,44 @@ final class StandingOrderMapping {
 
     private StandingOrderMapping() {}
 
-    /**
-     * @throws InvalidStandingOrderException the definition violates the format or a limit; the path names the member
-     */
     static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderJson.Definition body)
         throws InvalidStandingOrderException {
-        StandingOrderDefinition definition = new StandingOrderDefinition(
+        return new StandingOrderDefinition(
             body.name(),
             body.enabled(),
             condition(body.trigger(), "trigger"),
             action(body.action()),
             body.cooldownSeconds());
-        StandingOrderValidator.validate(definition);
-        return definition;
     }
 
-    /**
-     * Applies the changes to the stored definition. An order that cannot be read has nothing to keep, so every member
-     * must then be supplied.
-     *
-     * @param current the stored definition, or null when it cannot be read
-     * @throws InvalidStandingOrderException a member that is neither supplied nor stored (MISSING_FIELD)
-     */
-    static @NotNull StandingOrderJson.Definition merge(@Nullable StandingOrderDefinition current,
+    static boolean matches(@NotNull StandingOrderDefinition current, @NotNull StandingOrderJson.Expected expected)
+        throws InvalidStandingOrderException {
+        return (expected.name() == null || expected.name()
+            .equals(current.name())) && (expected.enabled() == null || expected.enabled() == current.enabled())
+            && (expected.cooldownSeconds() == null || expected.cooldownSeconds() == current.cooldownSeconds())
+            && (expected.trigger() == null
+                || condition(expected.trigger(), "expected.trigger").equals(current.trigger()))
+            && (expected.action() == null || action(expected.action()).equals(current.action()));
+    }
+
+    /** An unreadable order has no members to keep, so the caller must supply a complete definition. */
+    static @NotNull StandingOrderDefinition merge(@Nullable StandingOrderDefinition current,
         @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
-        StandingOrderJson.Definition base = current == null ? null : encode(current);
-        String name = changes.name() != null ? changes.name() : base != null ? base.name() : null;
-        Boolean enabled = changes.enabled() != null ? changes.enabled() : base != null ? base.enabled() : null;
-        Long cooldown = changes.cooldownSeconds() != null ? changes.cooldownSeconds()
-            : base != null ? Long.valueOf(base.cooldownSeconds()) : null;
-        StandingOrderJson.Condition trigger = changes.trigger() != null ? changes.trigger()
-            : base != null ? base.trigger() : null;
-        StandingOrderJson.Action action = changes.action() != null ? changes.action()
-            : base != null ? base.action() : null;
-        if (name == null) throw missing("name");
-        if (enabled == null) throw missing("enabled");
-        if (cooldown == null) throw missing("cooldownSeconds");
-        if (trigger == null) throw missing("trigger");
-        if (action == null) throw missing("action");
-        return new StandingOrderJson.Definition(name, enabled, cooldown, trigger, action);
-    }
-
-    private static InvalidStandingOrderException missing(String member) {
-        return new InvalidStandingOrderException(InvalidStandingOrderException.Reason.MISSING_FIELD, member);
+        if (current == null) {
+            return decode(
+                new StandingOrderJson.Definition(
+                    required(changes.name(), "name"),
+                    required(changes.enabled(), "enabled"),
+                    required(changes.cooldownSeconds(), "cooldownSeconds"),
+                    required(changes.trigger(), "trigger"),
+                    required(changes.action(), "action")));
+        }
+        return new StandingOrderDefinition(
+            changes.name() != null ? changes.name() : current.name(),
+            changes.enabled() != null ? changes.enabled() : current.enabled(),
+            changes.trigger() != null ? condition(changes.trigger(), "trigger") : current.trigger(),
+            changes.action() != null ? action(changes.action()) : current.action(),
+            changes.cooldownSeconds() != null ? changes.cooldownSeconds() : current.cooldownSeconds());
     }
 
     static @NotNull StandingOrderJson.Definition encode(@NotNull StandingOrderDefinition definition) {
@@ -176,7 +170,7 @@ final class StandingOrderMapping {
     }
 
     private static <T> @NotNull T required(@Nullable T value, String path) throws InvalidStandingOrderException {
-        if (value == null) throw missing(path);
+        if (value == null) throw new InvalidStandingOrderException(Reason.MISSING_FIELD, path);
         return value;
     }
 

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -45,6 +46,8 @@ public final class StandingOrderEditor {
     public enum UpdateResult {
         /** The order has the derived definition now; also when the edit changed nothing. */
         UPDATED,
+        /** The stored order no longer matches the original values supplied by the editor. */
+        CHANGED,
         /** The network has no such order. */
         NOT_FOUND,
         /** The edit would switch on an order that is off, which is not allowed while standing orders are disabled. */
@@ -95,7 +98,8 @@ public final class StandingOrderEditor {
     @FunctionalInterface
     public interface Edit {
 
-        @NotNull
+        /** Returns null on a conflict with another edit. */
+        @Nullable
         StandingOrderDefinition apply(@NotNull StandingOrderStore.Entry current) throws InvalidStandingOrderException;
     }
 
@@ -117,6 +121,7 @@ public final class StandingOrderEditor {
         StandingOrderStore.Entry current = store.get(grid, order);
         if (current == null) return UpdateResult.NOT_FOUND;
         StandingOrderDefinition definition = edit.apply(current);
+        if (definition == null) return UpdateResult.CHANGED;
         boolean wasEnabled = false;
         if (current instanceof StandingOrderStore.Valid valid) {
             if (valid.definition()

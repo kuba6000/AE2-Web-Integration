@@ -349,7 +349,7 @@ class StandingOrderStoreTest extends GridTestScope {
             .create(grid, WebPrincipal.admin(), simple("Tail", PLATE), Collections.emptyMap());
         execute(
             "UPDATE standing_orders SET definition_version = 99 WHERE order_key = '" + futureVersion.key() + "'",
-            "UPDATE standing_orders SET definition = '{\"name\":' WHERE order_key = '" + broken.key() + "'",
+            "UPDATE standing_orders SET definition = '{\"name\":\"\\u12xz\"}' WHERE order_key = '" + broken.key() + "'",
             "DELETE FROM standing_order_resources WHERE order_key = '" + missingSlot.key() + "'");
         List<StandingOrderStore.Entry> entries = store.list(grid);
         assertEquals(5, entries.size());
@@ -409,6 +409,22 @@ class StandingOrderStoreTest extends GridTestScope {
             gapped.failure()
                 .reason());
         assertEquals(other, store.get(grid, other.key()));
+        assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), full(), Collections.emptyMap()));
+        assertEquals(order, store.get(grid, order.key()));
+    }
+
+    @Test
+    void replacingAnOrderCanReuseTheSameResourcesInDifferentSlots() throws Exception {
+        open();
+        StandingOrderStore.Valid order = store.create(grid, WebPrincipal.admin(), full(), descriptions());
+        StandingOrderDefinition swapped = new StandingOrderDefinition(
+            "Swap",
+            true,
+            new Condition.All(Arrays.asList(new Condition.StockBelow(DUST, 20), new Condition.StockAtLeast(PLATE, 1))),
+            new CraftAction(INGOT, new AmountPolicy.Fixed(8), new CraftingOptions(false, false), CpuTarget.any()),
+            0);
+        assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), swapped, Collections.emptyMap()));
+        assertEquals(swapped, valid(store.get(grid, order.key())).definition());
     }
 
     @Test

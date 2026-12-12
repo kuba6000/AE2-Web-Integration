@@ -202,7 +202,7 @@ public final class StandingOrderCodec {
                 throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
             }
             return root;
-        } catch (IOException | IllegalStateException malformed) {
+        } catch (IOException | IllegalStateException | NumberFormatException malformed) {
             throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
         }
     }
