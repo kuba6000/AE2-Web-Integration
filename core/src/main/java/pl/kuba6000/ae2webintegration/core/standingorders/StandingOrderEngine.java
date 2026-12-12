@@ -50,6 +50,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingPlanSummaryEntry;
+import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -166,13 +167,23 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         GridState state = grids.get(grid);
         // A network that was not synced yet may be fed already; the first sync drops what turns out to be unfed.
         if (state == null || !state.hasEnabledOrder || !state.fed && state.availability != null) return;
+        // The coordinator may detach its capture during a short outage while this baseline is still usable.
+        ItemIdentityRegistry.Listing retained = AE2Controller.itemIdentities.beginListing(state);
         Map<StableKey, Long> quantities = new HashMap<>();
         for (StorageObservation.Row row : observation.rows()) {
-            if (state.referenced.contains(row.itemKey())) quantities.put(row.itemKey(), row.quantity());
+            if (!state.referenced.contains(row.itemKey())) continue;
+            quantities.put(row.itemKey(), row.quantity());
+            retained.retain(row.itemKey());
         }
-        // A complete read lists every stored and craftable resource, so a referenced one that is absent holds zero.
-        for (StableKey resource : state.referenced) quantities.putIfAbsent(resource, 0L);
-        StockBaseline previous = state.baseline;
+        retained.commit();
+        // Absence means zero stock, but may also mean a lost recipe or an ambiguous identity.
+        // Compare each shared reference once, before filling in those zeros.
+        Set<StableKey> changed = new HashSet<>();
+        for (StableKey resource : state.referenced) {
+            Long current = quantities.putIfAbsent(resource, 0L);
+            if (current == null || state.baseline == null || !current.equals(state.baseline.quantities.get(resource)))
+                changed.add(resource);
+        }
         state.stockGeneration++;
         state.baseline = new StockBaseline(observation.observedAt(), quantities);
         state.finishedOutputs.clear();
@@ -183,7 +194,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             if (order.definition == null || !order.definition.enabled()) continue;
             // Only a false trigger decided by stock alone can reuse its result. CPU capacity, missing
             // patterns, active jobs and retries may change independently of the stored quantities.
-            if (order.idleOnStock && previous != null && previous.unchanged(order.resources, quantities)) {
+            if (order.idleOnStock && Collections.disjoint(changed, order.resources)) {
                 publish(order, state);
             } else {
                 enqueue(order);
@@ -195,7 +206,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     public void stockInvalidated(@NotNull StableKey grid) {
         GridState state = grids.get(grid);
         if (state == null || !state.hasEnabledOrder) return;
-        state.baseline = null;
+        state.clearBaseline();
         // A fresh read may arrive before syncGrid runs. It cannot validate plans from the old topology.
         state.discardPlans = true;
         state.stockFailed = true;
@@ -208,18 +219,32 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (live == null || grids.isEmpty()) return;
         GridState grid = grids.get(identities.getKey(live));
         if (grid == null || !grid.hasEnabledOrder) return;
-        for (OrderState order : grid.orders) {
-            if (order.status != StandingOrderStatus.CRAFTING && order.status != StandingOrderStatus.CRAFTING_LONG)
-                continue;
-            ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
-            if (followed == null || followed == cpu) {
-                // Ready plans run before queued followers. Fence the old stock before either can run.
-                if (order.definition != null) grid.finishedOutputs.add(
-                    order.definition.action()
-                        .resource());
-                enqueue(order);
-            }
+        // A ready plan can run before followers, and the submitting order may already be gone.
+        // Native completion normally fires while the CPU still exposes its output.
+        StableKey output = null;
+        try {
+            output = finalOutput(cpu);
+        } catch (RuntimeException unavailable) {
+            // Fall back to the last observed followers. Never interrupt native completion.
         }
+        if (output != null && grid.referenced.contains(output)) grid.finishedOutputs.add(output);
+        for (OrderState order : grid.orders) {
+            if (order.craftingSince == 0 || order.definition == null) continue;
+            ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
+            if (followed != null && followed != cpu) continue;
+            StableKey resource = order.definition.action()
+                .resource();
+            if (output == null) grid.finishedOutputs.add(resource);
+            else if (!output.equals(resource)) continue;
+            if (order.definition.enabled()) enqueue(order);
+        }
+    }
+
+    private static @Nullable StableKey finalOutput(ICraftingCPUCluster cpu) {
+        IAEGenericStack output = cpu.web$getFinalOutput();
+        return output == null ? null
+            : output.web$what()
+                .web$getKey();
     }
 
     // ----- Tick (server thread) -----
@@ -251,7 +276,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             // Unloaded networks retain their identity. Only a permanent retirement ends their orders.
             if (sweep && !identities.containsIdentity(grid.key)) {
                 iterator.remove();
-                coordinator.releaseStock(grid.key);
+                stopStockFeed(grid);
                 for (OrderState order : grid.orders) removeOrder(order);
                 timers.removeIf(timer -> timer.order().removed);
                 continue;
@@ -286,7 +311,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             dropCalculation(order);
             order.removed = true;
         }
-        for (GridState grid : grids.values()) coordinator.releaseStock(grid.key);
+        for (GridState grid : grids.values()) stopStockFeed(grid);
         coordinator.setStockListener(null);
         inbox.clear();
         grids.clear();
@@ -403,7 +428,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         grid.waitingCalculations.remove(order);
         wakeCalculation(grid);
         if (grid.orders.isEmpty()) {
-            coordinator.releaseStock(gridKey);
+            stopStockFeed(grid);
             grids.remove(gridKey);
             changedDefinitions.remove(grid);
             cpuViews.remove(gridKey);
@@ -465,7 +490,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             grid.discardPlans = false;
         }
         if (replaced || switchedOff || stale) {
-            grid.baseline = null;
+            grid.clearBaseline();
             grid.stockFailed = false;
             grid.readWanted = true;
             wake = true;
@@ -510,7 +535,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         coordinator.releaseStock(grid.key);
         grid.leased = false;
         grid.fed = false;
-        grid.baseline = null;
+        grid.clearBaseline();
         grid.readWanted = false;
     }
 
@@ -732,14 +757,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         StableKey resource = definition.action()
             .resource();
         ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
-        if (followed != null && followed.web$isValidForGrid(live) && followed.web$isBusy()) {
-            IAEGenericStack output = followed.web$getFinalOutput();
-            if (output != null && resource.equals(
-                output.web$what()
-                    .web$getKey())) {
-                updateCraftingStatus(order, now);
-                return;
-            }
+        if (followed != null && followed.web$isValidForGrid(live)
+            && followed.web$isBusy()
+            && resource.equals(finalOutput(followed))) {
+            updateCraftingStatus(order, now);
+            return;
         }
         // Another CPU may still be making this resource, even when the original job has ended.
         CpuView cpus = cpuView(grid, live);
@@ -1200,12 +1222,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                 .containsAll(resources);
         }
 
-        private boolean unchanged(Set<StableKey> resources, Map<StableKey, Long> current) {
-            for (StableKey key : resources) {
-                if (!Objects.equals(quantities.get(key), current.get(key))) return false;
-            }
-            return true;
-        }
     }
 
     /** The crafting CPUs of a network as seen once in a tick. */
@@ -1224,10 +1240,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             for (ICraftingCPUCluster cpu : crafting.web$getCPUs()) {
                 view.byKey.put(cpu.web$getKey(), cpu);
                 if (cpu.web$isBusy()) {
-                    IAEGenericStack output = cpu.web$getFinalOutput();
-                    StableKey key = output == null ? null
-                        : output.web$what()
-                            .web$getKey();
+                    StableKey key = finalOutput(cpu);
                     if (key != null) {
                         if (view.finalOutputs.containsKey(key)) view.finalOutputs.put(key, null);
                         else view.finalOutputs.put(key, cpu);
@@ -1276,7 +1289,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
     }
 
-    private static final class GridState {
+    private static final class GridState implements IIdentityHolder {
 
         private final StableKey key;
         private final List<OrderState> orders = new ArrayList<>();
@@ -1314,6 +1327,12 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
         private GridState(StableKey key) {
             this.key = key;
+        }
+
+        private void clearBaseline() {
+            if (baseline == null) return;
+            baseline = null;
+            AE2Controller.itemIdentities.release(this);
         }
 
         /** Recomputes what the orders need after the set of orders or a definition changed. */

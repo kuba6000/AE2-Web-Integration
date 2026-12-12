@@ -163,6 +163,13 @@ public final class ItemIdentityRegistry {
             this.owner = owner;
         }
 
+        /** Share an already registered identity without reading or copying native resource data. */
+        public void retain(@NotNull StableKey key) {
+            requireOpen();
+            Entry entry = entries.getIfPresent(key);
+            if (entry != null) collected.put(key, entry);
+        }
+
         public @Nullable StableKey remember(@NotNull IAEKey resource) {
             requireOpen();
             Entry entry = findOrCreate(resource);

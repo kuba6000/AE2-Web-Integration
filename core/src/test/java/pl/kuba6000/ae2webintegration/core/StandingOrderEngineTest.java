@@ -1105,6 +1105,23 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void losingTheOutputIdentityAtZeroStockStillUpdatesAnIdleOrder() {
+        grid.stock("so-reference", 5000);
+        grid.craftable("so-plastic");
+        StableKey order = post("Keep plastic", below("so-reference", 100), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        assertEquals(IDLE, status(order));
+        grid.craftable.clear();
+        tick(MINUTE);
+        // Simulate collection of the now unowned zero-stock identity. Stocked resources return on the next read.
+        AE2Controller.itemIdentities.clear();
+        tick(MINUTE);
+        assertEquals(UNAVAILABLE, status(order));
+        assertEquals(StandingOrderReason.UNKNOWN_RESOURCE, snapshot(order).reason());
+    }
+
+    @Test
     void aResourceThatIsNotCraftableAnymoreIsUnavailable() {
         grid.addCpu();
         grid.stock("so-iron", 5);
@@ -1260,18 +1277,21 @@ class StandingOrderEngineTest extends GridTestScope {
         OrderGrid.Calculation calculation = grid.calculations.get(0);
         int reads = grid.storageReads;
 
-        // Only the engine looks at the network here: the tracking coordinator's own reactions are not under test.
         grid.controllerState(AEControllerState.NO_CONTROLLER);
-        engineTick(SWEEP);
+        tick(SWEEP);
+        assertNull(grid.web$getStorageCapture());
         assertEquals(GRID_UNAVAILABLE, status(order));
         assertFalse(calculation.future.isCancelled(), "A running calculation survives a brief outage");
         calculation.future.complete(new FakeJob(false));
-        engineTick(SWEEP);
+        tick(SWEEP);
         assertEquals(GRID_UNAVAILABLE, status(order));
         assertTrue(grid.submissions.isEmpty(), "Nothing is submitted while the network is away");
 
+        // The capture no longer owns any identities. An active order must still be able to resolve its output.
+        System.gc();
+        AE2Controller.itemIdentities.cleanUp();
         grid.controllerState(AEControllerState.CONTROLLER_ONLINE);
-        engineTick(SWEEP);
+        tick(SWEEP);
         assertEquals(CRAFTING, status(order), "The finished plan is checked and submitted once the network is back");
         assertEquals(1, grid.submissions.size());
         assertEquals(1, grid.calculations.size(), "The order was not calculated again");
@@ -2092,17 +2112,30 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aCompetingPlanReadyOnTheCompletionTickCannotReuseOldStock() {
+        completeCompetingPlan(false);
+    }
+
+    @Test
+    void deletingTheSubmittingOrderDoesNotLetACompetingPlanReuseOldStock() {
+        completeCompetingPlan(true);
+    }
+
+    private void completeCompetingPlan(boolean deleteFirst) {
         settings.maxCalculationsInFlightPerGrid = 2;
         OrderGrid.Cpu cpu = grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         grid.onSubmit = () -> cpu.craft("so-plastic");
-        post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
         StableKey second = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
         tick(0);
         tick(1000);
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(50);
+        if (deleteFirst) {
+            engine.postDeletion(gridKey, first);
+            tick(50);
+        }
         engine.jobEnded(grid, cpu);
         cpu.finish();
         grid.stock("so-plastic", 164);
