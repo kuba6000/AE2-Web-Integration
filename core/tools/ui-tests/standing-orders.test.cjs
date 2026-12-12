@@ -255,13 +255,18 @@ test('a manual terminal loads one full list even if icon discovery finishes late
 });
 
 test('disabling automatic updates closes the terminal stream even before its ready event', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const items = liveItems();
+    const reads = t.mock.method(items.api, 'items');
     const terminal = await app(t, items.api, { autoRefresh: true });
     terminal.route({ view: 'items', gridKey: 'a' });
     await terminal.refresh();
     assert.equal(items.active(), 1);
     terminal.preference('autoRefresh', false);
     assert.equal(items.active(), 0);
+    t.mock.timers.tick(6000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads.mock.callCount(), 1, 'a pending refresh must not start a manual inventory read');
 });
 
 function fillNewOrder(terminal) {

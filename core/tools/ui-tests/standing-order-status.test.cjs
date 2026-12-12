@@ -51,18 +51,23 @@ test('status reasons render localized explanations with the resource and option 
     const [{ statusExplanation }, { createI18n }] = await modules;
     const i18n = createI18n();
     const resources = { quartz: { displayName: '§bCertus Quartz' } };
-    for (const reason of reasons) {
-        const input = runtime({ reason, resource: 'quartz', path: 'action.options.lightMode' });
-        const messages = ['en', 'pl'].map((language) => {
-            const locale = i18n.forLanguage(language);
+    const messages = ['en', 'pl'].map((language) => {
+        const locale = i18n.forLanguage(language);
+        const texts = new Map();
+        for (const reason of reasons) {
+            const input = runtime({ reason, resource: 'quartz', path: 'action.options.lightMode' });
             const text = statusExplanation(input, resources, locale).reason;
             assert.ok(text && !text.includes(reason) && !text.includes('{'), language + ' ' + reason + ': ' + text);
-            if (reason === 'AMBIGUOUS_RESOURCE') assert.ok(text.includes('Certus Quartz') && !text.includes('§'), text);
-            if (reason === 'CAPABILITY_UNAVAILABLE') assert.ok(text.includes(locale.common('craftingLightMode')), text);
-            return text;
-        });
-        assert.notEqual(messages[0], messages[1], reason + ' should have a Polish translation');
-    }
+            texts.set(reason, text);
+        }
+        const ambiguous = texts.get('AMBIGUOUS_RESOURCE');
+        assert.ok(ambiguous.includes('Certus Quartz') && !ambiguous.includes('§'), ambiguous);
+        assert.ok(texts.get('CAPABILITY_UNAVAILABLE').includes(locale.common('craftingLightMode')));
+        assert.equal(new Set(texts.values()).size, reasons.length, language + ' should distinguish each listed reason');
+        return texts;
+    });
+    for (const reason of reasons)
+        assert.notEqual(messages[0].get(reason), messages[1].get(reason), reason + ' should have a Polish translation');
 });
 
 test('the crafting system error is passed on as it came, and an unknown or absent reason adds no text', async () => {

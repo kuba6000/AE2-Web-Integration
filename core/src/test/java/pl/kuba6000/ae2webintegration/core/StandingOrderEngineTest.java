@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -388,7 +389,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aSelectedCpuMustBeIdleAndAcceptPlayerJobs() {
-        OrderGrid.Cpu other = grid.addCpu();
+        grid.addCpu(); // An idle alternative must not override the specific target.
         OrderGrid.Cpu selected = grid.addCpu();
         selected.craft("so-circuit");
         grid.stock("so-plastic", 100);
@@ -403,7 +404,6 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         assertEquals(WAITING_FOR_CPU, status(order));
         assertEquals(StandingOrderReason.SELECTED_CPU_UNAVAILABLE, snapshot(order).reason());
-        assertNotNull(other);
         selected.finish();
         selected.mode = CpuSelectionMode.AUTOMATION_ONLY;
         tick(MINUTE);
@@ -414,6 +414,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
         assertSame(selected, grid.submissions.get(0).target);
+        assertFalse(grid.submissions.get(0).machine, "Selecting a specific CPU still uses the player source");
     }
 
     // ----- Failures and backoff -----
@@ -424,6 +425,7 @@ class StandingOrderEngineTest extends GridTestScope {
         OrderGrid.Cpu machine = grid.addCpu();
         machine.mode = CpuSelectionMode.AUTOMATION_ONLY;
         machine.storage = 8;
+        machine.craft("so-circuit");
         OrderGrid.Cpu mixed = grid.addCpu();
         mixed.mode = CpuSelectionMode.ALL;
         mixed.storage = 256;
@@ -437,6 +439,11 @@ class StandingOrderEngineTest extends GridTestScope {
         StableKey order = post("Machine", below("so-plastic", 1000), action);
         tick(0);
         tick(1000);
+        assertEquals(WAITING_FOR_CPU, status(order));
+        assertTrue(grid.calculations.isEmpty(), "Mixed capacity does not count as a free machine CPU");
+        machine.finish();
+        tick(MINUTE);
+        assertEquals(CALCULATING, status(order));
         FakeJob plan = new FakeJob(false);
         plan.bytes = 64;
         grid.calculations.get(0).future.complete(plan);
@@ -791,11 +798,17 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void aPlanIsDroppedWhenAnotherJobStartedCraftingTheResource() {
+    void aPlanIsDroppedWhenAnotherCpuStartsCraftingTheResourceBeforeSubmission() {
         OrderGrid.Cpu cpu = grid.addCpu();
+        OrderGrid.Cpu selected = grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
-        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
+        CraftAction pinned = new CraftAction(
+            key("so-plastic"),
+            new AmountPolicy.Fixed(64),
+            PLAIN,
+            CpuTarget.specific(selected.key));
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), pinned);
         tick(0);
         tick(1000);
         cpu.craft("so-plastic");
@@ -2749,7 +2762,7 @@ class StandingOrderEngineTest extends GridTestScope {
         @Override
         public Set<ICraftingCPUCluster> web$getCPUs() {
             cpuReads++;
-            return new HashSet<>(cpus);
+            return new LinkedHashSet<>(cpus);
         }
 
         @Override
