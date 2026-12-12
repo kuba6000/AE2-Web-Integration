@@ -177,8 +177,10 @@ export function createResourcePicker(
             const signature = `${key}\u0000${name}\u0000${label}`;
             if (shownSignature !== signature) {
                 shownSignature = signature;
+                const plainName = plainMinecraftText(name);
                 choiceName.replaceChildren(renderMinecraftText(name));
-                choice.setAttribute('aria-label', `${label}: ${plainMinecraftText(name)}`);
+                choice.title = key === null ? '' : plainName;
+                choice.setAttribute('aria-label', `${label}: ${plainName}`);
             }
             choice.setAttribute('aria-invalid', String(invalid));
             title.textContent = next.locale.common('standingOrderSearchResources');

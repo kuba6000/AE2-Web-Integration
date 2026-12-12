@@ -555,7 +555,8 @@ test('the Polish interface names the view, statuses and errors', async (t) => {
 
 test('the phone layout keeps the list and the editor inside the screen width', async (t) => {
     const { page, options, base } = await fixture(t, '', { viewport: { width: 375, height: 800 } });
-    options.itemsA = [iron, plastic];
+    const ingot = { ...iron, displayName: 'High Purity Iron Ingot from the Advanced Processing Line' };
+    options.itemsA = [ingot, plastic];
     Object.assign(options.standingOrders, {
         orders: [
             listed(
@@ -567,7 +568,7 @@ test('the phone layout keeps the list and the editor inside the screen width', a
                 })
             )
         ],
-        resources: { iron }
+        resources: { iron: ingot }
     });
     const overflow = () =>
         page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -576,6 +577,11 @@ test('the phone layout keeps the list and the editor inside the screen width', a
     assert.ok((await overflow()) <= 0, 'the list does not scroll sideways');
     await page.goto(`${base}#/grids/${gridA}/standing-orders/a`);
     await page.getByRole('heading', { name: 'Edit standing order' }).waitFor();
+    const condition = page.getByRole('group', { name: 'Condition 1', exact: true });
+    const resource = condition.getByRole('button', { name: `Resource: ${ingot.displayName}` });
+    const amount = condition.getByLabel('Amount', { exact: true });
+    assert.equal((await resource.boundingBox()).height, (await amount.boundingBox()).height);
+    assert.equal(await resource.getAttribute('title'), ingot.displayName);
     await page.getByRole('button', { name: 'Add condition' }).click();
     await page.getByRole('button', { name: 'Add condition' }).click();
     assert.ok((await overflow()) <= 0, 'the editor does not scroll sideways');

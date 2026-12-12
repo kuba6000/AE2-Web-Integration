@@ -4489,8 +4489,7 @@ button.toast:hover {
     min-width: 0;
     font-size: 13px;
 }
-.standing-order-target strong,
-.resource-choice-name {
+.standing-order-target strong {
     min-width: 0;
     font-weight: 400;
     overflow-wrap: anywhere;
@@ -4564,7 +4563,11 @@ button.toast:hover {
     min-width: 0;
 }
 .settings-view form .standing-order-field > label:not(.checkbox) {
+    gap: inherit;
     width: 100%;
+}
+.standing-order-field :is(input[type='text'], select, .resource-choice) {
+    min-height: 36px;
 }
 .standing-order-field.standing-order-value {
     width: min(100%, 240px);
@@ -4664,7 +4667,15 @@ button.toast:hover {
     gap: 8px;
     width: 100%;
     min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
     text-align: start;
+}
+.resource-choice-name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 .resource-picker-dialog {
     width: min(560px, calc(100% - 24px));
