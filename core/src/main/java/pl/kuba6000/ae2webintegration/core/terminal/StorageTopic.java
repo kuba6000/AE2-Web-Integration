@@ -1,5 +1,6 @@
 package pl.kuba6000.ae2webintegration.core.terminal;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import pl.kuba6000.ae2webintegration.core.http.IResponseBody;
 import pl.kuba6000.ae2webintegration.core.http.dto.StoredResource;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveSubscription;
 import pl.kuba6000.ae2webintegration.core.live.LiveTopic;
 import pl.kuba6000.ae2webintegration.core.live.LiveUpdate;
@@ -33,6 +35,7 @@ public final class StorageTopic extends LiveTopic {
 
     private final Map<StableKey, StorageObservation.Row> rows = new HashMap<>();
     private final Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
+    private final WeakReference<IAEGrid> owner;
     private final LongSupplier recentTokens;
     private List<StorageObservation.UnkeyedRow> unkeyed = Collections.emptyList();
     private long observedAt;
@@ -98,8 +101,10 @@ public final class StorageTopic extends LiveTopic {
         }
     }
 
-    StorageTopic(@NotNull StableKey grid, long generation, @NotNull LongSupplier recentTokens) {
+    StorageTopic(@NotNull StableKey grid, @Nullable IAEGrid owner, long generation,
+        @NotNull LongSupplier recentTokens) {
         super(keyOf(grid), generation);
+        this.owner = new WeakReference<>(owner);
         this.recentTokens = recentTokens;
         recentToken = recentTokens.getAsLong();
     }
@@ -189,8 +194,8 @@ public final class StorageTopic extends LiveTopic {
     }
 
     @Nullable
-    ResourceDescriptor description(@NotNull StableKey item) {
-        return descriptions.get(item);
+    ResourceDescriptor description(@NotNull IAEGrid grid, @NotNull StableKey item) {
+        return owner.get() == grid ? descriptions.get(item) : null;
     }
 
     @Nullable
@@ -212,7 +217,7 @@ public final class StorageTopic extends LiveTopic {
     /** Published alongside stock; detached immutable summaries never require a history query. */
     void recent(long publicationToken, @NotNull RecentResourceActivity.Summary published) {
         if (recentToken != publicationToken) return;
-        RecentResourceActivity.Summary summary = visibleRecent(published);
+        RecentResourceActivity.Summary summary = visibleRecent(published, rows.keySet());
         RecentResourceActivity.Summary previous = recent;
         recent = summary;
         Set<StableKey> changed = new HashSet<>();
@@ -228,7 +233,11 @@ public final class StorageTopic extends LiveTopic {
         publish(Collections.emptySet(), Collections.emptySet(), false, changed, true);
     }
 
-    private RecentResourceActivity.Summary visibleRecent(RecentResourceActivity.Summary summary) {
+    static @NotNull RecentResourceActivity.Summary visibleRecent(@NotNull RecentResourceActivity.Summary summary,
+        @NotNull Set<StableKey> keys) {
+        if (summary.resources()
+            .keySet()
+            .equals(keys)) return summary;
         Map<StableKey, RecentResourceActivity.Amount> visible = new HashMap<>();
         String flowZero = summary.flowSince() == null || !summary.flowComplete() ? null : "0";
         String stockZero = summary.stockSince() == null
@@ -240,7 +249,7 @@ public final class StorageTopic extends LiveTopic {
             flowZero,
             flowZero,
             stockZero);
-        for (StableKey item : rows.keySet()) visible.put(
+        for (StableKey item : keys) visible.put(
             item,
             summary.resources()
                 .getOrDefault(item, zero));

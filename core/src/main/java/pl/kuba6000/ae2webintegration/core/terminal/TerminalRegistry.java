@@ -10,9 +10,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 
+import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.auth.AuthSession;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
 import pl.kuba6000.ae2webintegration.core.live.LiveSubscription;
 import pl.kuba6000.ae2webintegration.core.live.LiveTopic;
@@ -23,12 +27,15 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 
 /**
- * Storage terminals of all grids, one {@link StorageTopic} each, on the shared {@link LiveHub}. Every method takes the
- * hub monitor, which is never held across encoding, native reads or socket writes.
+ * One live topic per grid. Never hold the hub monitor across native reads, encoding or socket writes.
  */
 public final class TerminalRegistry {
 
     private final LiveHub hub;
+    private final Cache<IAEGrid, ItemCatalogue> catalogues = CacheBuilder.newBuilder()
+        .weakKeys()
+        .maximumSize(8)
+        .build();
     private final AtomicLong recentTokens = new AtomicLong();
 
     @Desugar
@@ -42,11 +49,12 @@ public final class TerminalRegistry {
 
     /** Returns true when a new baseline is needed. Called only while acquiring/renewing a viewer. */
     public boolean activate(@NotNull StableKey key, long generation, long now) {
+        IAEGrid owner = CoreEngine.GRID_IDENTITIES.getGrid(key);
         return hub.activate(
             StorageTopic.keyOf(key),
             generation,
             now,
-            () -> new StorageTopic(key, generation, recentTokens::incrementAndGet));
+            () -> new StorageTopic(key, owner, generation, recentTokens::incrementAndGet));
     }
 
     /** Applies only observed keys except for a full reconciliation, which must also find removed rows. */
@@ -75,13 +83,30 @@ public final class TerminalRegistry {
         hub.cancel(token);
     }
 
-    /** Detached current membership for pin admission, without copying the entire inventory or reading native state. */
-    public @Nullable ResourceDescriptor description(@NotNull StableKey key, @NotNull StableKey item) {
+    /** Only the game thread creates catalogues. HTTP readers see the last complete listing. */
+    public @NotNull ItemCatalogue catalogue(@NotNull StableKey key, @NotNull IAEGrid grid) {
+        ItemCatalogue catalogue = catalogues.getIfPresent(grid);
+        if (catalogue == null || !key.equals(catalogue.gridKey)) {
+            catalogue = new ItemCatalogue(key);
+            catalogues.put(grid, catalogue);
+        }
+        return catalogue;
+    }
+
+    /** Pins and standing orders can use a selection after the live view closes. */
+    public @Nullable ResourceDescriptor description(@NotNull StableKey key, @Nullable IAEGrid grid,
+        @NotNull StableKey item) {
+        if (grid == null) return null;
         synchronized (hub) {
             hub.expire(System.currentTimeMillis());
             StorageTopic topic = topic(key);
-            return topic == null || !topic.initialized() ? null : topic.description(item);
+            if (topic != null && topic.initialized()) {
+                ResourceDescriptor current = topic.description(grid, item);
+                if (current != null) return current;
+            }
         }
+        ItemCatalogue catalogue = catalogues.getIfPresent(grid);
+        return catalogue != null && key.equals(catalogue.gridKey) ? catalogue.description(item) : null;
     }
 
     public @Nullable StorageSnapshot snapshot(@NotNull StableKey key) {

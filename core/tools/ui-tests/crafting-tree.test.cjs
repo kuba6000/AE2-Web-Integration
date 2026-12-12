@@ -259,7 +259,8 @@ test('focus retains roots without shortages alongside synthetic shortage roots',
     tree.dispose();
 });
 
-test('too-large and partial captures remain explicit without polling', async () => {
+test('too-large and partial captures remain explicit without polling', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const { createCraftingTree } = await import(moduleUrl);
     const data = document();
     data.state = 'TOO_LARGE';
@@ -283,7 +284,8 @@ test('too-large and partial captures remain explicit without polling', async () 
     tree.reset('grid', 1);
     await tree.show(true);
     assert.equal(tree.state.status, 'TOO_LARGE');
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    t.mock.timers.tick(1100);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls, 1);
     data.state = 'READY';
     data.partial = true;
@@ -315,7 +317,8 @@ test('focus during loading is a no-op', async () => {
     tree.dispose();
 });
 
-test('a preparing capture initializes its first ready document after focus is ignored', async () => {
+test('a preparing capture initializes its first ready document after focus is ignored', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const { createCraftingTree } = await import(moduleUrl);
     let calls = 0;
     const tree = createCraftingTree(
@@ -345,7 +348,8 @@ test('a preparing capture initializes its first ready document after focus is ig
     assert.equal(tree.state.status, 'READY');
     assert.ok(tree.state.rows.every((row) => row.node.id !== 5));
     assert.ok(tree.state.rows.some((row) => row.node.id === 1));
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    t.mock.timers.tick(1100);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls, 2);
     tree.dispose();
 });

@@ -16,8 +16,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import appeng.api.networking.IGridNode;
-import appeng.api.stacks.AEKey;
-import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.networking.ControllerBlockEntity;
 import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
@@ -28,9 +26,7 @@ import appeng.parts.reporting.AbstractTerminalPart;
 import appeng.parts.reporting.PatternAccessTerminalPart;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAE;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 
@@ -86,11 +82,6 @@ public class AE implements IAE {
     @Override
     public IStackList web$createStackList() {
         return (IStackList) (Object) new KeyCounter();
-    }
-
-    @Override
-    public IAEGenericStack web$stackOf(IAEKey key, long amount) {
-        return (IAEGenericStack) (Object) new GenericStack((AEKey) key, amount);
     }
 
 }

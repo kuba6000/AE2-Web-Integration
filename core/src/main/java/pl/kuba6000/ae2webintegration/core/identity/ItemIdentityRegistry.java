@@ -83,7 +83,7 @@ public final class ItemIdentityRegistry {
         if (ambiguous.contains(key)) throw new Ambiguous();
         Entry entry = entries.getIfPresent(key);
         if (entry == null) return null;
-        return describe(entry);
+        return describe(entry, entry.identity);
     }
 
     /** Capture detached metadata without retaining native data; unavailable identities remain unkeyed. */
@@ -94,12 +94,12 @@ public final class ItemIdentityRegistry {
         } catch (RuntimeException unavailable) {
             entry = null;
         }
-        return entry == null ? ResourceDescriptor.capture(resource, null, null) : describe(entry);
+        return entry == null ? ResourceDescriptor.capture(resource, null, null) : describe(entry, entry.identity);
     }
 
-    private static @NotNull ResourceDescriptor describe(Entry entry) {
+    private static @NotNull ResourceDescriptor describe(Entry entry, IAEKey source) {
         if (entry.description == null) {
-            entry.description = ResourceDescriptor.capture(entry.identity, entry.key, resolveBaseKey(entry));
+            entry.description = ResourceDescriptor.capture(source, entry.key, resolveBaseKey(entry));
         }
         return entry.description;
     }
@@ -161,6 +161,27 @@ public final class ItemIdentityRegistry {
 
         private Listing(@NotNull IIdentityHolder owner) {
             this.owner = owner;
+        }
+
+        /** Share an already registered identity without reading or copying native resource data. */
+        public void retain(@NotNull StableKey key) {
+            requireOpen();
+            Entry entry = entries.getIfPresent(key);
+            if (entry != null) collected.put(key, entry);
+        }
+
+        /** Capture display metadata from the listed stack before its transient fields are lost. */
+        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
+            requireOpen();
+            Entry entry;
+            try {
+                entry = findOrCreate(resource);
+            } catch (IllegalArgumentException | UnsupportedOperationException unavailable) {
+                entry = null;
+            }
+            if (entry == null) return ResourceDescriptor.capture(resource, null, null);
+            collected.put(entry.key, entry);
+            return ItemIdentityRegistry.describe(entry, resource);
         }
 
         public @Nullable StableKey remember(@NotNull IAEKey resource) {

@@ -42,7 +42,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private int absoluteDepth;
     private boolean absoluteFailed;
     private boolean hasUnkeyedResources;
-    private boolean stockNeeded = true;
+    private StockDemand stockDemand = StockDemand.LIVE;
     private boolean closed;
     private final List<Entry> staged = new ArrayList<>();
 
@@ -64,13 +64,20 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         maxResources = maximumResources;
     }
 
-    /** Idle flow capture needs only undrained counters; returning viewers require a fresh stock baseline. */
-    public void setStockNeeded(boolean needed) {
+    /** Scheduled samples retain identities, but only a live terminal consumes incremental stock changes. */
+    public enum StockDemand {
+        NONE,
+        SAMPLED,
+        LIVE
+    }
+
+    public void setStockDemand(@NotNull StockDemand demand) {
         if (!isProducerThread()) throw new IllegalStateException("Stock demand requires the producer thread");
-        if (closed || stockNeeded == needed) return;
-        stockNeeded = needed;
+        if (closed || stockDemand == demand) return;
+        stockDemand = demand;
+        // A returning viewer cannot apply deltas across an interval without incremental capture.
         invalidate();
-        if (needed) return;
+        if (demand != StockDemand.NONE) return;
         hasUnkeyedResources = false;
         for (Iterator<Entry> iterator = resources.values()
             .iterator(); iterator.hasNext();) {
@@ -150,7 +157,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     /** Called only for a completed real operation; rejected and simulated operations add nothing. */
     public void recordFlow(@NotNull IAEKey resource, long input, long output) {
         if (input < 0 || output < 0) throw new IllegalArgumentException("Flow must be nonnegative");
-        if (input == 0 && output == 0) return;
+        if (closed || input == 0 && output == 0 || !flowEnabled && stockDemand != StockDemand.LIVE) return;
         Entry entry = tryAdmit(resource);
         if (entry == null) return;
         if (flowEnabled) {
@@ -163,14 +170,14 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             entry.inputOperations = add(entry, entry.inputOperations, input > 0 ? 1 : 0);
             entry.outputOperations = add(entry, entry.outputOperations, output > 0 ? 1 : 0);
         }
-        if (stockNeeded) {
+        if (stockDemand == StockDemand.LIVE) {
             dirty(entry);
             entry.hasAbsolute = false;
         }
     }
 
     public void markChanged(@NotNull IAEKey resource) {
-        if (!stockNeeded || closed) return;
+        if (stockDemand != StockDemand.LIVE || closed) return;
         Entry entry = tryAdmit(resource);
         if (entry == null) return;
         dirty(entry);
@@ -218,7 +225,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     public void absoluteChanged(@NotNull IAEKey resource, long amount) {
-        if (!stockNeeded || closed) return;
+        if (stockDemand != StockDemand.LIVE || closed) return;
         Entry entry = tryAdmit(resource);
         if (entry == null) return;
         if (absoluteDepth == 0 || amount < 0) {
@@ -243,7 +250,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         if (--absoluteDepth != 0) return;
         for (Entry entry : staged) {
             entry.staged = false;
-            if (!absoluteFailed && stockNeeded) {
+            if (!absoluteFailed && stockDemand == StockDemand.LIVE) {
                 entry.absolute = entry.stagedAmount;
                 entry.hasAbsolute = true;
                 dirty(entry);
@@ -265,7 +272,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         if (!isProducerThread()) throw new IllegalStateException("Native observation requires the producer thread");
         if (closed) throw new IllegalStateException("Storage capture is closed");
         if (absoluteDepth != 0) throw new IllegalStateException("Native stock refresh is incomplete");
-        setStockNeeded(true);
+        if (stockDemand == StockDemand.NONE) setStockDemand(StockDemand.SAMPLED);
         boolean requested = reconcile.getAndSet(false);
         boolean complete = full || requested;
         List<StorageObservation.Row> rows = new ArrayList<>();

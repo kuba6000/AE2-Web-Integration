@@ -26,6 +26,8 @@ import appeng.api.networking.crafting.ICraftingSubmitResult;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.storage.AEKeyFilter;
+import appeng.crafting.execution.CraftingSubmitResult;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.helpers.PlayerSource;
 import appeng.me.service.CraftingService;
 import appeng.me.service.helpers.NetworkCraftingProviders;
@@ -33,6 +35,7 @@ import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPUNameInde
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingMediumTracker;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingRevision;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
+import pl.kuba6000.ae2webintegration.ae2interface.accessors.ITargetedOrderCpu;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
@@ -74,6 +77,14 @@ public abstract class AECraftingGridMixin implements IAECraftingGrid, ICraftingM
             .contains(key)
             || craftingProviders.getEmittableKeys()
                 .contains(key);
+    }
+
+    @Shadow
+    public abstract boolean canEmitFor(AEKey key);
+
+    @Override
+    public boolean web$canEmitFor(IAEKey key) {
+        return canEmitFor((AEKey) key);
     }
 
     @Shadow
@@ -127,12 +138,31 @@ public abstract class AECraftingGridMixin implements IAECraftingGrid, ICraftingM
 
     @Override
     public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower, IAEGrid grid) {
-        ICraftingSubmitResult result = ((CraftingService) (Object) this).submitJob(
-            (ICraftingPlan) job,
-            null,
-            (ICraftingCPU) target,
-            prioritizePower,
-            ((IGridPlayerSource) grid).web$getPlayerSource());
+        PlayerSource source = ((IGridPlayerSource) grid).web$getPlayerSource();
+        ICraftingCPU nativeTarget = (ICraftingCPU) target;
+        // CraftingService treats a virtual CPU wrapper as a request for automatic selection.
+        if (nativeTarget != null && !(nativeTarget instanceof CraftingCPUCluster)) {
+            if (job.web$isSimulation()) return web$submissionError(CraftingSubmitResult.INCOMPLETE_PLAN);
+            if (!(target instanceof ITargetedOrderCpu cpu) || !target.web$isValidForGrid(grid))
+                return web$submissionError(CraftingSubmitResult.CPU_OFFLINE);
+            if (!target.web$acceptsPlayerJobs()) return "Selected CPU does not accept player jobs.";
+            return web$submissionError(cpu.web$submitToCluster((IGrid) grid, (ICraftingPlan) job, source));
+        }
+        ICraftingSubmitResult result = ((CraftingService) (Object) this)
+            .submitJob((ICraftingPlan) job, null, nativeTarget, prioritizePower, source);
+        return web$submissionError(result);
+    }
+
+    @Override
+    public String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
+        if (job.web$isSimulation() || !target.web$acceptsMachineOrders() || !target.web$isValidForGrid(grid))
+            return "No suitable automation CPU.";
+        return web$submissionError(
+            ((ITargetedOrderCpu) target).web$submitToCluster((IGrid) grid, (ICraftingPlan) job, null));
+    }
+
+    @Unique
+    private static String web$submissionError(ICraftingSubmitResult result) {
         if (result.successful()) return null;
         String errorMessage = "";
         switch (result.errorCode()) {

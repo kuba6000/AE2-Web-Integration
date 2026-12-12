@@ -10,9 +10,11 @@ import static pl.kuba6000.ae2webintegration.core.utils.GSONUtils.GSON_BUILDER;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -64,20 +66,31 @@ class OutputSnapshotTest extends GridTestScope {
     @Test
     void detachedHistoryDoesNotRetainNativeIdentitiesThroughASurvivingGrid() throws Exception {
         IAEGrid grid = TestGridFixtures.grid(990125);
+        List<ResourceSnapshot> history = new ArrayList<>();
+        List<WeakReference<IAEKey>> identities = new ArrayList<>();
         for (int job = 0; job < 12; job++) {
             CpuFixtures.Resource resource = new CpuFixtures.Resource("completed-" + job);
-            ResourceSnapshot snapshot = ResourceSnapshot.capture(resource, 5);
-            WeakReference<IAEKey> identity = new WeakReference<>(AE2Controller.itemIdentities.resolve(resource.key()));
-            long deadline = System.nanoTime() + SECONDS.toNanos(5);
-            while (identity.get() != null && System.nanoTime() < deadline) {
-                System.gc();
-                AE2Controller.itemIdentities.cleanUp();
-                Thread.sleep(10);
-            }
-            assertNull(identity.get(), "Detached history must not retain a native identity under its grid");
-            assertNull(AE2Controller.itemIdentities.resolve(resource.key()));
+            history.add(ResourceSnapshot.capture(resource, 5));
+            identities.add(new WeakReference<>(AE2Controller.itemIdentities.resolve(resource.key())));
+        }
+        // Keep every snapshot alive while giving all native copies the same chance to be collected.
+        long deadline = System.nanoTime() + SECONDS.toNanos(5);
+        while (identities.stream()
+            .anyMatch(identity -> identity.get() != null) && System.nanoTime() < deadline) {
+            System.gc();
+            AE2Controller.itemIdentities.cleanUp();
+            Thread.sleep(10);
+        }
+        for (int job = 0; job < history.size(); job++) {
+            StableKey key = new CpuFixtures.Resource("completed-" + job).key();
+            ResourceSnapshot snapshot = history.get(job);
+            assertNull(
+                identities.get(job)
+                    .get(),
+                "Detached history must not retain a native identity under its grid");
+            assertNull(AE2Controller.itemIdentities.resolve(key));
             assertEquals(
-                resource.key(),
+                key,
                 snapshot.description()
                     .itemKey());
             assertEquals(
