@@ -392,6 +392,59 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void onlyLiveViewersNeedPerTransferStockChanges(boolean history) throws Exception {
+        ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("sample-iron", 20, false);
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710111, iron);
+        StableKey key = TestGridFixtures.resolvedKey(grid);
+        GRID_IDENTITIES.getPersistentData(key)
+            .getSettings()
+            .setStorageTracked(history);
+        AtomicInteger admissions = new AtomicInteger();
+        ItemIdentityRequestTest.Resource transientItem = new ItemIdentityRequestTest.Resource("transient", 1, false) {
+
+            @Override
+            public boolean web$supportsStableIdentity() {
+                admissions.incrementAndGet();
+                return true;
+            }
+        };
+        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
+            StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
+                service,
+                GRID_IDENTITIES,
+                new ConfigSettings.ResourceTracking())) {
+            if (!history) coordinator.leaseStock(key);
+            coordinator.tick(TestGridFixtures.ae(grid), 1000);
+            StorageCapture capture = grid.web$getStorageCapture();
+            assertNotNull(capture);
+            capture.markChanged(transientItem);
+            capture.recordFlow(transientItem, 1, 0);
+            capture.beginAbsoluteChanges();
+            capture.absoluteChanged(transientItem, 1);
+            capture.endAbsoluteChanges(true);
+            assertEquals(0, admissions.get(), "Full samples do not consume per-transfer changes");
+            assertNotNull(AE2Controller.itemIdentities.resolve(iron.web$getKey()));
+
+            coordinator.prepareForViewer(grid, 2000);
+            capture.markChanged(transientItem);
+            assertTrue(admissions.get() > 0);
+            coordinator.tick(TestGridFixtures.ae(grid), 13000);
+            admissions.set(0);
+            grid.rows.set(0, new ItemIdentityRequestTest.Resource("sample-iron", 30, false));
+            capture.markChanged(transientItem);
+            assertEquals(0, admissions.get(), "The viewer lease expired");
+            StorageSnapshot reopened = coordinator.observeForViewer(grid, 14000);
+            assertNotNull(reopened);
+            assertEquals(
+                30,
+                reopened.rows()
+                    .get(0)
+                    .quantity());
+        }
+    }
+
     @Test
     void stockLeaseTakesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() throws Exception {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("lease-iron", 20, false);

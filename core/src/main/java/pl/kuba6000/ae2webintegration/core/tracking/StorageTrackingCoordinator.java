@@ -33,6 +33,7 @@ import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentTrackingService;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture.StockDemand;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingService;
@@ -192,7 +193,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
     private void activate(Binding binding, long nowMillis) {
         boolean wasActive = binding.activeUntil > nowMillis;
         binding.activeUntil = nowMillis + VIEWER_LEASE_MILLIS;
-        binding.capture.setStockNeeded(true);
+        binding.capture.setStockDemand(StockDemand.LIVE);
         if (!binding.attached) return;
         if (terminals.activate(binding.key, binding.generation, nowMillis)) binding.capture.invalidate();
         if (!wasActive && binding.lastFailure == null)
@@ -343,7 +344,6 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 grid,
                 new StorageCapture(grid, settings.maxResourcesPerGrid, flow));
             binding.activeUntil = activeUntil;
-            binding.capture.setStockNeeded(stock || activeUntil > nowMillis || stockLeases.contains(key));
             binding.stock = stock;
             binding.flow = flow;
             binding.nextFlowFlush = nowMillis + flowInterval;
@@ -361,6 +361,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             // Native installation may mutate one owner before failing on another. Retain the candidate for retry.
             bindings.put(key, binding);
         }
+        updateStockDemand(binding, nowMillis);
         if (binding.flowInterval != flowInterval) {
             binding.flowInterval = flowInterval;
             binding.nextFlowFlush = binding.flowFrom + flowInterval;
@@ -410,9 +411,14 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         return !binding.stock && nowMillis >= binding.nextStockSample && stockLeases.contains(binding.key);
     }
 
+    private void updateStockDemand(Binding binding, long nowMillis) {
+        StockDemand demand = binding.activeUntil > nowMillis ? StockDemand.LIVE
+            : binding.stock || stockLeases.contains(binding.key) ? StockDemand.SAMPLED : StockDemand.NONE;
+        binding.capture.setStockDemand(demand);
+    }
+
     private void observe(Binding binding, IAEGrid grid, long nowMillis) {
-        binding.capture
-            .setStockNeeded(binding.stock || binding.activeUntil > nowMillis || stockLeases.contains(binding.key));
+        updateStockDemand(binding, nowMillis);
         long started = System.nanoTime();
         boolean stockSample = binding.stock && nowMillis >= binding.nextStockSample;
         boolean leaseSample = leaseSampleDue(binding, nowMillis);
