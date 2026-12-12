@@ -39,9 +39,12 @@ class IconExportSessionTest {
         renderer.uniformPixels = true;
         IconExportSession<Candidate> session = new IconExportSession<>(directory, metadata(), source, renderer);
         long deadline = System.nanoTime() + MINUTES.toNanos(2);
+        int rendered = 0;
         while (!session.tick()) {
-            assertTrue(System.nanoTime() < deadline, session.status());
-            Thread.sleep(1);
+            assertTrue(System.nanoTime() < deadline, session::status);
+            // Yield only while blocked on the asynchronous writer.
+            if (source.done() && renderer.rendered == rendered) Thread.sleep(1);
+            rendered = renderer.rendered;
         }
         assertTrue(source.done());
         assertEquals(250_000, renderer.rendered);
