@@ -1746,6 +1746,28 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void enablingAnOrderOnAScheduledSampleUsesThatSameRead() {
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(gridKey);
+        assertNotNull(data);
+        data.getSettings()
+            .setStorageTracked(true);
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
+        engine.applyPosted(now);
+        tick(0);
+        assertEquals(DISABLED, status(order));
+        assertEquals(1, grid.storageReads);
+        post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
+        engine.applyPosted(now + MINUTE);
+        tick(MINUTE);
+        assertEquals(CALCULATING, status(order));
+        tick(1000);
+        assertEquals(2, grid.storageReads);
+    }
+
+    @Test
     void aStockTrackedNetworkWithOrdersIsReadOnceAtServerStart() {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
@@ -2112,15 +2134,26 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aCompetingPlanReadyOnTheCompletionTickCannotReuseOldStock() {
-        completeCompetingPlan(false);
+        completeCompetingPlan(Completion.ACTIVE);
     }
 
     @Test
     void deletingTheSubmittingOrderDoesNotLetACompetingPlanReuseOldStock() {
-        completeCompetingPlan(true);
+        completeCompetingPlan(Completion.ORDER_DELETED);
     }
 
-    private void completeCompetingPlan(boolean deleteFirst) {
+    @Test
+    void aCompetingPlanReadyOnReconnectHonorsCompletionWhileTheControllerWasOffline() {
+        completeCompetingPlan(Completion.CONTROLLER_OFFLINE);
+    }
+
+    private enum Completion {
+        ACTIVE,
+        ORDER_DELETED,
+        CONTROLLER_OFFLINE
+    }
+
+    private void completeCompetingPlan(Completion when) {
         settings.maxCalculationsInFlightPerGrid = 2;
         OrderGrid.Cpu cpu = grid.addCpu();
         grid.stock("so-plastic", 100);
@@ -2132,19 +2165,49 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(50);
-        if (deleteFirst) {
+        if (when == Completion.ORDER_DELETED) {
             engine.postDeletion(gridKey, first);
             tick(50);
+        } else if (when == Completion.CONTROLLER_OFFLINE) {
+            grid.controllerState(AEControllerState.NO_CONTROLLER);
+            tick(SWEEP);
         }
         engine.jobEnded(grid, cpu);
         cpu.finish();
+        grid.controllerState(AEControllerState.CONTROLLER_ONLINE);
         grid.stock("so-plastic", 164);
         grid.calculations.get(1).future.complete(new FakeJob(false));
-        tick(50);
+        tick(SWEEP);
         assertEquals(1, grid.submissions.size());
         assertEquals(WAITING_FOR_STOCK, status(second));
         tick(MINUTE);
         assertEquals(IDLE, status(second));
+    }
+
+    @Test
+    void recreatingTheLastOrderForAnOutputCannotReuseStockFromBeforeItsCompletion() {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.stock("so-other", 500);
+        grid.onSubmit = () -> cpu.craft("so-plastic");
+        post("Other", below("so-other", 10), fixed("so-other", 64));
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(50);
+        engine.postDeletion(gridKey, first);
+        tick(50);
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        grid.stock("so-plastic", 164);
+        StableKey replacement = post("Replacement", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(50);
+        assertEquals(1, grid.calculations.size());
+        assertEquals(WAITING_FOR_STOCK, status(replacement));
+        tick(MINUTE);
+        assertEquals(IDLE, status(replacement));
     }
 
     @Test

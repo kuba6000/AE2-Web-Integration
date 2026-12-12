@@ -165,8 +165,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     @Override
     public void stockObserved(@NotNull StableKey grid, @NotNull StorageObservation observation) {
         GridState state = grids.get(grid);
-        // A network that was not synced yet may be fed already; the first sync drops what turns out to be unfed.
-        if (state == null || !state.hasEnabledOrder || !state.fed && state.availability != null) return;
+        // A scheduled sample can arrive between applying an activation and syncing its feed.
+        // The pending sync drops the sample if the network is switched off.
+        if (state == null || !state.hasEnabledOrder || !state.fed && !state.pending) return;
         // The coordinator may detach its capture during a short outage while this baseline is still usable.
         ItemIdentityRegistry.Listing retained = AE2Controller.itemIdentities.beginListing(state);
         Map<StableKey, Long> quantities = new HashMap<>();
@@ -217,7 +218,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     /** Native completion/cancellation can fire before AE2 clears the CPU. Check its followers on the server tick. */
     public void jobEnded(@Nullable IAEGrid live, @NotNull ICraftingCPUCluster cpu) {
         if (live == null || grids.isEmpty()) return;
-        GridState grid = grids.get(identities.getKey(live));
+        GridState grid = grids.get(identities.getBoundKey(live));
         if (grid == null || !grid.hasEnabledOrder) return;
         // A ready plan can run before followers, and the submitting order may already be gone.
         // Native completion normally fires while the CPU still exposes its output.
@@ -227,7 +228,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         } catch (RuntimeException unavailable) {
             // Fall back to the last observed followers. Never interrupt native completion.
         }
-        if (output != null && grid.referenced.contains(output)) grid.finishedOutputs.add(output);
+        // A definition can disappear and be recreated while the same sample is still in use.
+        if (output != null && (grid.referenced.contains(output)
+            || grid.baseline != null && grid.baseline.quantities.containsKey(output))) {
+            grid.finishedOutputs.add(output);
+        }
         for (OrderState order : grid.orders) {
             if (order.craftingSince == 0 || order.definition == null) continue;
             ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();

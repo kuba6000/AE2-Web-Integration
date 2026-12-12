@@ -85,6 +85,14 @@ public final class GridIdentityRegistry {
     public synchronized @Nullable StableKey getKey(@NotNull IAEGrid grid) {
         IAEPathingGrid pathing = grid.web$getPathingGrid();
         if (pathing == null || pathing.web$getControllerState() != AEControllerState.CONTROLLER_ONLINE) return null;
+        return getBoundKey(grid);
+    }
+
+    /**
+     * The last validated binding, even during a controller outage. Only for recording events such as job
+     * completion. Use {@link #getKey} to check eligibility for a new operation.
+     */
+    public synchronized @Nullable StableKey getBoundKey(@NotNull IAEGrid grid) {
         StableKey key = keys.get(grid);
         return records.containsKey(key) && grids.get(key) == grid ? key : null;
     }
