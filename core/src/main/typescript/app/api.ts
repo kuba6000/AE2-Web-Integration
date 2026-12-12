@@ -18,7 +18,7 @@ import type {
     HomePinGroupUpdate,
     HomePinGroup,
     PinPlacement,
-    StandingOrderChanges,
+    StandingOrderPatch,
     StandingOrderDefinitionInput,
     StandingOrdersListing
 } from './api-types.js';
@@ -58,6 +58,8 @@ const responseStatuses = new Set([
     'TOO_MANY_REQUESTS',
     'INVALID_STANDING_ORDER',
     'STANDING_ORDERS_DISABLED',
+    'STANDING_ORDERS_UNAVAILABLE',
+    'STANDING_ORDER_CHANGED',
     'STANDING_ORDER_NOT_FOUND',
     'STANDING_ORDER_LIMIT_REACHED',
     'STANDING_ORDER_NOT_RUNNABLE',
@@ -116,7 +118,7 @@ export type Api = {
     updateStandingOrder(
         gridKey: string,
         orderKey: string,
-        changes: StandingOrderChanges,
+        changes: StandingOrderPatch,
         icons?: boolean
     ): Promise<ResourceResponse<StandingOrdersListing>>;
     deleteStandingOrder(
@@ -275,7 +277,7 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
                 | ResourcePinUpdate
                 | HomePinGroupUpdate
                 | StandingOrderDefinitionInput
-                | StandingOrderChanges;
+                | StandingOrderPatch;
         } = {}
     ): Promise<ResourceResponse<T>> {
         let response;

@@ -67,7 +67,7 @@ test('opening and searching a resource picker paints the new visible icons witho
     });
     const moduleUrl = (name) =>
         pathToFileURL(path.resolve(__dirname, `../../build/generated/frontend/assets/web/themes/default/${name}.js`));
-    const { createResourcePicker } = await import(moduleUrl('resource-picker'));
+    const { createResourceCatalog, createResourcePicker } = await import(moduleUrl('resource-picker'));
     const { paintResourceIcon } = await import(moduleUrl('resource-icon'));
     const items = ['Iron', 'Quartz'].map((name) => ({
         itemKey: name,
@@ -80,27 +80,33 @@ test('opening and searching a resource picker paints the new visible icons witho
         icon: { page: 0, x: 0, y: 0, width: 16, height: 16 }
     }));
     const registered = new Set();
-    const picker = createResourcePicker(() => {}, {
-        craftableOnly: false,
-        retry() {},
-        changed() {
-            const targets = picker.targets();
-            registered.clear();
-            for (const { element, icon } of targets) {
-                registered.add(element);
-                paintResourceIcon(element, icon ? { ...icon, url: 'atlas.png', pageWidth: 16, pageHeight: 16 } : null);
+    let selected;
+    const picker = createResourcePicker(
+        (item) => {
+            selected = item;
+        },
+        {
+            craftableOnly: false,
+            retry() {},
+            changed() {
+                const targets = picker.targets();
+                registered.clear();
+                for (const { element, icon } of targets) {
+                    registered.add(element);
+                    paintResourceIcon(
+                        element,
+                        icon ? { ...icon, url: 'atlas.png', pageWidth: 16, pageHeight: 16 } : null
+                    );
+                }
             }
         }
-    });
+    );
     const context = {
-        catalogRevision: 1,
-        items,
+        catalog: createResourceCatalog(items, 'en'),
         itemsReady: true,
         itemsError: null,
-        byKey: new Map(items.map((item) => [item.itemKey, item])),
         known: {},
-        locale: { common: (key) => key },
-        language: 'en'
+        locale: { common: (key) => key }
     };
     picker.render(context, null, false, 'Resource');
     picker.choice.dispatchEvent(new Event('click'));
@@ -120,13 +126,17 @@ test('opening and searching a resource picker paints the new visible icons witho
         oldResults.every((button) => !registered.has(button)),
         'removed results release icon registrations'
     );
-    picker.render(
-        { ...context, items: items.slice(0, 1), byKey: new Map([[items[0].itemKey, items[0]]]), catalogRevision: 2 },
-        'Iron',
-        false,
-        'Resource'
-    );
+    picker.render({ ...context, catalog: createResourceCatalog(items.slice(0, 1), 'en') }, 'Iron', false, 'Resource');
     assert.equal(results().length, 0, 'removed search results disappear while the picker remains open');
     picker.close();
     assert.equal(registered.size, 1, 'closing retains only the selected resource icon');
+
+    const variants = Array.from({ length: 80 }, (_, index) => ({ ...items[0], itemKey: 'variant-' + index }));
+    picker.render({ ...context, catalog: createResourceCatalog(variants, 'en') }, null, false, 'Resource');
+    picker.choice.dispatchEvent(new Event('click'));
+    search.value = '#variant-79';
+    search.dispatchEvent(new Event('input'));
+    assert.equal(results().length, 1);
+    results()[0].dispatchEvent(new Event('click'));
+    assert.equal(selected.itemKey, 'variant-79');
 });

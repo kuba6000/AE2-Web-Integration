@@ -60,6 +60,47 @@ async function app(t, overrides = {}, preferences = { autoRefresh: false }) {
 const listRoute = { view: 'standing-orders', gridKey: 'a', editor: null };
 const editorRoute = { view: 'standing-orders', gridKey: 'a', editor: { order: null, itemKey: null } };
 
+test('the transport reports standing order conflicts and unavailable storage', async (t) => {
+    const { createApi } = await import(new URL('api.js', moduleUrl));
+    const api = createApi(new URL('https://example.test/'), () => assert.fail());
+    t.mock.method(global, 'fetch', async (_url, init) =>
+        init.method === 'PATCH'
+            ? Response.json({ status: 'STANDING_ORDER_CHANGED', data: null }, { status: 409 })
+            : Response.json({ status: 'STANDING_ORDERS_UNAVAILABLE', data: null }, { status: 503 })
+    );
+    await assert.rejects(api.standingOrders('a'), { status: 'STANDING_ORDERS_UNAVAILABLE' });
+    await assert.rejects(api.updateStandingOrder('a', 'o1', { name: 'Mine', expected: { name: 'Old' } }), {
+        status: 'STANDING_ORDER_CHANGED'
+    });
+});
+
+test('a save conflict refreshes the listing and retains the draft until the user reopens the order', async (t) => {
+    let current = order('o1');
+    const terminal = await app(t, {
+        standingOrders: async () => listing([current]),
+        updateStandingOrder: async () => {
+            current = order('o1');
+            current.definition.name = 'Theirs';
+            throw Object.assign(new Error(), { status: 'STANDING_ORDER_CHANGED' });
+        }
+    });
+    const route = { ...listRoute, editor: { order: 'o1', itemKey: null } };
+    terminal.route(route);
+    await terminal.refresh();
+    terminal.standingOrders.edit({ type: 'name', value: 'Mine' });
+    await terminal.standingOrders.save();
+    await new Promise((resolve) => setImmediate(resolve));
+    const state = terminal.state.standingOrders;
+    assert.equal(state.orders[0].definition.name, 'Theirs');
+    assert.equal(state.editor.formError, 'STANDING_ORDER_CHANGED');
+    assert.equal(state.editor.draft.name, 'Mine');
+    assert.equal(state.editor.saving, false);
+    terminal.route(listRoute);
+    terminal.route(route);
+    await terminal.refresh();
+    assert.equal(state.editor.draft.name, 'Theirs');
+});
+
 test('manual refresh updates the editor CPU choices without resetting its draft', async (t) => {
     let cpus = { old: { name: 'Old CPU', acceptsPlayerJobs: true } };
     const terminal = await app(t, { cpus: async () => ({ data: cpus, icons: null }) });
@@ -325,7 +366,7 @@ test('with the server switch off a new order is not sent, while an existing one 
     await terminal.refresh();
     terminal.standingOrders.edit({ type: 'enabled', value: false });
     await terminal.standingOrders.save();
-    assert.deepEqual(sent, [{ enabled: false }]);
+    assert.deepEqual(sent, [{ enabled: false, expected: { enabled: true } }]);
 });
 
 test('the editor reports unsaved changes only while the draft differs from what it opened with', async (t) => {
@@ -364,6 +405,7 @@ test('repairing an unreadable order with the server switch off sends a switched-
     await terminal.standingOrders.save();
     assert.equal(sent.length, 1);
     assert.equal(sent[0].enabled, false);
+    assert.equal(sent[0].expectedInvalid, true);
 });
 
 test('opening an order uses the latest saved rules as the baseline for a CPU edit', async (t) => {
@@ -388,12 +430,54 @@ test('opening an order uses the latest saved rules as the baseline for a CPU edi
     });
     terminal.route(listRoute);
     await terminal.refresh();
-    target = 3;
     terminal.route({ ...listRoute, editor: { order: 'o1', itemKey: null } });
+    await terminal.refresh();
+    target = 3;
     await terminal.refresh();
     terminal.standingOrders.edit({ type: 'cpu', key: 'cpu' });
     await terminal.standingOrders.save();
     assert.equal(saved.action.amount.target, 3);
+    assert.deepEqual(saved.expected, {
+        action: {
+            resource: 'iron',
+            amount: { type: 'fillTo', target: 3, maxBatch: 10 },
+            options: { lightMode: false, ignoreMissing: false },
+            cpu: { type: 'any' }
+        }
+    });
+});
+
+test('a concurrent rename blocks overwriting the name but allows saving an independent CPU change', async (t) => {
+    let current = order('o1');
+    const sent = [];
+    const terminal = await app(t, {
+        standingOrders: async () => listing([current]),
+        updateStandingOrder: async (_grid, _key, patch) => {
+            sent.push(patch);
+            return listing([current]);
+        }
+    });
+    const before = global.location;
+    global.location = { hash: '' };
+    t.after(() => {
+        global.location = before;
+    });
+    terminal.route({ ...listRoute, editor: { order: 'o1', itemKey: null } });
+    await terminal.refresh();
+    terminal.standingOrders.edit({ type: 'name', value: 'Mine' });
+    current = order('o1');
+    current.definition.name = 'Theirs';
+    await terminal.refresh();
+    await terminal.standingOrders.save();
+    const editor = terminal.state.standingOrders.editor;
+    assert.equal(sent.length, 0);
+    assert.equal(editor.draft.name, 'Mine');
+    assert.equal(editor.formError, 'STANDING_ORDER_CHANGED');
+    terminal.standingOrders.edit({ type: 'cpu', key: 'cpu' });
+    terminal.standingOrders.edit({ type: 'name', value: 'o1' });
+    await terminal.standingOrders.save();
+    assert.deepEqual(Object.keys(sent[0]).sort(), ['action', 'expected']);
+    assert.deepEqual(Object.keys(sent[0].expected), ['action']);
 });
 
 test('confirmed loss of access clears the draft and restoring access opens the current saved order', async (t) => {

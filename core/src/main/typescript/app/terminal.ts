@@ -39,10 +39,7 @@ export type TerminalData = {
     gridStatus: 'loading' | 'ready' | 'error';
     gridError: string | null;
     items: StoredResource[];
-    itemsByKey: ReadonlyMap<string, StoredResource>;
     itemSnapshotRevision: number;
-    /** Advances on a new snapshot or when available choices, names, icons or craftability change. */
-    itemCatalogRevision: number;
     itemIcons: IconMetadata | null;
     iconPack: { available: boolean | null; hasAnimations: boolean; status: 'loading' | 'ready' | 'error' };
     itemStatus: 'idle' | 'loading' | 'ready' | 'error';
@@ -175,9 +172,7 @@ export function createTerminal(
         gridStatus: 'loading',
         gridError: null,
         items: [],
-        itemsByKey: new Map(),
         itemSnapshotRevision: 0,
-        itemCatalogRevision: 0,
         itemIcons: null,
         iconPack: { available: null, hasAnimations: false, status: 'loading' },
         itemStatus: 'idle',
@@ -207,12 +202,6 @@ export function createTerminal(
         rows: () => state.items,
         icons: () => state.itemIcons,
         section(delta) {
-            if (
-                delta.definitions.length ||
-                delta.removed.length ||
-                delta.updates.some((row) => row.craftable !== state.itemsByKey.get(row.itemKey)?.craftable)
-            )
-                state.itemCatalogRevision++;
             if (delta.recent) {
                 state.recent = {
                     ...delta.recent,
@@ -228,7 +217,6 @@ export function createTerminal(
         apply({ rows, icons }) {
             if (rows) {
                 state.items = rows.all;
-                state.itemsByKey = rows.keyed;
                 state.selected = state.selected?.itemKey ? (rows.keyed.get(state.selected.itemKey) ?? null) : null;
                 if (!state.selected) resourceHistory.clear();
             }
@@ -268,7 +256,6 @@ export function createTerminal(
         serial++;
         itemRequest?.abort();
         state.items = [];
-        state.itemsByKey = new Map();
         state.recent = null;
         state.itemIcons = null;
         state.selected = null;
@@ -309,9 +296,7 @@ export function createTerminal(
             const items = result.data;
             state.itemIcons = result.icons;
             state.items = items;
-            state.itemsByKey = new Map(items.flatMap((item) => (item.itemKey ? [[item.itemKey, item]] : [])));
             state.itemSnapshotRevision++;
-            state.itemCatalogRevision++;
             state.recent = result.recent ?? null;
             state.selected = state.selected
                 ? items.find((item) => item.itemKey && item.itemKey === state.selected?.itemKey) || null
@@ -343,7 +328,6 @@ export function createTerminal(
             live.stop();
             resourceHistory.clear();
             state.items = [];
-            state.itemsByKey = new Map();
             state.recent = null;
             state.itemIcons = null;
             state.selected = null;

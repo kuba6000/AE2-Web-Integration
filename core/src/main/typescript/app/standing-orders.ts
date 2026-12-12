@@ -4,6 +4,7 @@ import type {
     ResourceDescription,
     ResourceResponse,
     StandingOrder,
+    StandingOrderChanges,
     StandingOrderDefinition,
     StandingOrderReason,
     StandingOrderRejection,
@@ -73,7 +74,12 @@ const settleMillis = 1500;
 const unconfirmed = ['NETWORK_ERROR', 'INVALID_RESPONSE', 'TIMEOUT', 'INTERNAL_ERROR'];
 const gridGone = ['UNAUTHORIZED', 'GRID_NOT_FOUND'];
 /** Refusals that mean the list on screen is out of date, so it is read again. */
-const staleList = ['STANDING_ORDER_NOT_FOUND', 'STANDING_ORDER_NOT_RUNNABLE', 'NO_PERMISSIONS'];
+const staleList = [
+    'STANDING_ORDER_CHANGED',
+    'STANDING_ORDER_NOT_FOUND',
+    'STANDING_ORDER_NOT_RUNNABLE',
+    'NO_PERMISSIONS'
+];
 
 /** The message for a failed standing order request; unknown failures keep their own wire status as the key. */
 export function standingOrderErrorKey(status: string) {
@@ -141,6 +147,14 @@ export function statusExplanation(
                 : null,
         submitError: runtime.submitError
     };
+}
+
+// Preserve the stored tree (including single-child groups) and omit the listing's null placeholders.
+function originalMembers(definition: StandingOrderDefinition | null, changes: StandingOrderChanges) {
+    if (!definition) return null;
+    const keys = Object.keys(changes) as (keyof StandingOrderDefinition)[];
+    const members = Object.fromEntries(keys.map((key) => [key, definition[key]]));
+    return JSON.stringify(members, (_key, value: unknown) => (value === null ? undefined : value));
 }
 
 /** The network's standing orders and the editor draft; the engine's status is read, never computed here. */
@@ -219,8 +233,9 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
     }
     function initEditor() {
         const editor = state.editor;
-        if (!editor || editor.status !== 'loading' || route.view !== 'standing-orders' || !route.editor) return;
+        if (!editor || route.view !== 'standing-orders' || !route.editor) return;
         if (route.editor.order === null) {
+            if (editor.status !== 'loading') return;
             editor.draft = keepStockedDraft(route.editor.itemKey);
             opened = editor.draft;
             editor.status = 'ready';
@@ -233,11 +248,13 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
             editor.status = 'missing';
             return;
         }
+        if (editor.dirty || editor.saving) return;
         editor.invalid = order.invalid;
+        editor.definition = order.definition;
+        editor.baseline = null;
         if (order.definition) {
-            editor.definition = order.definition;
             editor.baseline = draftFromDefinition(order.definition);
-            editor.draft = draftFromDefinition(order.definition);
+            editor.draft = editor.baseline;
         } else {
             // A repair is saved as a whole order; with the server switch off it can only be saved switched off.
             editor.draft = { ...keepStockedDraft(null), enabled: state.serverEnabled };
@@ -259,14 +276,6 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
             icons
         });
         initEditor();
-        const editor = state.editor;
-        // A fresh listing without the edited order means it was deleted meanwhile.
-        if (
-            editor?.status === 'ready' &&
-            editor.order !== null &&
-            !data.orders.some((o) => o.orderKey === editor.order)
-        )
-            editor.status = 'missing';
     }
     function block(error: string | null) {
         clearTimeout(settle);
@@ -490,7 +499,18 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
                     location.hash = standingOrdersHref(key);
                     return;
                 }
-                send = (grid) => api.updateStandingOrder(grid, order, built.value, iconsEnabled());
+                const current = state.orders.find((entry) => entry.orderKey === order)?.definition;
+                const original = originalMembers(editor.definition, built.value);
+                if (current === undefined || originalMembers(current, built.value) !== original) {
+                    editor.formError = 'STANDING_ORDER_CHANGED';
+                    changed();
+                    return;
+                }
+                const patch =
+                    original === null
+                        ? { ...built.value, expectedInvalid: true as const }
+                        : { ...built.value, expected: JSON.parse(original) as StandingOrderChanges };
+                send = (grid) => api.updateStandingOrder(grid, order, patch, iconsEnabled());
             }
             if (!send) return;
             editor.errors = {};

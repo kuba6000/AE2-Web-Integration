@@ -44,7 +44,7 @@ Pins belong to your web account. Each player can keep their own terminal pins an
 Home can show resources from several networks together. Pinned resources retain access to recorded
 history when they are no longer present in storage.
 
-### Standing orders
+### Keep resources stocked
 
 Let a network keep resources stocked on its own: a standing order watches stock and orders crafting
 when its conditions hold. Choose **Keep stocked…** in a craftable resource's details, or open
@@ -256,8 +256,12 @@ stock thresholds, stock ratios and counts of idle CPUs. Each of these conditions
 **Condition 0** always applies, even with **Any**: no busy CPU on the network may already have the
 ordered resource as its final output.
 
-Opening the editor loads the network’s stored and craftable resources once. The resource chooser opens in a separate dialog and searches this
-list locally. Reopen the editor or use **Refresh** to see resources added since you opened it.
+Opening the editor loads the network’s stored and craftable resources once. The resource chooser
+searches this list locally. Enter `#` followed by an item key to find a specific variant. Reopen the
+editor or use **Refresh** to see resources added since you opened it.
+
+The editor keeps unsaved changes during a refresh. If another player changes the same part of an
+order before you save, the editor warns you and keeps your draft. Reopen the order to load their changes.
 
 To keep Infinity level with Hypogen, choose **Stock below a proportion of another resource**, compare Infinity to
 Hypogen using a multiplier of 1, and fill up to that same ratio with a maximum batch. With 80 Infinity and 120 Hypogen the
@@ -266,11 +270,14 @@ instead choose a fixed batch. Enter a decimal (such as 0.5 or 0,5) or an exact f
 the multiplier field. Ratio targets round up to a whole unit. Lite mode and ignoring missing ingredients are
 offered where the server supports them.
 
-Orders are checked when the network's storage is sampled, at the storage sampling interval from the
-network settings (five minutes by default, 60 seconds at the shortest). Storage history does not have
-to be enabled; without it the same sample is taken and nothing is saved. **Run now** asks for an extra
-check using fresh stock. Requests on the same network share a read; extra reads are at least 30 seconds
-apart, and a scheduled sample can satisfy the request first.
+Orders share a storage sample at the network's sampling interval (five minutes by default, 60 seconds
+at the shortest). With storage history off, orders still get a sample without recording history. The
+engine keeps the quantities used by enabled orders in memory. An idle order can skip a check if stock
+alone ruled it out and none of its resources changed. Checks that depend on CPU availability still run.
+
+Enabling orders can trigger an early sample. **Run now** asks for an extra check using fresh stock.
+Run requests on the same network share a read, at least 30 seconds apart. A scheduled sample can
+satisfy the request first.
 
 An order waits while its resource is already the final output of a running crafting job, including
 jobs started by players, and does not order resources provided by a level emitter. Click **Crafting** to open the CPU

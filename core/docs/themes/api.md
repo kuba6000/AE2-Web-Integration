@@ -42,12 +42,8 @@ arrays when presenting it. `subscribe` returns an early-unsubscribe function; ho
 the subscription.
 
 `itemSnapshotRevision` changes when a full terminal snapshot is accepted; SSE deltas leave it unchanged.
-Themes can use it to distinguish a refreshed inventory from incremental updates. `itemCatalogRevision`
-also changes when a delta updates resource choices, descriptions or craftability; quantity-only changes
-leave it unchanged, so a resource picker can reuse its search index. `items` always contains
-the current resources; any delayed sorting or temporary empty rows belong to the theme's own view.
-`itemsByKey` holds the same resources that have an `itemKey`, by that key, and is kept current with
-`items`, so a lookup does not need a map of its own.
+Themes can use it to distinguish a refreshed inventory from incremental updates.
+`items` contains the current resources. Any delayed sorting or temporary empty rows belong to the theme's own view.
 
 While the selected CPU follows live updates, `cpus.stream` reports the connection and is null otherwise.
 Its `detail` changes on every update, and a busy CPU's elapsed time, time spent crafting, time shares and
@@ -145,10 +141,13 @@ each known code, with the values `resource` (a display name) and `option` (a cra
 While an editor is open, `state.standingOrders.editor` holds the draft, its field `errors` (message
 keys by field) and a `formError`. Change it only through `standingOrders.edit(change)`; a change that
 chooses a resource also passes that resource's description from `state.items`, which the application
-keeps loaded and live while an editor is open. `editor.draft.rules.locked` is non-null for orders
+loads once when the editor opens. Automatic updates refresh order status without streaming inventory
+changes. Use `application.refresh()` to reload the catalogue. `editor.draft.rules.locked` is non-null for orders
 whose conditions the flat editor cannot change safely (nested groups, amounts beyond JavaScript's exact
 integers); show `editor.definition` read-only for those and leave their rules alone. `editor.dirty` says
-whether the draft differs from what the editor opened with, for warning before leaving it. Field errors and
+whether the draft has unsaved edits. A refresh updates a pristine editor and preserves a dirty draft.
+If a changed member was also edited elsewhere, saving reports `STANDING_ORDER_CHANGED`. Reopen the
+order to start from its latest definition. Field errors and
 `formError` are common translation keys: translate them with `context.i18n.forLanguage(language).common(key)`.
 
 ### Account pins

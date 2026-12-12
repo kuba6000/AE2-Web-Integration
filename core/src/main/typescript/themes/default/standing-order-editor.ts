@@ -15,7 +15,7 @@ import {
     type AmountDraft
 } from '../../app/standing-order-model.js';
 import { element } from './dom.js';
-import { createResourcePicker, type ResourceChoice } from './resource-picker.js';
+import { createResourceCatalog, createResourcePicker, type ResourceChoice } from './resource-picker.js';
 
 let nextId = 0;
 
@@ -417,7 +417,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
     const targets = (saved: boolean): IconTarget[] => [
         ...visiblePickers.flatMap((picker) => picker.targets(saved)),
         ...inlineTargets.flatMap(({ element, key }) => {
-            const live = choices?.byKey.get(key)?.icon;
+            const live = choices?.catalog.byKey.get(key)?.icon;
             return saved === !live ? [{ element, icon: live ?? choices?.known[key]?.icon }] : [];
         })
     ];
@@ -459,6 +459,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         for (const part of [nameField.wrap, enabledLabel, whenSet, craftSet, scheduleSet, actions])
             part.hidden = !ready;
         if (!ready) {
+            choices = undefined;
             resetPickers();
             locked.hidden = true;
             return;
@@ -480,15 +481,17 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         cooldownHelp.textContent = t('standingOrderCooldownHelp');
         save.textContent = t('standingOrderSave');
 
+        const previous = choices?.catalog;
+        const language = state.preferences.language;
         const resourceChoice: ResourceChoice = {
-            items: state.items,
-            catalogRevision: state.itemCatalogRevision,
+            catalog:
+                previous?.items === state.items && previous.language === language
+                    ? previous
+                    : createResourceCatalog(state.items, language),
             itemsReady: state.itemStatus === 'ready',
             itemsError: state.itemStatus === 'error' ? (state.itemError ?? 'error') : null,
-            byKey: state.itemsByKey,
             known: orders.resources,
-            locale,
-            language: state.preferences.language
+            locale
         };
         choices = resourceChoice;
         errorTargets.clear();
@@ -527,7 +530,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         guardName.textContent = t('standingOrderCondition', { index: 0 });
         guardStatus.textContent = t('standingOrderAlwaysActive');
         const output = rules.locked === null ? rules.resource : editor.definition?.action.resource;
-        const description = (key: string) => resourceChoice.byKey.get(key) ?? orders.resources[key];
+        const description = (key: string) => resourceChoice.catalog.byKey.get(key) ?? orders.resources[key];
         const outputName = output ? description(output)?.displayName : null;
         const signatureGuard = JSON.stringify([state.preferences.language, output, outputName]);
         if (signatureGuard !== guardSignature) {
@@ -741,6 +744,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         render,
         targets,
         dispose() {
+            choices = undefined;
             resetPickers();
             document.removeEventListener('click', confirmLeaving, true);
             window.removeEventListener('beforeunload', warnBeforeUnload);

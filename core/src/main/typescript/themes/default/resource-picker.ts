@@ -10,19 +10,33 @@ import { renderMinecraftText } from './minecraft-text.js';
 type Item = ThemeState['items'][number];
 const maxResults = 50;
 
+export function createResourceCatalog(items: ThemeState['items'], language: string) {
+    const byKey = new Map<string, Item>();
+    for (const item of items) if (item.itemKey) byKey.set(item.itemKey, item);
+    let index: ReturnType<typeof resourceSearch<Item>> | undefined;
+    return {
+        items,
+        language,
+        byKey,
+        search(query: string, craftableOnly: boolean) {
+            if (query.startsWith('#')) {
+                const match = byKey.get(query.slice(1));
+                return match && (!craftableOnly || match.craftable) ? [match] : [];
+            }
+            index ??= resourceSearch(items, language);
+            return index(query, maxResults, craftableOnly);
+        }
+    };
+}
+
 export type ResourceChoice = {
-    /** The network's current resources; only these can be chosen. */
-    items: ThemeState['items'];
+    catalog: ReturnType<typeof createResourceCatalog>;
     itemsReady: boolean;
-    catalogRevision: number;
     /** The message key of a failed read of the resources, which the picker offers to retry. */
     itemsError: string | null;
-    /** Resources by identifier, for naming a chosen resource. */
-    byKey: ReadonlyMap<string, Item>;
     /** Names for chosen resources the network no longer lists, such as a stored order's. */
     known: ThemeState['standingOrders']['resources'];
     locale: Translator;
-    language: string;
 };
 
 /**
@@ -61,27 +75,18 @@ export function createResourcePicker(
     let context: ResourceChoice | undefined;
     let selected: string | null = null;
     let shownSignature = '';
-    let searchIndex: ReturnType<typeof resourceSearch<Item>> | undefined;
     let resultRows: { item: Item; button: HTMLButtonElement }[] = [];
-    let renderedState = '';
     function close() {
         if (!dialog.open) return;
         dialog.close();
-        searchIndex = undefined;
         resultRows = [];
         list.replaceChildren();
         changed();
     }
-    const resultSignature = (state: ResourceChoice) =>
-        JSON.stringify([state.catalogRevision, state.itemsReady, state.itemsError, state.language]);
     function renderResults() {
         if (!context) return;
-        const { items, itemsReady, itemsError, locale, language } = context;
-        const signature = resultSignature(context);
-        if (signature !== renderedState) searchIndex = undefined;
-        renderedState = signature;
-        if (itemsReady) searchIndex ??= resourceSearch(items, language, craftableOnly);
-        const results = searchIndex?.(search.value, maxResults) ?? [];
+        const { catalog, itemsReady, itemsError, locale } = context;
+        const results = itemsReady ? catalog.search(search.value.trim(), craftableOnly) : [];
         let message = locale.common('standingOrderResourcesLoading');
         if (itemsError) message = locale.common(itemsError);
         else if (itemsReady) message = results.length ? '' : locale.common('standingOrderNoResources');
@@ -91,6 +96,7 @@ export function createResourcePicker(
         resultRows = results.map((item) => {
             const button = element('button', '', 'resource-result');
             button.type = 'button';
+            button.title = '#' + item.itemKey;
             const name = element('strong');
             name.append(renderMinecraftText(item.displayName));
             button.append(createResourceIcon(), name, element('code', registryId(item)));
@@ -150,7 +156,7 @@ export function createResourcePicker(
         choice,
         /** Icon targets of what is currently shown, for the caller's icon observer. */
         targets(saved: boolean): IconTarget[] {
-            const found = selected === null ? undefined : context?.byKey.get(selected);
+            const found = selected === null ? undefined : context?.catalog.byKey.get(selected);
             const stored = selected && context?.known[selected]?.icon;
             if (saved) return !found?.icon && stored ? [{ element: choice, icon: stored }] : [];
             return [
@@ -159,9 +165,10 @@ export function createResourcePicker(
             ];
         },
         render(next: ResourceChoice, key: string | null, invalid: boolean, label: string) {
+            const previous = context;
             context = next;
             selected = key;
-            const found = key === null ? undefined : next.byKey.get(key);
+            const found = key === null ? undefined : next.catalog.byKey.get(key);
             const description = key === null ? undefined : (found ?? next.known[key]);
             let name = description?.displayName ?? '';
             if (key === null) name = next.locale.common('standingOrderChooseResource');
@@ -178,8 +185,14 @@ export function createResourcePicker(
             dialog.setAttribute('aria-label', title.textContent);
             dismiss.setAttribute('aria-label', next.locale.common('close'));
             search.setAttribute('aria-label', next.locale.common('standingOrderSearchResources'));
-            search.placeholder = next.locale.common('searchHint');
-            if (dialog.open && renderedState !== resultSignature(next)) renderResults();
+            search.placeholder = next.locale.common('standingOrderSearchHint');
+            if (
+                dialog.open &&
+                (previous?.catalog !== next.catalog ||
+                    previous.itemsReady !== next.itemsReady ||
+                    previous.itemsError !== next.itemsError)
+            )
+                renderResults();
         },
         reset() {
             context = undefined;

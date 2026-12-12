@@ -95,14 +95,10 @@ function sortNamed<T extends SortableResource>(resources: NamedResource<T>[], op
     });
 }
 
-/** Prepare an alphabetical catalogue once for repeated searches in an open picker. */
-export function resourceSearch<T extends SelectableResource>(
-    items: readonly T[],
-    language: string,
-    craftableOnly: boolean
-) {
+/** Prepare an alphabetical catalogue once for all pickers in an editor. */
+export function resourceSearch<T extends SelectableResource>(items: readonly T[], language: string) {
     const collator = new Intl.Collator(language);
-    const rows = prepare(items.filter((item) => item.itemKey && (!craftableOnly || item.craftable)))
+    const rows = prepare(items.filter((item) => item.itemKey))
         .map(({ item, name }) => {
             const id = registryId(item);
             return {
@@ -119,11 +115,12 @@ export function resourceSearch<T extends SelectableResource>(
                 collator.compare(a.id, b.id) ||
                 collator.compare(a.item.itemKey!, b.item.itemKey!)
         );
-    return (query: string, limit: number) => {
+    return (query: string, limit: number, craftableOnly: boolean) => {
         const terms = searchTerms(query, language);
         const found: T[] = [];
         for (const row of rows) {
             if (found.length >= limit) break;
+            if (craftableOnly && !row.item.craftable) continue;
             if (matchesTerms(row.text, row.mod, terms)) found.push(row.item);
         }
         return found;

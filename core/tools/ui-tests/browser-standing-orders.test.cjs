@@ -401,7 +401,11 @@ test('an order with nested conditions stays read-only for its rules but can stil
     await page.getByLabel('Enabled').uncheck();
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: 'Renamed' }).waitFor();
-    assert.deepEqual(lastChange(options).body, { name: 'Renamed', enabled: false });
+    assert.deepEqual(lastChange(options).body, {
+        name: 'Renamed',
+        enabled: false,
+        expected: { name: 'Nested', enabled: true }
+    });
     assert.deepEqual(
         options.standingOrders.orders[0].definition.trigger.children[1].children.map((child) => child.amount),
         [1, 2],
@@ -433,6 +437,7 @@ test('an unreadable stored order is listed with its reason and can be repaired w
         'action',
         'cooldownSeconds',
         'enabled',
+        'expectedInvalid',
         'name',
         'trigger'
     ]);
@@ -746,7 +751,7 @@ test('leaving an editor with unsaved changes asks first, while an unchanged edit
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: 'Saved name' }).waitFor();
     assert.equal(questions.length, 2, 'saving does not ask');
-    assert.deepEqual(lastChange(options).body, { name: 'Saved name' });
+    assert.deepEqual(lastChange(options).body, { name: 'Saved name', expected: { name: 'Keep iron' } });
 });
 
 test('choosing a condition resource leaves the form in place and restores keyboard focus on cancel', async (t) => {

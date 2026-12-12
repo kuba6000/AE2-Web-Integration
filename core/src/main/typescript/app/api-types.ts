@@ -416,6 +416,10 @@ export type StandingOrderDefinitionInput = {
 };
 /** A partial edit: omitted members keep their stored value and a present trigger or action replaces that whole part. */
 export type StandingOrderChanges = Partial<StandingOrderDefinitionInput>;
+export type StandingOrderPatch = StandingOrderChanges & {
+    expected?: StandingOrderChanges;
+    expectedInvalid?: true;
+};
 /** Why a definition was refused; `path` locates the offending member of the submitted document. */
 export type StandingOrderRejection = { reason: string; path: string };
 /** Exactly one of `definition` and `invalid` is set. */

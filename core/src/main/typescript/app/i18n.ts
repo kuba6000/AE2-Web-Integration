@@ -131,6 +131,7 @@ const translations: Dictionaries = {
         standingOrderRemoveCondition: 'Remove condition {index}',
         standingOrderResource: 'Resource',
         standingOrderChooseResource: 'Choose a resource…',
+        standingOrderSearchHint: 'Name, registry ID, or #itemKey',
         standingOrderSearchResources: 'Search resources',
         standingOrderNoResources: 'No matching resources.',
         standingOrderUnknownResource: 'Unknown resource',
@@ -222,6 +223,8 @@ const translations: Dictionaries = {
         standingOrderLeaveConfirm: 'Leave the editor? Your unsaved changes will be lost.',
         INVALID_STANDING_ORDER: 'The server refused this standing order.',
         STANDING_ORDERS_DISABLED: 'Standing orders are turned off on this server.',
+        STANDING_ORDER_CHANGED:
+            'Someone else changed this order. Your draft is still here. Reopen the order to edit the latest version.',
         STANDING_ORDER_NOT_FOUND: 'This standing order no longer exists. The list has been refreshed.',
         STANDING_ORDER_LIMIT_REACHED: 'This network has reached its standing order limit. Delete an order first.',
         STANDING_ORDER_NOT_RUNNABLE: 'This order cannot run now. It is disabled, unreadable or switched off.',
@@ -741,6 +744,7 @@ const translations: Dictionaries = {
         standingOrderRemoveCondition: 'Usuń warunek {index}',
         standingOrderResource: 'Zasób',
         standingOrderChooseResource: 'Wybierz zasób…',
+        standingOrderSearchHint: 'Nazwa, identyfikator rejestru lub #itemKey',
         standingOrderSearchResources: 'Szukaj zasobów',
         standingOrderNoResources: 'Brak pasujących zasobów.',
         standingOrderUnknownResource: 'Nieznany zasób',
@@ -839,6 +843,8 @@ const translations: Dictionaries = {
         standingOrderLeaveConfirm: 'Opuścić edytor? Niezapisane zmiany zostaną utracone.',
         INVALID_STANDING_ORDER: 'Serwer odrzucił to zlecenie stałe.',
         STANDING_ORDERS_DISABLED: 'Zlecenia stałe są wyłączone na tym serwerze.',
+        STANDING_ORDER_CHANGED:
+            'Ktoś zmienił to zlecenie. Twoje zmiany nadal są w formularzu. Otwórz zlecenie ponownie, aby edytować najnowszą wersję.',
         STANDING_ORDER_NOT_FOUND: 'To zlecenie stałe już nie istnieje. Lista została odświeżona.',
         STANDING_ORDER_LIMIT_REACHED: 'Ta sieć osiągnęła limit zleceń stałych. Najpierw usuń któreś zlecenie.',
         STANDING_ORDER_NOT_RUNNABLE:
