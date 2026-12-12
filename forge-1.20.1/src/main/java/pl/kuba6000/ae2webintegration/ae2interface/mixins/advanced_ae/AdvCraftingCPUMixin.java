@@ -20,11 +20,12 @@ import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.ICraftingSubmitResult;
 import appeng.api.stacks.KeyCounter;
+import appeng.me.helpers.PlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IAdvCraftingCPUClusterOwnership;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPULogicAccessor;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPUNameIndex;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IExecutingCraftingJobAccessor;
-import pl.kuba6000.ae2webintegration.ae2interface.accessors.IMachineOrderCpu;
+import pl.kuba6000.ae2webintegration.ae2interface.accessors.ITargetedOrderCpu;
 import pl.kuba6000.ae2webintegration.ae2interface.implementations.AE;
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -35,7 +36,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 
 @Mixin(value = AdvCraftingCPU.class, remap = false)
 @SuppressWarnings("UnstableApiUsage")
-public class AdvCraftingCPUMixin implements ICraftingCPUCluster, ICraftingCPUNameIndex, IMachineOrderCpu {
+public class AdvCraftingCPUMixin implements ICraftingCPUCluster, ICraftingCPUNameIndex, ITargetedOrderCpu {
 
     @Shadow
     @Final
@@ -125,24 +126,27 @@ public class AdvCraftingCPUMixin implements ICraftingCPUCluster, ICraftingCPUNam
         };
     }
 
-    @Override
-    public boolean web$acceptsMachineOrders() {
+    @Unique
+    private boolean web$isFreeSlot() {
         AdvCraftingCPU cpu = (AdvCraftingCPU) (Object) this;
-        return uniqueId == null && cpu.isActive()
-            && !cpu.isBusy()
-            && web$getSelectionMode() == CpuSelectionMode.AUTOMATION_ONLY;
+        return uniqueId == null && cpu.isActive() && !cpu.isBusy();
     }
 
     @Override
-    public ICraftingSubmitResult web$submitReserved(IGrid grid, ICraftingPlan plan) {
-        AdvCraftingCPU cpu = (AdvCraftingCPU) (Object) this;
-        return cluster.submitJob(grid, plan, cpu.getSrc(), null);
+    public boolean web$acceptsMachineOrders() {
+        return web$isFreeSlot() && web$getSelectionMode() == CpuSelectionMode.AUTOMATION_ONLY;
     }
 
     @Override
     public boolean web$acceptsPlayerJobs() {
+        return web$isFreeSlot() && web$getSelectionMode() != CpuSelectionMode.AUTOMATION_ONLY;
+    }
+
+    @Override
+    public @NotNull ICraftingSubmitResult web$submitToCluster(@NotNull IGrid grid, @NotNull ICraftingPlan plan,
+        @Nullable PlayerSource playerSource) {
         AdvCraftingCPU cpu = (AdvCraftingCPU) (Object) this;
-        return cpu.isActive() && !cpu.isBusy();
+        return cluster.submitJob(grid, plan, playerSource == null ? cpu.getSrc() : playerSource, null);
     }
 
     @Override

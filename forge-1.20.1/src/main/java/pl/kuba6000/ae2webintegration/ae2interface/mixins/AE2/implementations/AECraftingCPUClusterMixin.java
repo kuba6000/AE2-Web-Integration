@@ -18,10 +18,11 @@ import appeng.api.networking.crafting.ICraftingSubmitResult;
 import appeng.api.stacks.KeyCounter;
 import appeng.crafting.execution.CraftingCpuLogic;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
+import appeng.me.helpers.PlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPULogicAccessor;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPUNameIndex;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IExecutingCraftingJobAccessor;
-import pl.kuba6000.ae2webintegration.ae2interface.accessors.IMachineOrderCpu;
+import pl.kuba6000.ae2webintegration.ae2interface.accessors.ITargetedOrderCpu;
 import pl.kuba6000.ae2webintegration.ae2interface.implementations.AE;
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
 import pl.kuba6000.ae2webintegration.core.api.IAEMixinCallbacks;
@@ -33,7 +34,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 
 @Mixin(value = CraftingCPUCluster.class, remap = false)
 @SuppressWarnings("UnstableApiUsage")
-public class AECraftingCPUClusterMixin implements ICraftingCPUCluster, ICraftingCPUNameIndex, IMachineOrderCpu {
+public class AECraftingCPUClusterMixin implements ICraftingCPUCluster, ICraftingCPUNameIndex, ITargetedOrderCpu {
 
     @Unique
     private @Nullable StableKey web$stableKey;
@@ -131,9 +132,10 @@ public class AECraftingCPUClusterMixin implements ICraftingCPUCluster, ICrafting
     }
 
     @Override
-    public ICraftingSubmitResult web$submitReserved(IGrid grid, ICraftingPlan plan) {
+    public @NotNull ICraftingSubmitResult web$submitToCluster(@NotNull IGrid grid, @NotNull ICraftingPlan plan,
+        @Nullable PlayerSource playerSource) {
         CraftingCPUCluster cpu = (CraftingCPUCluster) (Object) this;
-        return cpu.submitJob(grid, plan, cpu.getSrc(), null);
+        return cpu.submitJob(grid, plan, playerSource == null ? cpu.getSrc() : playerSource, null);
     }
 
     @Override
