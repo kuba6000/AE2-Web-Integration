@@ -1634,26 +1634,37 @@ test('atlas pages are limited to nearby rows and malformed mappings never become
     assert.notEqual(await iconColor(page, page.locator('#items .resource-icon').first()), 'red');
 });
 
-test('a stale atlas discovers the replacement pack and reloads resource mappings', async (t) => {
+test('a stale atlas reloads resource mappings while the terminal is still waiting for pins', async (t) => {
     const { page, options, base } = await fixture(t);
     await atlasFixture(page, options);
     options.itemsA = [{ ...iron, icon: { page: 0, x: 0, y: 0 } }];
+    // Discovery already sees the replacement, but the first inventory still references the old atlas.
+    options.pack = { ...options.pack, packId: 'c'.repeat(64) };
+    const pins = Promise.withResolvers();
+    await page.route('**/api/resource-pins*', async (route) => {
+        await pins.promise;
+        await route.continue();
+    });
     options.pageStatus = 404;
     await page.route('**/api/icon-packs/**', async (route) => {
         const response = await route.fetch();
         if (response.status() === 404) {
-            options.pack = { available: true, packId: 'c'.repeat(64), width: 64, height: 64 };
-            options.icons = { ...options.icons, packId: 'c'.repeat(64) };
+            options.icons = { ...options.icons, packId: options.pack.packId };
             options.pageStatus = 200;
         }
         await route.fulfill({ response });
     });
-    await page.goto(`${base}#/grids/${gridA}/items`);
-    await waitIconColor(page, page.locator('#items .resource-icon').first(), 'red');
+    try {
+        await page.goto(`${base}#/grids/${gridA}/items`);
+        await waitIconColor(page, page.locator('#items .resource-icon').first(), 'red');
+    } finally {
+        pins.resolve();
+    }
     const requests = options.requests.filter((request) => request.path.startsWith('/api/icon-packs/'));
     assert.equal(requests.length, 2);
-    assert.ok(requests[1].path.includes('c'.repeat(64)));
+    assert.ok(requests[1].path.includes(options.pack.packId));
     assert.equal(options.requests.filter((request) => request.path === '/api/icon-pack').length, 2);
+    assert.equal(options.requests.filter((request) => request.path === '/api/grids').length, 1);
 });
 
 test('failed atlas pages keep resources usable without repeated requests during polling', async (t) => {

@@ -76,8 +76,9 @@ export function boot(
             application = createTerminal(
                 api,
                 preferences,
-                createIconLoader(base, returnToLogin, async () => {
-                    await application?.refresh();
+                createIconLoader(base, returnToLogin, async (packId) => {
+                    // A grid refresh may still be waiting for pins after it has already read the old pack.
+                    await application?.refreshIconPack(packId);
                 }),
                 metadata.capabilities,
                 metadata.user.isAdmin

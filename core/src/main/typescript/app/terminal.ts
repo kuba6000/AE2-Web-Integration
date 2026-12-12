@@ -345,7 +345,8 @@ export function createTerminal(
             }
         }
     }
-    async function loadIconPack() {
+    async function refreshIconPack(failedPackId?: string) {
+        if (disposed) return;
         iconRequest?.abort();
         const request = new AbortController();
         iconRequest = request;
@@ -355,9 +356,11 @@ export function createTerminal(
             if (typeof pack?.available !== 'boolean') throw new Error('Invalid icon availability');
             // Plain reads already requested mappings even if pack discovery finished later.
             const reloadItemsForPack = iconsEnabled && (liveItems() || state.iconPack.available !== null);
+            // The failed page can belong to an older inventory than the last discovery.
+            const staleMappings = failedPackId !== undefined && failedPackId !== pack.packId;
             const changed =
                 (state.iconPack.available === true) !== pack.available ||
-                (pack.available && iconPackId !== pack.packId);
+                (pack.available && (iconPackId !== pack.packId || staleMappings));
             state.iconPack = { available: pack.available, hasAnimations: pack.hasAnimations, status: 'ready' };
             iconPackId = pack.packId;
             icons.enabled(iconsEnabled && pack.available);
@@ -459,7 +462,7 @@ export function createTerminal(
         clearTimeout(timer);
         discoveryUpdates.clear();
         gridRequest = new AbortController();
-        void loadIconPack();
+        void refreshIconPack();
         refreshingAutomatically = automatic;
         refreshingGrids = (async () => {
             try {
@@ -564,6 +567,7 @@ export function createTerminal(
             return () => listeners.delete(listener);
         },
         refresh,
+        refreshIconPack,
         route(route: Route) {
             if (
                 route.view === 'plan' &&
