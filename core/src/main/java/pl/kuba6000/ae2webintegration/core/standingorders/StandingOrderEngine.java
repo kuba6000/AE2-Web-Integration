@@ -172,11 +172,23 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
         // A complete read lists every stored and craftable resource, so a referenced one that is absent holds zero.
         for (StableKey resource : state.referenced) quantities.putIfAbsent(resource, 0L);
+        StockBaseline previous = state.baseline;
         state.stockGeneration++;
         state.baseline = new StockBaseline(observation.observedAt(), quantities);
+        state.finishedOutputs.clear();
         state.stockFailed = false;
         state.readWanted = false;
         state.pending = true;
+        for (OrderState order : state.orders) {
+            if (order.definition == null || !order.definition.enabled()) continue;
+            // Only a false trigger decided by stock alone can reuse its result. CPU capacity, missing
+            // patterns, active jobs and retries may change independently of the stored quantities.
+            if (order.idleOnStock && previous != null && previous.unchanged(order.resources, quantities)) {
+                publish(order, state);
+            } else {
+                enqueue(order);
+            }
+        }
     }
 
     @Override
@@ -184,6 +196,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         GridState state = grids.get(grid);
         if (state == null || !state.hasEnabledOrder) return;
         state.baseline = null;
+        // A fresh read may arrive before syncGrid runs. It cannot validate plans from the old topology.
+        state.discardPlans = true;
         state.stockFailed = true;
         state.readWanted = true;
         state.pending = true;
@@ -198,7 +212,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             if (order.status != StandingOrderStatus.CRAFTING && order.status != StandingOrderStatus.CRAFTING_LONG)
                 continue;
             ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
-            if (followed == null || followed == cpu) enqueue(order);
+            if (followed == null || followed == cpu) {
+                // Ready plans run before queued followers. Fence the old stock before either can run.
+                if (order.definition != null) grid.finishedOutputs.add(
+                    order.definition.action()
+                        .resource());
+                enqueue(order);
+            }
         }
     }
 
@@ -225,7 +245,17 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         guarded("inbox", () -> drainInbox(nowMillis));
         boolean sweep = nowMillis >= nextSweep;
         if (sweep) nextSweep = nowMillis + SWEEP_MILLIS;
-        for (GridState grid : grids.values()) {
+        for (Iterator<GridState> iterator = grids.values()
+            .iterator(); iterator.hasNext();) {
+            GridState grid = iterator.next();
+            // Unloaded networks retain their identity. Only a permanent retirement ends their orders.
+            if (sweep && !identities.containsIdentity(grid.key)) {
+                iterator.remove();
+                coordinator.releaseStock(grid.key);
+                for (OrderState order : grid.orders) removeOrder(order);
+                timers.removeIf(timer -> timer.order().removed);
+                continue;
+            }
             if (sweep || grid.pending) guarded("grid sync", () -> syncGrid(grid, nowMillis));
             if (capacityIncreased) wakeCalculation(grid);
         }
@@ -282,6 +312,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         for (GridState grid : changedDefinitions) {
             grid.refresh();
             if (!grid.hasEnabledOrder) stopStockFeed(grid);
+            else if (!grid.fed) grid.pending = true;
             else if (grid.availability == Availability.ACTIVE && grid.baseline != null
                 && !grid.baseline.covers(grid.referenced)) {
                     coordinator.requestStockRead(grid.key);
@@ -297,6 +328,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     }
 
     private void define(StableKey gridKey, StandingOrderStore.Entry entry, long now) {
+        // Historical rows can outlive the last controller, including across world restarts.
+        if (!identities.containsIdentity(gridKey)) return;
         GridState grid = grids.computeIfAbsent(gridKey, GridState::new);
         OrderState order = orders.get(entry.key());
         if (order == null) {
@@ -336,7 +369,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             }
         }
         changedDefinitions.add(grid);
-        grid.pending = true;
         enqueue(order);
     }
 
@@ -352,15 +384,19 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             previous.cooldownSeconds()).equals(next);
     }
 
-    private void delete(StableKey gridKey, StableKey orderKey) {
-        OrderState order = orders.get(orderKey);
-        if (order == null || !order.grid.equals(gridKey)) return;
+    private void removeOrder(OrderState order) {
         dropCalculation(order);
         order.removed = true;
         ready.remove(order);
         work.remove(order);
-        orders.remove(orderKey);
-        snapshots.remove(orderKey);
+        orders.remove(order.key);
+        snapshots.remove(order.key);
+    }
+
+    private void delete(StableKey gridKey, StableKey orderKey) {
+        OrderState order = orders.get(orderKey);
+        if (order == null || !order.grid.equals(gridKey)) return;
+        removeOrder(order);
         timers.removeIf(timer -> timer.order() == order);
         GridState grid = grids.get(gridKey);
         grid.orders.remove(order);
@@ -373,7 +409,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             cpuViews.remove(gridKey);
         } else {
             changedDefinitions.add(grid);
-            grid.pending = true;
         }
     }
 
@@ -383,6 +418,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (order == null || grid == null || !order.grid.equals(gridKey)) return;
         if (order.definition == null || !order.definition.enabled()) return;
         order.manualRunGeneration = grid.stockGeneration;
+        order.idleOnStock = false;
         order.backoffUntil = 0;
         order.cooldownUntil = 0;
         // Posted before the tick, Run may follow a switch change that the last sync could not have seen.
@@ -408,7 +444,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
      */
     private void syncGrid(GridState grid, long now) {
         grid.syncedEpoch = epoch;
-        boolean wake = grid.pending;
+        boolean wake = grid.discardPlans;
         grid.pending = false;
         IAEGrid live = identities.getGrid(grid.key);
         GridPersistentData data = identities.getPersistentData(grid.key);
@@ -424,9 +460,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             && grid.availability != Availability.SWITCHED_OFF;
         boolean stale = grid.baseline != null
             && (isStale(grid, grid.baseline, now) || coordinator.stockTopologyChanged(grid.key));
-        if (replaced || switchedOff || stale) {
-            // Whatever was calculated or read belongs to a network state that no longer exists.
+        if (grid.discardPlans || replaced || switchedOff || stale) {
             for (OrderState order : grid.orders) cancelCalculation(order, now);
+            grid.discardPlans = false;
+        }
+        if (replaced || switchedOff || stale) {
             grid.baseline = null;
             grid.stockFailed = false;
             grid.readWanted = true;
@@ -517,6 +555,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return false;
         }
         releaseCalculation(order, grid);
+        // A cancelled native calculation may still return its partial plan from get().
+        if (future.isCancelled()) {
+            calculationFailed(order, grid, now);
+            return false;
+        }
         try {
             IAECraftingJob job = future.get();
             if (job.web$isSimulation() && !order.simulationAllowed) {
@@ -532,9 +575,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             Thread.currentThread()
                 .interrupt();
         }
+        calculationFailed(order, grid, now);
+        return false;
+    }
+
+    private void calculationFailed(OrderState order, GridState grid, long now) {
         fail(order, StandingOrderStatus.SUBMIT_FAILED, Cause.of(StandingOrderReason.CALCULATION_FAILED), now);
         if (grid.activeGrid() == null) setStatus(order, StandingOrderStatus.GRID_UNAVAILABLE, null, now);
-        return false;
     }
 
     /**
@@ -610,6 +657,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
     private void evaluate(OrderState order, long now) {
         if (order.removed) return;
+        order.idleOnStock = false;
         GridState grid = grids.get(order.grid);
         try {
             if (completeCalculation(order, grid, now)) evaluateChecked(order, grid, now);
@@ -706,7 +754,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (disabledWhileCrafting) coordinator.requestStockRead(grid.key);
         long cooldown = disabledWhileCrafting ? 0 : SECONDS.toMillis(definition.cooldownSeconds());
         order.craftingSince = 0;
-        order.settledAt = now;
+        if (grid.baseline == null || grid.baseline.observedAt < now) grid.finishedOutputs.add(resource);
         order.cooldownUntil = now + cooldown;
         setStatus(order, cooldown > 0 ? StandingOrderStatus.COOLDOWN : StandingOrderStatus.IDLE, null, now);
         start(order, grid, live, definition, null, now);
@@ -740,7 +788,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         // A job that just left its CPU may still be missing from older reads, and would be ordered again.
-        if (order.settledAt != 0 && (baseline == null || baseline.observedAt < order.settledAt)) {
+        if (grid.finishedOutputs.contains(
+            definition.action()
+                .resource())) {
             waitForStock(order, StandingOrderReason.WAITING_FRESH_READ_AFTER_JOB, now);
             return;
         }
@@ -780,6 +830,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         if (trigger == Truth.FALSE) {
+            order.idleOnStock = !input.checkedCpus;
             order.failures = 0;
             order.backoffUntil = 0;
             setStatus(order, StandingOrderStatus.IDLE, null, now);
@@ -1148,6 +1199,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return quantities.keySet()
                 .containsAll(resources);
         }
+
+        private boolean unchanged(Set<StableKey> resources, Map<StableKey, Long> current) {
+            for (StableKey key : resources) {
+                if (!Objects.equals(quantities.get(key), current.get(key))) return false;
+            }
+            return true;
+        }
     }
 
     /** The crafting CPUs of a network as seen once in a tick. */
@@ -1197,6 +1255,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private final GridState grid;
         private final IAEGrid live;
         private final StockBaseline baseline;
+        private boolean checkedCpus;
 
         private Input(GridState grid, IAEGrid live, StockBaseline baseline) {
             this.grid = grid;
@@ -1211,6 +1270,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
         @Override
         public int eligibleIdleCpus(boolean playerOnly) {
+            checkedCpus = true;
             CpuView cpus = cpuView(grid, live);
             return playerOnly ? cpus.playerOnlyIdle : cpus.eligibleIdle;
         }
@@ -1222,6 +1282,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private final List<OrderState> orders = new ArrayList<>();
         private final Set<OrderState> waitingCalculations = new LinkedHashSet<>();
         private final Set<StableKey> referenced = new HashSet<>();
+        /** Every order for a finished output needs a sample taken after the job left its CPU. */
+        private final Set<StableKey> finishedOutputs = new HashSet<>();
         private @Nullable Availability availability;
         /**
          * The usable native network last seen, to notice that it was replaced; weak so that an unloaded network is not
@@ -1231,13 +1293,14 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         /** Whether a usable native network was seen at all; the first one is not a replacement. */
         private boolean everSeen;
         private @Nullable StockBaseline baseline;
+        private boolean discardPlans;
         private boolean stockFailed;
         private long stockGeneration;
         private long intervalMillis;
         private boolean hasEnabledOrder;
         private boolean leased;
         private boolean fed;
-        /** A stock read arrived or an order changed, so the network's state is read and its orders evaluated. */
+        /** The feed or a request needs a sync before the next sweep. */
         private boolean pending;
         /** The tick whose native read of the network is current. */
         private long syncedEpoch = -1;
@@ -1281,13 +1344,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private @Nullable Cause cause;
         private long changedAt;
         private long manualRunGeneration = -1;
+        private boolean idleOnStock;
         private @Nullable WeakReference<ICraftingCPUCluster> activeCpu;
         private @Nullable StableKey activeCpuKey;
         private long craftingSince;
         /** The order was disabled while its job ran, so the cooldown of that job ended with its activity. */
         private boolean disabledWhileCrafting;
         private long lastSubmittedAmount;
-        private long settledAt;
         private long cooldownUntil;
         private long backoffUntil;
         private int failures;
@@ -1314,7 +1377,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             activeCpu = null;
             activeCpuKey = null;
             disabledWhileCrafting = false;
-            settledAt = 0;
             cooldownUntil = 0;
             backoffUntil = 0;
             failures = 0;

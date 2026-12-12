@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -208,6 +209,52 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(cpuReads, grid.cpuReads);
         assertEquals(storageReads, grid.storageReads);
         assertTrue(grid.calculations.isEmpty());
+    }
+
+    @Test
+    void anUnchangedIdleOrderLeavesTheTickBudgetForChangedResources() {
+        long[] nanos = { 0 };
+        clock = () -> nanos[0] += 2_000_000;
+        engine.close();
+        engine = newEngine();
+        grid.addCpu();
+        grid.stock("so-plastic", 5000);
+        grid.stock("so-reference", 5000);
+        grid.craftable("so-plastic");
+        StableKey idle = post("Idle", below("so-plastic", 1000), fixed("so-plastic", 64));
+        StableKey changed = post("Changed", below("so-reference", 1000), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        tick(0);
+        assertEquals(IDLE, status(idle));
+        assertEquals(IDLE, status(changed));
+
+        grid.stock("so-reference", 100);
+        tick(MINUTE);
+        assertEquals(CALCULATING, status(changed));
+        assertEquals(now + MINUTE, snapshot(idle).nextCheckAt());
+    }
+
+    @Test
+    void changingOneOrderDoesNotProbeCraftingForUnrelatedOrders() {
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        StableKey second = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        assertEquals(WAITING_FOR_CPU, status(second));
+        int checks = grid.emitterQueries;
+        post(first, "First", below("so-plastic", 164), fixed("so-plastic", 64), false, 0);
+        tick(50);
+        assertEquals(DISABLED, status(first));
+        assertEquals(checks, grid.emitterQueries);
+        engine.postDeletion(gridKey, first);
+        tick(50);
+        assertEquals(checks, grid.emitterQueries);
+        grid.addCpu();
+        tick(MINUTE);
+        assertEquals(CALCULATING, status(second), "CPU availability can change without a stock change");
     }
 
     @Test
@@ -629,6 +676,22 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void aCancelledCalculationCannotSubmitEvenIfTheNativeFutureReturnsAPlan() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        StableKey second = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.cancel(false);
+        tick(50);
+        assertTrue(grid.submissions.isEmpty());
+        assertEquals(StandingOrderReason.CALCULATION_FAILED, snapshot(first).reason());
+        assertEquals(CALCULATING, status(second), "Cancellation releases the slot");
+    }
+
+    @Test
     void aFailedCalculationIsReportedAndRetriedAfterBackoff() {
         grid.addCpu();
         grid.stock("so-plastic", 100);
@@ -898,6 +961,28 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void aResetBeforeAnOutageInvalidatesThePlanEvenIfNewStockStillMeetsTheTrigger() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.invalidateTopology();
+        grid.controllerState(AEControllerState.NO_CONTROLLER);
+        tick(SWEEP);
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(50);
+        tick(60 * MINUTE);
+        grid.controllerState(AEControllerState.CONTROLLER_ONLINE);
+        tick(SWEEP);
+        tick(1000);
+        assertTrue(grid.submissions.isEmpty(), "The pre-reset plan must never reach the CPU");
+        assertEquals(2, grid.calculations.size());
+        assertEquals(CALCULATING, status(order));
+    }
+
+    @Test
     void aCompletedPlanChecksTopologyEvenWhenNoStockReadIsDue() {
         grid.addCpu();
         grid.stock("so-plastic", 100);
@@ -1135,6 +1220,32 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(2, grid.calculations.size());
         assertEquals(128, grid.calculations.get(1).amount);
         assertEquals(CALCULATING, status(order));
+    }
+
+    @Test
+    void removingTheLastControllerRetiresAllOrderStateAndCancelsPendingWork() {
+        grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        StableKey queued = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        assertEquals(CALCULATING, status(first));
+        assertEquals(QUEUED, status(queued));
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(gridKey);
+        assertNotNull(data);
+        GRID_IDENTITIES.controllerRemoved(
+            data.getControllers()
+                .iterator()
+                .next());
+        tick(SWEEP);
+        assertTrue(grid.calculations.get(0).future.isCancelled());
+        assertNull(engine.snapshot(first));
+        assertNull(engine.snapshot(queued));
+        post(first, "Reloaded", below("so-plastic", 164), fixed("so-plastic", 64), true, 0);
+        tick(50);
+        assertNull(engine.snapshot(first), "A stored definition cannot bring a retired identity back");
     }
 
     @Test
@@ -1952,6 +2063,58 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void aRetryWaitsForStockAfterAnotherOrderRefillsTheSameOutput() {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.onSubmit = () -> cpu.craft("so-plastic");
+        StableKey first = post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.complete(new FakeJob(true));
+        tick(50);
+        grid.calculations.get(1).future.complete(new FakeJob(false));
+        tick(50);
+        assertEquals(BLOCKED_MISSING, status(first));
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        grid.stock("so-plastic", 164);
+        tick(50);
+        tick(30_000);
+        assertEquals(2, grid.calculations.size(), "A retry must not use stock from before the competing refill");
+        assertEquals(WAITING_FOR_STOCK, status(first));
+        assertEquals(1, grid.storageReads);
+        tick(MINUTE);
+        assertEquals(IDLE, status(first));
+        assertEquals(1, grid.submissions.size());
+    }
+
+    @Test
+    void aCompetingPlanReadyOnTheCompletionTickCannotReuseOldStock() {
+        settings.maxCalculationsInFlightPerGrid = 2;
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.onSubmit = () -> cpu.craft("so-plastic");
+        post("First", below("so-plastic", 164), fixed("so-plastic", 64));
+        StableKey second = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(50);
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        grid.stock("so-plastic", 164);
+        grid.calculations.get(1).future.complete(new FakeJob(false));
+        tick(50);
+        assertEquals(1, grid.submissions.size());
+        assertEquals(WAITING_FOR_STOCK, status(second));
+        tick(MINUTE);
+        assertEquals(IDLE, status(second));
+    }
+
+    @Test
     void twoOrdersForTheSameResourceSubmitOnlyOneJob() {
         settings.maxCalculationsInFlightPerGrid = 2;
         OrderGrid.Cpu cpu = grid.addCpu();
@@ -2297,7 +2460,14 @@ class StandingOrderEngineTest extends GridTestScope {
             private final IAEKey resource;
             private final long amount;
             private final CraftingOptions options;
-            private final CompletableFuture<IAECraftingJob> future = new CompletableFuture<>();
+            // GTNH CraftingJobV2 is its own Future. Even CANCELLED returns a job from untimed get().
+            private final CompletableFuture<IAECraftingJob> future = new CompletableFuture<>() {
+
+                @Override
+                public IAECraftingJob get() throws InterruptedException, ExecutionException {
+                    return isCancelled() ? new FakeJob(false) : super.get();
+                }
+            };
 
             private Calculation(IAEGrid grid, IAEKey resource, long amount, CraftingOptions options) {
                 this.grid = grid;
