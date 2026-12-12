@@ -139,7 +139,7 @@ public class AdvCraftingCPUMixin implements IPausableCraftingCPU, ICraftingCPUNa
 
     @Override
     public boolean web$acceptsPlayerJobs() {
-        return web$isFreeSlot() && web$getSelectionMode() != CpuSelectionMode.AUTOMATION_ONLY;
+        return web$isFreeSlot();
     }
 
     @Override
