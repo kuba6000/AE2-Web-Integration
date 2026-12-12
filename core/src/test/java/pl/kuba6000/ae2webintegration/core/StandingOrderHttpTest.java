@@ -707,6 +707,23 @@ class StandingOrderHttpTest {
     }
 
     @Test
+    void malformedOriginalActionNamesTheExpectedField() throws Exception {
+        JsonObject original = platesBelow(definition -> {});
+        String key = orderKey(data(post(OWNER, original)));
+        JsonObject changes = new JsonObject();
+        changes.add("action", original.get("action"));
+        JsonObject expected = copy(changes);
+        object(expected, "action", "cpu").addProperty("type", "specific");
+        changes.add("expected", expected);
+        assertRejected(
+            request("PATCH", orders + "/" + key, OWNER, changes.toString()),
+            HTTP_BAD_REQUEST,
+            "INVALID_STANDING_ORDER",
+            "MISSING_FIELD",
+            "expected.action.cpu.key");
+    }
+
+    @Test
     void aPresentTriggerOrActionReplacesThatWholePartAndKeepsTheOther() throws Exception {
         JsonObject original = platesBelow(definition -> {});
         String key = orderKey(data(post(OWNER, original)));

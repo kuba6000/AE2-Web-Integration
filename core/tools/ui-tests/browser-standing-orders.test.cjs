@@ -549,6 +549,29 @@ test('automatic updates refresh the order status without disturbing an open draf
     assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Draft name');
 });
 
+test('an open condition picker survives status polls but closes when its row is replaced', async (t) => {
+    const { page, options, base } = await refreshingFixture(t);
+    options.itemsA = [iron, quartz, plastic];
+    const trigger = { type: 'all', children: [stockBelow('iron', 5), stockBelow('plastic', 10)] };
+    const order = listed('a', { trigger });
+    Object.assign(options.standingOrders, { orders: [order], resources: { iron, plastic } });
+    await page.goto(`${base}#/grids/${gridA}/standing-orders/a`);
+    const first = page.getByRole('group', { name: 'Condition 1', exact: true });
+    await first.getByRole('button', { name: /^Resource: Iron/ }).click();
+    const search = page.getByRole('searchbox');
+    await search.fill('quartz');
+    order.status = runtime('WAITING_FOR_CPU');
+    await poll(page);
+    // The following poll only starts once the preceding refresh has completed.
+    await poll(page);
+    assert.equal(await search.inputValue(), 'quartz');
+    options.standingOrders.orders = [listed('a', { trigger: stockBelow('plastic', 10) })];
+    await poll(page);
+    await poll(page);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await first.getByRole('button', { name: /^Resource: Plastic/ }).waitFor();
+});
+
 test('a saved change is followed by one more read that shows the status the engine gave the order', async (t) => {
     const { page, options } = await open(t, [], {}, '/new/iron');
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Soon');

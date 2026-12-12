@@ -28,7 +28,7 @@ final class StandingOrderMapping {
             body.name(),
             body.enabled(),
             condition(body.trigger(), "trigger"),
-            action(body.action()),
+            action(body.action(), "action"),
             body.cooldownSeconds());
     }
 
@@ -39,7 +39,7 @@ final class StandingOrderMapping {
             && (expected.cooldownSeconds() == null || expected.cooldownSeconds() == current.cooldownSeconds())
             && (expected.trigger() == null
                 || condition(expected.trigger(), "expected.trigger").equals(current.trigger()))
-            && (expected.action() == null || action(expected.action()).equals(current.action()));
+            && (expected.action() == null || action(expected.action(), "expected.action").equals(current.action()));
     }
 
     /** An unreadable order has no members to keep, so the caller must supply a complete definition. */
@@ -58,7 +58,7 @@ final class StandingOrderMapping {
             changes.name() != null ? changes.name() : current.name(),
             changes.enabled() != null ? changes.enabled() : current.enabled(),
             changes.trigger() != null ? condition(changes.trigger(), "trigger") : current.trigger(),
-            changes.action() != null ? action(changes.action()) : current.action(),
+            changes.action() != null ? action(changes.action(), "action") : current.action(),
             changes.cooldownSeconds() != null ? changes.cooldownSeconds() : current.cooldownSeconds());
     }
 
@@ -117,8 +117,9 @@ final class StandingOrderMapping {
         return result;
     }
 
-    private static CraftAction action(StandingOrderJson.Action input) throws InvalidStandingOrderException {
-        AmountPolicy amount = amount(input.amount());
+    private static CraftAction action(StandingOrderJson.Action input, String path)
+        throws InvalidStandingOrderException {
+        AmountPolicy amount = amount(input.amount(), path + ".amount");
         CraftingOptions options = new CraftingOptions(
             input.options()
                 .lightMode(),
@@ -128,29 +129,30 @@ final class StandingOrderMapping {
         CpuTarget target = switch (cpu.type()) {
             case "any" -> CpuTarget.any();
             case "machineOnly" -> CpuTarget.machines();
-            case "specific" -> CpuTarget.specific(required(cpu.key(), "action.cpu.key"));
-            default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, "action.cpu.type");
+            case "specific" -> CpuTarget.specific(required(cpu.key(), path + ".cpu.key"));
+            default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".cpu.type");
         };
-        unexpected(cpu.key(), target.cpu() != null, "action.cpu.key");
+        unexpected(cpu.key(), target.cpu() != null, path + ".cpu.key");
         return new CraftAction(input.resource(), amount, options, target);
     }
 
-    private static AmountPolicy amount(StandingOrderJson.Amount input) throws InvalidStandingOrderException {
+    private static AmountPolicy amount(StandingOrderJson.Amount input, String path)
+        throws InvalidStandingOrderException {
         AmountPolicy result = switch (input.type()) {
-            case "fixed" -> new AmountPolicy.Fixed(required(input.batch(), "action.amount.batch"));
+            case "fixed" -> new AmountPolicy.Fixed(required(input.batch(), path + ".batch"));
             case "fillToRatio" -> new AmountPolicy.FillToRatio(
-                ratio(input.reference(), input.numerator(), input.denominator(), "action.amount"),
-                required(input.maxBatch(), "action.amount.maxBatch"));
+                ratio(input.reference(), input.numerator(), input.denominator(), path),
+                required(input.maxBatch(), path + ".maxBatch"));
             case "fillTo" -> new AmountPolicy.FillTo(
-                required(input.target(), "action.amount.target"),
-                required(input.maxBatch(), "action.amount.maxBatch"));
-            default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, "action.amount.type");
+                required(input.target(), path + ".target"),
+                required(input.maxBatch(), path + ".maxBatch"));
+            default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".type");
         };
-        unexpected(input.batch(), result instanceof AmountPolicy.Fixed, "action.amount.batch");
-        unexpected(input.target(), result instanceof AmountPolicy.FillTo, "action.amount.target");
+        unexpected(input.batch(), result instanceof AmountPolicy.Fixed, path + ".batch");
+        unexpected(input.target(), result instanceof AmountPolicy.FillTo, path + ".target");
         boolean relative = result instanceof AmountPolicy.FillToRatio;
-        checkRatioFields(input.reference(), input.numerator(), input.denominator(), relative, "action.amount");
-        unexpected(input.maxBatch(), relative || result instanceof AmountPolicy.FillTo, "action.amount.maxBatch");
+        checkRatioFields(input.reference(), input.numerator(), input.denominator(), relative, path);
+        unexpected(input.maxBatch(), relative || result instanceof AmountPolicy.FillTo, path + ".maxBatch");
         return result;
     }
 

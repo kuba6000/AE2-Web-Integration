@@ -11,6 +11,7 @@ import {
     isRatioCondition,
     maxConditions,
     reasonMessageKey,
+    type OrderDraft,
     type RatioDraft,
     type AmountDraft
 } from '../../app/standing-order-model.js';
@@ -414,6 +415,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
     let guardSignature = '',
         summarySignature = '';
     let choices: ResourceChoice | undefined;
+    let savedRules: ReadonlyData<OrderDraft['rules']> | undefined;
     const targets = (saved: boolean): IconTarget[] => [
         ...visiblePickers.flatMap((picker) => picker.targets(saved)),
         ...inlineTargets.flatMap(({ element, key }) => {
@@ -464,6 +466,10 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
             locked.hidden = true;
             return;
         }
+        // Rows are reused by position. A refreshed rule must not inherit another rule's open dialog.
+        const nextRules = editor.baseline?.rules;
+        if (savedRules !== nextRules && JSON.stringify(savedRules) !== JSON.stringify(nextRules)) resetPickers();
+        savedRules = nextRules;
         const editable = orders.canEdit && (orders.serverEnabled || editor.order !== null) && !editor.saving;
         const draft = editor.draft;
         const rules = draft.rules;
