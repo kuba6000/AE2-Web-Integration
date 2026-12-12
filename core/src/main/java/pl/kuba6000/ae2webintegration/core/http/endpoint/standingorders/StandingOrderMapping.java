@@ -128,7 +128,7 @@ final class StandingOrderMapping {
         StandingOrderJson.Cpu cpu = input.cpu();
         CpuTarget target = switch (cpu.type()) {
             case "any" -> CpuTarget.any();
-            case "machineOnly" -> CpuTarget.machines();
+            case "machine", "machineOnly" -> CpuTarget.machines();
             case "specific" -> CpuTarget.specific(required(cpu.key(), path + ".cpu.key"));
             default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".cpu.type");
         };
@@ -260,7 +260,7 @@ final class StandingOrderMapping {
     }
 
     private static StandingOrderJson.Cpu json(CpuTarget target) {
-        return target.cpu() == null ? new StandingOrderJson.Cpu(target.machineOnly() ? "machineOnly" : "any", null)
+        return target.cpu() == null ? new StandingOrderJson.Cpu(target.machine() ? "machine" : "any", null)
             : new StandingOrderJson.Cpu("specific", target.cpu());
     }
 }

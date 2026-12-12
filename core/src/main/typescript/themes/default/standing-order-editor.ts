@@ -119,7 +119,12 @@ function conditionSummary(condition: ReadonlyData<StandingOrderCondition>, label
 }
 
 /** The stored order, as text, for orders whose rules the editor cannot change. */
-function ruleSummary(definition: ReadonlyData<StandingOrderDefinition>, label: ResourceLabel, locale: Translator) {
+function ruleSummary(
+    definition: ReadonlyData<StandingOrderDefinition>,
+    label: ResourceLabel,
+    locale: Translator,
+    anyCpuLabel: string
+) {
     const { common: t } = locale;
     const { action } = definition;
     const triggers = element('ul');
@@ -149,7 +154,7 @@ function ruleSummary(definition: ReadonlyData<StandingOrderDefinition>, label: R
     if (options.length) details.push(element('p', `${t('standingOrderOptions')}: ${options.join(', ')}`));
     if (action.cpu.type === 'specific')
         details.push(element('p', t('standingOrderSummaryCpu', { cpu: action.cpu.key ?? '' })));
-    if (action.cpu.type === 'machineOnly') details.push(element('p', t('standingOrderCpuMachine')));
+    else details.push(element('p', action.cpu.type === 'machine' ? t('standingOrderCpuMachine') : anyCpuLabel));
     return [triggers, ...details];
 }
 
@@ -474,6 +479,8 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         const draft = editor.draft;
         const rules = draft.rules;
         const flat = rules.locked === null;
+        const machineSupported = state.capabilities.cpuSelectionMode === true;
+        const anyCpuLabel = t(machineSupported ? 'standingOrderCpuPlayer' : 'standingOrderCpuAny');
         const errors = editor.errors as Partial<Record<FieldId, string>>;
 
         nameField.text.textContent = t('standingOrderName');
@@ -660,15 +667,14 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
             ignoreMissing.input.disabled = !editable;
 
             cpuField.text.textContent = t('standingOrderCpu');
-            const machineSupported = state.capabilities.cpuSelectionMode === true;
             cpuHelp.textContent = t(machineSupported ? 'standingOrderCpuModeHelp' : 'standingOrderCpuHelp');
             const specific = rules.cpu.type === 'specific' ? rules.cpu.key : null;
             const choices = orders.cpus.filter((entry) => entry.eligible);
             const wanted = [
-                ['', t('standingOrderCpuAny')],
-                ...(machineSupported || rules.cpu.type === 'machineOnly'
+                ...(machineSupported || rules.cpu.type === 'machine'
                     ? [[machineChoice, t('standingOrderCpuMachine')]]
                     : []),
+                ['', anyCpuLabel],
                 ...choices.map((entry) => [entry.key, `${entry.name || t('cpuUnnamed')} · ${entry.key.slice(0, 6)}`]),
                 ...(specific !== null && !choices.some((entry) => entry.key === specific)
                     ? [[specific, `${t('standingOrderCpuMissing')} · ${specific.slice(0, 6)}`]]
@@ -681,7 +687,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
                 )
             )
                 cpu.replaceChildren(...wanted.map(([value, text]) => option(value, text)));
-            cpu.value = rules.cpu.type === 'machineOnly' ? machineChoice : (specific ?? '');
+            cpu.value = rules.cpu.type === 'machine' ? machineChoice : (specific ?? '');
             cpu.disabled = !editable;
             errorTargets.set('action.cpu.key', { target: cpuField, controls: [cpu] });
             errorTargets.set('action.options.lightMode', { target: lightMode.owner, controls: [lightMode.input] });
@@ -712,7 +718,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
                     summaryLabels.push({ key, element });
                     return element;
                 };
-                lockedBody.replaceChildren(...ruleSummary(editor.definition, label, locale));
+                lockedBody.replaceChildren(...ruleSummary(editor.definition, label, locale, anyCpuLabel));
             }
             if (iconsOn) inlineTargets.push(...summaryLabels);
         }

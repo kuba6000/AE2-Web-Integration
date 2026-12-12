@@ -234,13 +234,17 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             grid.finishedOutputs.add(output);
         }
         for (OrderState order : grid.orders) {
-            if (order.craftingSince == 0 || order.definition == null) continue;
-            ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
+            if (order.activeCraft == null || order.definition == null) continue;
+            ICraftingCPUCluster followed = order.activeCraft.cpu()
+                .get();
             if (followed != null && followed != cpu) continue;
             StableKey resource = order.definition.action()
                 .resource();
             if (output == null) grid.finishedOutputs.add(resource);
             else if (!output.equals(resource)) continue;
+            // This CPU can start another job for the same output before the next tick.
+            order.activeCraft.cpu()
+                .clear();
             if (order.definition.enabled()) enqueue(order);
         }
     }
@@ -394,6 +398,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                         .resource())) {
             order.forgetJob();
             if (order.status == StandingOrderStatus.CRAFTING || order.status == StandingOrderStatus.CRAFTING_LONG
+                || order.status == StandingOrderStatus.WAITING_FOR_CRAFTING
                 || order.status == StandingOrderStatus.COOLDOWN) {
                 setStatus(order, StandingOrderStatus.IDLE, null, now);
             }
@@ -714,7 +719,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             order.cooldownUntil = 0;
             order.backoffUntil = 0;
             order.failures = 0;
-            if (order.craftingSince != 0) order.disabledWhileCrafting = true;
+            if (order.activeCraft != null) order.disabledWhileCrafting = true;
             setStatus(order, StandingOrderStatus.DISABLED, null, now);
             return;
         }
@@ -736,7 +741,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
         IAECraftingJob plan = order.job;
         order.job = null;
-        if (plan == null && order.craftingSince != 0) follow(order, grid, live, definition, now);
+        if (plan == null && order.activeCraft != null) follow(order, grid, live, definition, order.activeCraft, now);
         else start(order, grid, live, definition, plan, now);
     }
 
@@ -755,32 +760,28 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         setStatus(order, StandingOrderStatus.CALCULATING, null, now);
     }
 
-    /** A running job: report how long it has been going and notice when it left its CPU. */
-    private void follow(OrderState order, GridState grid, IAEGrid live, StandingOrderDefinition definition, long now) {
+    private void follow(OrderState order, GridState grid, IAEGrid live, StandingOrderDefinition definition,
+        ActiveCraft craft, long now) {
         boolean disabledWhileCrafting = order.disabledWhileCrafting;
         order.disabledWhileCrafting = false;
         StableKey resource = definition.action()
             .resource();
-        ICraftingCPUCluster followed = order.activeCpu == null ? null : order.activeCpu.get();
+        ICraftingCPUCluster followed = craft.cpu()
+            .get();
         if (followed != null && followed.web$isValidForGrid(live)
             && followed.web$isBusy()
             && resource.equals(finalOutput(followed))) {
-            updateCraftingStatus(order, now);
+            updateCraftingStatus(order, craft, now);
             return;
         }
-        // Another CPU may still be making this resource, even when the original job has ended.
-        CpuView cpus = cpuView(grid, live);
-        if (cpus.finalOutputs.containsKey(resource)) {
-            enterCrafting(order, cpus, resource, now);
-            return;
-        }
-        order.activeCpu = null;
-        order.activeCpuKey = null;
+        // An observer may be waiting for several CPUs. A submitted job belongs to its original CPU only.
+        if (craft.submittedAt() == 0 && waitForExistingCraft(order, cpuView(grid, live), resource, now)) return;
+        order.activeCraft = null;
         // A job that ended while its order was off has no cooldown to serve; only the stale-data guard applies, and
         // the read it waits for is asked for instead of left to the next sample.
         if (disabledWhileCrafting) coordinator.requestStockRead(grid.key);
-        long cooldown = disabledWhileCrafting ? 0 : SECONDS.toMillis(definition.cooldownSeconds());
-        order.craftingSince = 0;
+        long cooldown = disabledWhileCrafting || craft.submittedAt() == 0 ? 0
+            : SECONDS.toMillis(definition.cooldownSeconds());
         if (grid.baseline == null || grid.baseline.observedAt < now) grid.finishedOutputs.add(resource);
         order.cooldownUntil = now + cooldown;
         setStatus(order, cooldown > 0 ? StandingOrderStatus.COOLDOWN : StandingOrderStatus.IDLE, null, now);
@@ -879,31 +880,27 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         CpuView cpus = cpuView(grid, live);
-        if (cpus.finalOutputs.containsKey(action.resource())) {
-            enterCrafting(order, cpus, action.resource(), now);
-            return;
-        }
+        if (waitForExistingCraft(order, cpus, action.resource(), now)) return;
         ICraftingCPUCluster target = null;
         StableKey selected = action.cpu()
             .cpu();
-        boolean cpuAvailable;
+        StandingOrderReason unavailable = null;
         if (action.cpu()
-            .machineOnly()) {
+            .machine()) {
             target = cpus.machine;
-            cpuAvailable = target != null;
+            if (target == null) unavailable = StandingOrderReason.NO_IDLE_MACHINE_CPU;
         } else if (selected == null) {
-            cpuAvailable = cpus.eligibleIdle > 0;
+            if (cpus.eligibleIdle == 0) {
+                unavailable = Boolean.TRUE.equals(capabilities().get(ServerCapability.CPU_SELECTION_MODE))
+                    ? StandingOrderReason.NO_IDLE_PLAYER_CPU
+                    : StandingOrderReason.NO_IDLE_CPU;
+            }
         } else {
             target = cpus.find(selected);
-            cpuAvailable = target != null && isEligible(target);
+            if (target == null || !isEligible(target)) unavailable = StandingOrderReason.SELECTED_CPU_UNAVAILABLE;
         }
-        if (!cpuAvailable) {
-            setStatus(
-                order,
-                StandingOrderStatus.WAITING_FOR_CPU,
-                Cause.of(
-                    selected == null ? StandingOrderReason.NO_IDLE_CPU : StandingOrderReason.SELECTED_CPU_UNAVAILABLE),
-                now);
+        if (unavailable != null) {
+            setStatus(order, StandingOrderStatus.WAITING_FOR_CPU, Cause.of(unavailable), now);
             return;
         }
         OptionalLong stored = baseline.stored(action.resource());
@@ -929,9 +926,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         boolean oversizedRatioPlan = action.amount() instanceof AmountPolicy.FillToRatio
             && order.plannedAmount > amount.amount();
         if (plan != null && !oversizedRatioPlan) {
-            // No idle reserved CPU is larger. Drop the plan and back off before calculating it again.
+            // No idle CPU accepting machine jobs is larger. Drop the plan and back off before calculating it again.
             if (action.cpu()
-                .machineOnly() && target.web$getAvailableStorage() < plan.web$getByteTotal()) {
+                .machine() && target.web$getAvailableStorage() < plan.web$getByteTotal()) {
                 fail(
                     order,
                     StandingOrderStatus.SUBMIT_FAILED,
@@ -984,7 +981,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             .openStandingOrder(order.key, definition.name())) {
             error = definition.action()
                 .cpu()
-                .machineOnly() ? crafting.web$submitMachineJob(plan, Objects.requireNonNull(target), live)
+                .machine() ? crafting.web$submitMachineJob(plan, Objects.requireNonNull(target), live)
                     : crafting.web$submitJob(plan, target, true, live);
         } catch (RuntimeException failure) {
             LOG.warn("Submitting the job of standing order {} failed", order.key, failure);
@@ -1000,31 +997,32 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         order.lastSubmittedAmount = order.plannedAmount;
         order.failures = 0;
         order.backoffUntil = 0;
-        enterCrafting(
-            order,
-            cpuView(grids.get(order.grid), live),
+        CpuView cpus = cpuView(grids.get(order.grid), live);
+        order.activeCraft = cpus.activeCraft(
             definition.action()
                 .resource(),
             now);
+        updateCraftingStatus(order, order.activeCraft, now);
     }
 
-    private void enterCrafting(OrderState order, CpuView view, StableKey resource, long now) {
-        ICraftingCPUCluster cpu = view.finalOutputs.get(resource);
-        order.activeCpu = cpu == null ? null : new WeakReference<>(cpu);
-        StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
-        order.activeCpuKey = cpuKey != null && view.byKey.get(cpuKey) == cpu ? cpuKey : null;
-        updateCraftingStatus(order, now);
+    private boolean waitForExistingCraft(OrderState order, CpuView cpus, StableKey resource, long now) {
+        if (!cpus.finalOutputs.containsKey(resource)) return false;
+        order.activeCraft = cpus.activeCraft(resource, 0);
+        updateCraftingStatus(order, order.activeCraft, now);
+        return true;
     }
 
-    private void updateCraftingStatus(OrderState order, long now) {
+    private void updateCraftingStatus(OrderState order, ActiveCraft craft, long now) {
+        if (craft.submittedAt() == 0) {
+            setStatus(order, StandingOrderStatus.WAITING_FOR_CRAFTING, null, now);
+            return;
+        }
         long threshold = MINUTES.toMillis(config.longRunningJobMinutes);
-        // The job has been running since it was submitted or first seen, whatever the status showed in between.
-        if (order.craftingSince == 0) order.craftingSince = now;
-        if (now - order.craftingSince >= threshold) {
+        if (now - craft.submittedAt() >= threshold) {
             setStatus(order, StandingOrderStatus.CRAFTING_LONG, null, now);
         } else {
             setStatus(order, StandingOrderStatus.CRAFTING, null, now);
-            schedule(order, order.craftingSince + threshold);
+            schedule(order, craft.submittedAt() + threshold);
         }
     }
 
@@ -1049,8 +1047,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private void publish(OrderState order, @Nullable GridState grid) {
         if (order.removed) return;
         Cause cause = order.cause;
-        boolean crafting = order.status == StandingOrderStatus.CRAFTING
-            || order.status == StandingOrderStatus.CRAFTING_LONG;
+        ActiveCraft craft = switch (order.status) {
+            case CRAFTING, CRAFTING_LONG, WAITING_FOR_CRAFTING -> order.activeCraft;
+            default -> null;
+        };
         StandingOrderSnapshot next = new StandingOrderSnapshot(
             order.status,
             cause == null ? null : cause.reason(),
@@ -1061,8 +1061,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             order.changedAt,
             order.lastSubmittedAmount,
             nextCheck(order, grid),
-            crafting ? order.craftingSince : 0,
-            crafting ? order.activeCpuKey : null);
+            craft == null ? 0 : craft.submittedAt(),
+            craft == null ? null : craft.cpuKey());
         if (!next.equals(snapshots.get(order.key))) snapshots.put(order.key, next);
     }
 
@@ -1184,6 +1184,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     @Desugar
     private record RunNow(StableKey grid, StableKey order) implements Command {}
 
+    /** A zero submission time identifies a job seen on the network without a submission by this order. */
+    @Desugar
+    private record ActiveCraft(WeakReference<ICraftingCPUCluster> cpu, @Nullable StableKey cpuKey, long submittedAt) {}
+
     @Desugar
     private record Timer(long at, OrderState order) {}
 
@@ -1236,7 +1240,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private final Map<StableKey, ICraftingCPUCluster> finalOutputs = new HashMap<>();
         private int eligibleIdle;
         private int playerOnlyIdle;
-        /** Largest idle reserved CPU; if this one cannot fit the completed plan, none can. */
+        /** Largest idle CPU accepting machine jobs; if this one cannot fit the completed plan, none can. */
         private @Nullable ICraftingCPUCluster machine;
         private final Map<StableKey, ICraftingCPUCluster> byKey = new LinkedHashMap<>();
 
@@ -1261,6 +1265,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                 }
             }
             return view;
+        }
+
+        private ActiveCraft activeCraft(StableKey resource, long submittedAt) {
+            ICraftingCPUCluster cpu = finalOutputs.get(resource);
+            StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
+            StableKey link = cpuKey != null && byKey.get(cpuKey) == cpu ? cpuKey : null;
+            return new ActiveCraft(new WeakReference<>(cpu), link, submittedAt);
         }
 
         private @Nullable ICraftingCPUCluster find(StableKey key) {
@@ -1369,9 +1380,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private long changedAt;
         private long manualRunGeneration = -1;
         private boolean idleOnStock;
-        private @Nullable WeakReference<ICraftingCPUCluster> activeCpu;
-        private @Nullable StableKey activeCpuKey;
-        private long craftingSince;
+        private @Nullable ActiveCraft activeCraft;
         /** The order was disabled while its job ran, so the cooldown of that job ended with its activity. */
         private boolean disabledWhileCrafting;
         private long lastSubmittedAmount;
@@ -1397,9 +1406,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
         /** The crafted resource changed, so a running job, cooldown and failures no longer belong to this order. */
         private void forgetJob() {
-            craftingSince = 0;
-            activeCpu = null;
-            activeCpuKey = null;
+            activeCraft = null;
             disabledWhileCrafting = false;
             cooldownUntil = 0;
             backoffUntil = 0;

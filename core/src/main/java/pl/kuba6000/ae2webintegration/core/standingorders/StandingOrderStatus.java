@@ -10,7 +10,9 @@ public enum StandingOrderStatus {
     IDLE,
     /** A crafting calculation is running, or its finished plan is about to be checked again and submitted. */
     CALCULATING,
-    /** The job runs on a crafting CPU. */
+    /** A CPU already makes the requested output. This order waits for the result. */
+    WAITING_FOR_CRAFTING,
+    /** A job submitted by this order runs on a crafting CPU. */
     CRAFTING,
     /**
      * Like {@link #CRAFTING}, for longer than {@code long_running_job_minutes}. Informational; the engine never

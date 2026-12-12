@@ -161,8 +161,8 @@ public final class StandingOrderJson {
     /**
      * Which crafting CPU runs the jobs.
      *
-     * @param type {@code any} lets the network choose; {@code specific} uses the CPU named by key; {@code machineOnly}
-     *             requires cpuSelectionMode and selects a reserved automation CPU
+     * @param type {@code any} lets the network choose a CPU accepting player jobs. {@code specific} names one such
+     *             CPU by key. {@code machine} requires cpuSelectionMode and allows both mixed and automation-only CPUs.
      * @param key  crafting CPU identifier of a {@code specific} selection
      * @example type any
      */

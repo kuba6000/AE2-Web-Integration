@@ -140,7 +140,8 @@ export function createTerminal(
             schedule();
         },
         () => iconsEnabled && state.iconPack.available === true,
-        notifications.publish
+        notifications.publish,
+        capabilities.cpuSelectionMode === true
     );
     const settings = createGridSettings(
         api,

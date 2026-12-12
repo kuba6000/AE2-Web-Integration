@@ -65,6 +65,13 @@ class StandingOrderCodecTest {
             30);
 
         assertEquals(expected, decode(VALID));
+        StandingOrderDefinition legacy = decode(valid("any", "machineOnly"));
+        assertEquals(
+            CpuTarget.machines(),
+            legacy.action()
+                .cpu());
+        assertEquals(legacy, decode(valid("any", "machine")));
+        assertEquals(legacy, roundTrip(legacy));
     }
 
     @Test

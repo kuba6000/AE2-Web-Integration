@@ -94,7 +94,7 @@ public final class StandingOrderCodec {
             cpu.addProperty(
                 "type",
                 action.cpu()
-                    .machineOnly() ? "machineOnly" : "any");
+                    .machine() ? "machine" : "any");
         } else {
             cpu.addProperty("type", "specific");
             cpu.addProperty("key", selected.toString());
@@ -439,7 +439,7 @@ public final class StandingOrderCodec {
             CpuTarget result;
             switch (type) {
                 case "any" -> result = CpuTarget.any();
-                case "machineOnly" -> result = CpuTarget.machines();
+                case "machine", "machineOnly" -> result = CpuTarget.machines();
                 case "specific" -> {
                     String token = fields.string("key");
                     try {

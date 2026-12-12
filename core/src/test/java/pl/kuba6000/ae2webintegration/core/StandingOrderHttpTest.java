@@ -1123,7 +1123,7 @@ class StandingOrderHttpTest {
     void cpuReservationsRequireSelectionModesAndSurviveAStoredRoundTrip() throws Exception {
         JsonObject body = platesBelow(definition -> {
             definition.add("trigger", new JsonParser().parse("{\"type\":\"idlePlayerCpusAtLeast\",\"count\":1}"));
-            object(definition, "action").add("cpu", new JsonParser().parse("{\"type\":\"machineOnly\"}"));
+            object(definition, "action").add("cpu", new JsonParser().parse("{\"type\":\"machine\"}"));
         });
         assertRejected(
             post(OWNER, body),

@@ -287,12 +287,15 @@ per crafting time plus one sampling interval. An optional cooldown adds a furthe
 that lack ingredients or fail are retried with a growing delay, from 30 seconds up to 10 minutes; the
 list shows the status, the reason and the largest missing ingredients.
 
-By default, orders use CPUs that accept player jobs. On GTNH, Forge 1.20.1 and NeoForge 1.21.1 you
-can instead send the order to a machine-only CPU. The separate player-only idle condition counts
-free CPUs dedicated to players; mixed CPUs do not count. Forge 1.12.2 has no such native CPU modes.
-The CPU view, crafting history and notifications name the standing order as the requester. Running jobs are never cancelled by an order, also not when it is edited,
-disabled or deleted. After a server restart orders resume by themselves and recognise a job that is
-still running.
+On GTNH, Forge 1.20.1 and NeoForge 1.21.1 new orders default to CPUs that accept machine jobs,
+including mixed CPUs. You can also use any CPU that accepts player jobs or select one by name.
+Forge 1.12.2 has no native CPU modes and defaults to automatic player selection. The separate
+player-only idle condition counts only free CPUs dedicated to players.
+
+When another job already makes the requested output, the order waits and checks fresh stock after
+it finishes. This also applies to jobs found after a restart. Only jobs submitted by this order
+start its cooldown and show the order as requester in the CPU view, crafting history and notifications.
+Editing, disabling or deleting an order leaves running jobs alone.
 
 Standing orders belong to the network, not to their creator: everyone with access to the network can
 view them, and create, edit, run and delete them unless the server restricts this to administrators.

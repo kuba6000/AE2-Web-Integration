@@ -40,7 +40,7 @@ public interface ICraftingCPUCluster extends IIdentityHolder {
      */
     boolean web$acceptsPlayerJobs();
 
-    /** True only for an active, idle CPU reserved exclusively for automation with native targeted submission. */
+    /** True only for an active, idle CPU that accepts targeted machine jobs. */
     default boolean web$acceptsMachineOrders() {
         return false;
     }

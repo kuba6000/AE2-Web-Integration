@@ -21,6 +21,7 @@ const tones: Record<StandingOrderStatusName, Tone> = {
     CRAFTING_LONG: 'waiting',
     QUEUED: 'waiting',
     WAITING_FOR_STOCK: 'waiting',
+    WAITING_FOR_CRAFTING: 'waiting',
     WAITING_FOR_CPU: 'waiting',
     BLOCKED_MISSING: 'problem',
     SUBMIT_FAILED: 'problem',
@@ -166,7 +167,8 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
                     : statusName
                 : t('standingOrderStatus_PENDING')
             : t('standingOrderStatus_UNAVAILABLE');
-        if (definition && runtime?.activeCpuKey && (statusName === 'CRAFTING' || statusName === 'CRAFTING_LONG'))
+        const crafting = statusName === 'CRAFTING' || statusName === 'CRAFTING_LONG';
+        if (definition && runtime?.activeCpuKey && (crafting || statusName === 'WAITING_FOR_CRAFTING'))
             row.chip.href = cpuHref(state.route.gridKey, runtime.activeCpuKey);
         else row.chip.removeAttribute('href');
         const resource = definition ? orders.resources[definition.action.resource] : undefined;
@@ -218,7 +220,7 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
         if (runtime) {
             if (runtime.lastSubmittedAmount > 0)
                 facts.push(t('standingOrderLastSubmitted', { amount: locale.number(runtime.lastSubmittedAmount) }));
-            if (runtime.craftingSince > 0)
+            if (crafting && runtime.craftingSince > 0)
                 facts.push(
                     t('standingOrderCraftingSince', { time: locale.dateTime(runtime.craftingSince, Date.now()) })
                 );

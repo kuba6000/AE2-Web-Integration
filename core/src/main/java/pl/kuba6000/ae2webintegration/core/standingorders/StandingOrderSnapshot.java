@@ -28,7 +28,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
  * @param lastSubmittedAmount amount of the last job this order submitted since the server started
  * @param nextCheckAt         when the engine looks at the order next without waiting for new data: cooldown or
  *                            backoff end, otherwise the expected next stock read
- * @param craftingSince       when a running job was submitted or first noticed; set only while crafting
+ * @param craftingSince       when this order submitted its running job, zero while waiting for another job
  * @param activeCpuKey        address of the observed CPU crafting the resource, or null when none can be identified
  */
 @Desugar

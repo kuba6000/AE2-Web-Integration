@@ -285,7 +285,7 @@ class StandingOrderEngineTest extends GridTestScope {
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
         tick(0);
         tick(1000);
-        assertEquals(CRAFTING, status(order));
+        assertEquals(WAITING_FOR_CRAFTING, status(order));
         assertNull(snapshot(order).activeCpuKey());
         assertTrue(grid.calculations.isEmpty());
         assertTrue(grid.submissions.isEmpty());
@@ -293,25 +293,37 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aBusyCpuWhoseFinalOutputIsTheResourceBlocksTheOrderAcrossARestart() {
+        settings.longRunningJobMinutes = 1;
         OrderGrid.Cpu cpu = grid.addCpu();
         cpu.craft("so-plastic");
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
-        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 3600);
         tick(0);
         tick(1000);
-        assertEquals(CRAFTING, status(order));
+        assertEquals(WAITING_FOR_CRAFTING, status(order));
         assertEquals(cpu.web$getKey(), snapshot(order).activeCpuKey());
         assertTrue(grid.calculations.isEmpty());
 
         engine.close();
         engine = newEngine();
-        post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
+        post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 3600);
         tick(0);
         tick(1000);
-        assertEquals(CRAFTING, status(order));
+        assertEquals(WAITING_FOR_CRAFTING, status(order));
         assertTrue(grid.calculations.isEmpty(), "A job that survived the restart must not be ordered twice");
         assertTrue(grid.submissions.isEmpty());
+        assertEquals(0, snapshot(order).lastSubmittedAmount());
+        assertEquals(0, snapshot(order).craftingSince());
+        tick(MINUTE);
+        assertEquals(WAITING_FOR_CRAFTING, status(order));
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        tick(50);
+        assertEquals(WAITING_FOR_STOCK, status(order));
+        assertNull(snapshot(order).activeCpuKey());
+        tick(MINUTE);
+        assertEquals(CALCULATING, status(order), "Another job does not start this order's cooldown");
     }
 
     @Test
@@ -346,6 +358,12 @@ class StandingOrderEngineTest extends GridTestScope {
         assertTrue(grid.calculations.isEmpty());
 
         automation.acceptsPlayerJobs = true;
+        capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
+        automation.mode = CpuSelectionMode.AUTOMATION_ONLY;
+        tick(MINUTE);
+        assertEquals(StandingOrderReason.NO_IDLE_PLAYER_CPU, snapshot(waiting).reason());
+        assertEquals(IDLE, status(counted));
+        automation.mode = CpuSelectionMode.ALL;
         settings.maxCalculationsInFlightPerGrid = 2;
         tick(MINUTE);
         assertEquals(CALCULATING, status(waiting));
@@ -353,7 +371,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void machineOrdersUseOnlyReservedCpusAndCanReserveIdlePlayerCapacity() {
+    void machineOrdersUseTheLargestEligibleCpuAndCanReserveIdlePlayerCapacity() {
         capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
         OrderGrid.Cpu mixed = grid.addCpu();
         mixed.mode = CpuSelectionMode.ALL;
@@ -420,15 +438,15 @@ class StandingOrderEngineTest extends GridTestScope {
     // ----- Failures and backoff -----
 
     @Test
-    void aPlanTooLargeForTheReservedCpuWaitsBeforeCalculatingAgain() {
+    void machineOrdersCanUseMixedCpusButNeverPlayerOnlyCapacity() {
         capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
         OrderGrid.Cpu machine = grid.addCpu();
-        machine.mode = CpuSelectionMode.AUTOMATION_ONLY;
+        machine.mode = CpuSelectionMode.ALL;
         machine.storage = 8;
         machine.craft("so-circuit");
-        OrderGrid.Cpu mixed = grid.addCpu();
-        mixed.mode = CpuSelectionMode.ALL;
-        mixed.storage = 256;
+        OrderGrid.Cpu player = grid.addCpu();
+        player.mode = CpuSelectionMode.PLAYER_ONLY;
+        player.storage = 256;
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         CraftAction action = new CraftAction(
@@ -440,7 +458,8 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         tick(1000);
         assertEquals(WAITING_FOR_CPU, status(order));
-        assertTrue(grid.calculations.isEmpty(), "Mixed capacity does not count as a free machine CPU");
+        assertEquals(StandingOrderReason.NO_IDLE_MACHINE_CPU, snapshot(order).reason());
+        assertTrue(grid.calculations.isEmpty());
         machine.finish();
         tick(MINUTE);
         assertEquals(CALCULATING, status(order));
@@ -450,12 +469,17 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         assertEquals(SUBMIT_FAILED, status(order));
         assertEquals(StandingOrderReason.MACHINE_CPU_TOO_SMALL, snapshot(order).reason());
-        assertTrue(grid.submissions.isEmpty(), "An idle mixed CPU cannot substitute for a reserved machine CPU");
+        assertTrue(grid.submissions.isEmpty(), "A larger player-only CPU cannot take a machine job");
         tick(29_999);
         assertEquals(1, grid.calculations.size());
         tick(1);
         assertEquals(2, grid.calculations.size());
         assertTrue(grid.submissions.isEmpty());
+        machine.storage = 128;
+        grid.calculations.get(1).future.complete(plan);
+        tick(0);
+        assertSame(machine, grid.submissions.get(0).target);
+        assertTrue(grid.submissions.get(0).machine);
     }
 
     @Test
@@ -814,7 +838,7 @@ class StandingOrderEngineTest extends GridTestScope {
         cpu.craft("so-plastic");
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
-        assertEquals(CRAFTING, status(order));
+        assertEquals(WAITING_FOR_CRAFTING, status(order));
         assertTrue(grid.submissions.isEmpty());
     }
 
@@ -2252,7 +2276,16 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         assertEquals(1, grid.submissions.size());
         assertEquals(CRAFTING, status(first));
-        assertEquals(CRAFTING, status(second));
+        assertEquals(WAITING_FOR_CRAFTING, status(second));
+        assertEquals(0, snapshot(second).craftingSince());
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        cpu.craft("so-plastic");
+        tick(MINUTE);
+        assertEquals(WAITING_FOR_CRAFTING, status(first), "A replacement job on the same CPU has a different owner");
+        assertEquals(0, snapshot(first).craftingSince());
+        assertEquals(64, snapshot(first).lastSubmittedAmount());
+        assertEquals(1, grid.submissions.size());
     }
 
     @Test
@@ -2648,7 +2681,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
             @Override
             public boolean web$acceptsMachineOrders() {
-                return !busy && mode == CpuSelectionMode.AUTOMATION_ONLY;
+                return !busy && mode != null && mode.acceptsMachineJobs();
             }
 
             @Override

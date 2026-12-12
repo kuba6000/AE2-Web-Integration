@@ -113,7 +113,7 @@ export const isFlat = (draft: OrderDraft): draft is FlatDraft => draft.rules.loc
 const stockKinds: readonly string[] = ['stockBelow', 'stockAtLeast'];
 
 /** The template of the "Keep stocked" shortcut: order the resource up to a target whenever its stock runs low. */
-export function keepStockedDraft(resource: string | null): FlatDraft {
+export function keepStockedDraft(resource: string | null, cpuSelectionMode = false): FlatDraft {
     return {
         name: '',
         enabled: true,
@@ -126,7 +126,7 @@ export function keepStockedDraft(resource: string | null): FlatDraft {
             amount: { type: 'fillTo', batch: '', target: '', maxBatch: '' },
             lightMode: false,
             ignoreMissing: false,
-            cpu: { type: 'any' }
+            cpu: { type: cpuSelectionMode ? 'machine' : 'any' }
         }
     };
 }
@@ -227,7 +227,7 @@ export function draftFromDefinition(definition: StandingOrderDefinition): OrderD
             cpu:
                 action.cpu.type === 'specific' && action.cpu.key !== null
                     ? { type: 'specific', key: action.cpu.key }
-                    : { type: action.cpu.type === 'machineOnly' ? 'machineOnly' : 'any' }
+                    : { type: action.cpu.type === 'machine' ? 'machine' : 'any' }
         }
     };
 }
@@ -262,7 +262,7 @@ function edited(rules: FlatRules, change: DraftChange): FlatRules {
         case 'cpu':
             return { ...rules, cpu: change.key === null ? { type: 'any' } : { type: 'specific', key: change.key } };
         case 'machineCpu':
-            return { ...rules, cpu: { type: 'machineOnly' } };
+            return { ...rules, cpu: { type: 'machine' } };
         case 'addCondition':
             return rules.conditions.length >= maxConditions
                 ? rules

@@ -110,6 +110,8 @@ const statusReasons: Record<StandingOrderReason, true> = {
     AMOUNT_OVERFLOW: true,
     NOTHING_TO_ORDER: true,
     NO_IDLE_CPU: true,
+    NO_IDLE_MACHINE_CPU: true,
+    NO_IDLE_PLAYER_CPU: true,
     SELECTED_CPU_UNAVAILABLE: true,
     CALCULATION_SLOTS_FULL: true
 };
@@ -131,6 +133,8 @@ export function statusExplanation(
 ) {
     const { common: t } = locale;
     const { reason, resource, path } = runtime;
+    if (runtime.status === 'WAITING_FOR_CRAFTING')
+        return { reason: t('standingOrderWaitingForCraftingHelp'), submitError: runtime.submitError };
     const resourceName = resource === null ? '' : (resources[resource]?.displayName ?? resource);
     const option =
         path === null
@@ -158,7 +162,13 @@ function originalMembers(definition: StandingOrderDefinition | null, changes: St
 }
 
 /** The network's standing orders and the editor draft; the engine's status is read, never computed here. */
-export function createStandingOrders(api: Api, changed: () => void, iconsEnabled: () => boolean, notify: Notify) {
+export function createStandingOrders(
+    api: Api,
+    changed: () => void,
+    iconsEnabled: () => boolean,
+    notify: Notify,
+    cpuSelectionMode: boolean
+) {
     const state: StandingOrdersState = {
         status: 'idle',
         error: null,
@@ -220,7 +230,7 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
                 ? {
                       order: route.editor.order,
                       status: 'loading',
-                      draft: keepStockedDraft(null),
+                      draft: keepStockedDraft(null, cpuSelectionMode),
                       baseline: null,
                       definition: null,
                       invalid: null,
@@ -236,7 +246,7 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
         if (!editor || route.view !== 'standing-orders' || !route.editor) return;
         if (route.editor.order === null) {
             if (editor.status !== 'loading') return;
-            editor.draft = keepStockedDraft(route.editor.itemKey);
+            editor.draft = keepStockedDraft(route.editor.itemKey, cpuSelectionMode);
             opened = editor.draft;
             editor.status = 'ready';
             return;
@@ -257,7 +267,7 @@ export function createStandingOrders(api: Api, changed: () => void, iconsEnabled
             editor.draft = editor.baseline;
         } else {
             // A repair is saved as a whole order; with the server switch off it can only be saved switched off.
-            editor.draft = { ...keepStockedDraft(null), enabled: state.serverEnabled };
+            editor.draft = { ...keepStockedDraft(null, cpuSelectionMode), enabled: state.serverEnabled };
         }
         opened = editor.draft;
         editor.status = 'ready';

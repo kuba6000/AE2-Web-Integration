@@ -304,6 +304,7 @@ export type StandingOrderStatusName =
     | 'SWITCHED_OFF'
     | 'GRID_UNAVAILABLE'
     | 'WAITING_FOR_STOCK'
+    | 'WAITING_FOR_CRAFTING'
     | 'WAITING_FOR_CPU'
     | 'QUEUED';
 export type StandingOrderReason =
@@ -327,6 +328,8 @@ export type StandingOrderReason =
     | 'AMOUNT_OVERFLOW'
     | 'NOTHING_TO_ORDER'
     | 'NO_IDLE_CPU'
+    | 'NO_IDLE_MACHINE_CPU'
+    | 'NO_IDLE_PLAYER_CPU'
     | 'SELECTED_CPU_UNAVAILABLE'
     | 'CALCULATION_SLOTS_FULL';
 /** An ingredient a blocked calculation lacked; `resource` is null when the server cannot name it. */
@@ -383,7 +386,7 @@ export type StandingOrderAction = {
         maxBatch: number | null;
     };
     options: { lightMode: boolean; ignoreMissing: boolean };
-    cpu: { type: 'any' | 'machineOnly' | 'specific'; key: string | null };
+    cpu: { type: 'any' | 'machine' | 'specific'; key: string | null };
 };
 export type StandingOrderDefinition = {
     name: string;
@@ -405,7 +408,7 @@ export type StandingOrderActionInput = {
         | { type: 'fillTo'; target: number; maxBatch: number }
         | ({ type: 'fillToRatio'; maxBatch: number } & StandingOrderRatioInput);
     options: { lightMode: boolean; ignoreMissing: boolean };
-    cpu: { type: 'any' | 'machineOnly' } | { type: 'specific'; key: string };
+    cpu: { type: 'any' | 'machine' } | { type: 'specific'; key: string };
 };
 export type StandingOrderDefinitionInput = {
     name: string;

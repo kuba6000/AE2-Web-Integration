@@ -128,7 +128,7 @@ public class AECraftingCPUClusterMixin implements IPausableCraftingCPU, ICraftin
     @Override
     public boolean web$acceptsMachineOrders() {
         CraftingCPUCluster cpu = (CraftingCPUCluster) (Object) this;
-        return cpu.isActive() && !cpu.isBusy() && web$getSelectionMode() == CpuSelectionMode.AUTOMATION_ONLY;
+        return cpu.isActive() && !cpu.isBusy() && web$getSelectionMode().acceptsMachineJobs();
     }
 
     @Override

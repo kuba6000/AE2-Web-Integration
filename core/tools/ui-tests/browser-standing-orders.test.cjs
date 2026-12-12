@@ -226,7 +226,10 @@ test('the check cadence follows the network stock interval and points to network
 });
 
 test('keeping an item stocked from the terminal opens a prefilled editor that creates a fill-to order', async (t) => {
-    const { page, options, base } = await open(t, []);
+    const { page, options, base } = await fixture(t);
+    options.capabilities.cpuSelectionMode = true;
+    options.itemsA = [iron];
+    options.cpus = {};
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page
         .getByRole('button', { name: /Iron Ingot/ })
@@ -252,7 +255,7 @@ test('keeping an item stocked from the terminal opens a prefilled editor that cr
             resource: 'iron',
             amount: { type: 'fillTo', target: 10000, maxBatch: 10000 },
             options: { lightMode: false, ignoreMissing: false },
-            cpu: { type: 'any' }
+            cpu: { type: 'machine' }
         }
     });
     await page.getByText('Standing order saved').waitFor();
@@ -337,7 +340,10 @@ test('a composed order sends one group with per-row negation, and options appear
     const playerOnly = third.locator('option[value="idlePlayerCpusAtLeast"]');
     assert.equal(await playerOnly.evaluate((option) => option.disabled && option.hidden), true);
     assert.equal(
-        await page.getByLabel('Crafting CPU').getByRole('option', { name: 'Any machine-only CPU' }).count(),
+        await page
+            .getByLabel('Crafting CPU')
+            .getByRole('option', { name: /machine jobs/ })
+            .count(),
         0
     );
     await third.getByLabel('Kind').selectOption('idleCpusAtLeast');
@@ -356,6 +362,7 @@ test('a composed order sends one group with per-row negation, and options appear
         ]
     });
     assert.equal(lastChange(options).body.cooldownSeconds, 30);
+    assert.deepEqual(lastChange(options).body.action.cpu, { type: 'any' });
     assert.deepEqual(lastChange(options).body.action.amount, { type: 'fillTo', target: 500, maxBatch: 200 });
 });
 
@@ -372,11 +379,15 @@ test('crafting options and the CPU choice follow the server capabilities and the
             selectionMode: 'AUTOMATION_ONLY'
         }
     };
-    await page.goto(`${base}#/grids/${gridA}/standing-orders/new/iron`);
+    await page.goto(`${base}#/grids/${gridA}/standing-orders/new`);
+    await page.getByRole('button', { name: /^Resource to craft/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Iron Ingot' }).click();
     await page.getByLabel('Lite mode').check();
     await page.getByLabel('Ignore missing ingredients').check();
     const cpu = page.getByLabel('Crafting CPU');
     await cpu.locator('option', { hasText: 'Assembler' }).waitFor({ state: 'attached' });
+    assert.match(await cpu.locator('option:checked').innerText(), /machine jobs/);
+    assert.equal(await cpu.getByRole('option', { name: /player jobs/ }).count(), 1);
     assert.equal(
         await cpu.locator('option', { hasText: 'Automation only' }).count(),
         0,
@@ -393,13 +404,14 @@ test('crafting options and the CPU choice follow the server capabilities and the
     assert.deepEqual(action.cpu, { type: 'specific', key: 'cpu-a' });
 
     await page.getByRole('link', { name: /^Edit/ }).click();
-    await cpu.selectOption({ label: 'Any machine-only CPU' });
+    assert.equal(await cpu.inputValue(), 'cpu-a');
+    await cpu.selectOption(await cpu.getByRole('option', { name: /machine jobs/ }).getAttribute('value'));
     await page.getByRole('group', { name: 'Condition 1' }).getByLabel('Kind').selectOption('idlePlayerCpusAtLeast');
     await page.getByLabel('CPUs', { exact: true }).fill('2');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: 'Options' }).waitFor();
     const edit = lastChange(options).body;
-    assert.deepEqual(edit.action.cpu, { type: 'machineOnly' });
+    assert.deepEqual(edit.action.cpu, { type: 'machine' });
     assert.deepEqual(edit.trigger, { type: 'idlePlayerCpusAtLeast', count: 2 });
 });
 
@@ -507,6 +519,7 @@ test('the network settings switch turns standing orders on or off for the networ
 
 test('the Polish interface names the view, statuses and errors', async (t) => {
     const { page, options, base } = await fixture(t, '', { locale: 'pl-PL' });
+    options.capabilities.cpuSelectionMode = true;
     options.itemsA = [iron];
     Object.assign(options.standingOrders, {
         orders: [listed('a', { name: 'Żelazo' }, runtime('WAITING_FOR_CPU'))],
@@ -516,6 +529,9 @@ test('the Polish interface names the view, statuses and errors', async (t) => {
     await page.getByRole('heading', { name: 'Zlecenia stałe' }).waitFor();
     await page.getByText('Czeka na wolny CPU').waitFor();
     await page.getByRole('link', { name: 'Edytuj: Żelazo' }).click();
+    const cpu = page.getByLabel('CPU do wytwarzania');
+    assert.match(await cpu.locator('option:checked').innerText(), /zadania graczy/);
+    assert.equal(await cpu.getByRole('option', { name: /zadania maszyn/ }).count(), 1);
     const save = page.getByRole('button', { name: 'Zapisz' });
     await save.click();
     await page.getByRole('link', { name: /^Edytuj:/ }).waitFor();
@@ -943,7 +959,9 @@ test('crafting status links only to an identified CPU', async (t) => {
     const { page } = await open(t, [
         listed('a', { name: 'Identified' }, runtime('CRAFTING', { activeCpuKey: 'cpu/one' })),
         listed('b', { name: 'Ambiguous' }, runtime('CRAFTING', { activeCpuKey: null })),
-        listed('c', { name: 'Inactive' }, runtime('IDLE', { activeCpuKey: 'cpu/one' }))
+        listed('c', { name: 'Inactive' }, runtime('IDLE', { activeCpuKey: 'cpu/one' })),
+        listed('d', { name: 'Waiting' }, runtime('WAITING_FOR_CRAFTING', { activeCpuKey: 'cpu/two' })),
+        listed('e', { name: 'Waiting without CPU' }, runtime('WAITING_FOR_CRAFTING'))
     ]);
     const row = (name) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
     const link = row('Identified').getByRole('link', { name: 'Crafting', exact: true });
@@ -951,4 +969,13 @@ test('crafting status links only to an identified CPU', async (t) => {
     assert.equal(await link.getAttribute('href'), `#/grids/${encodeURIComponent(gridA)}/cpus/cpu%2Fone`);
     assert.equal(await row('Ambiguous').getByRole('link', { name: 'Crafting', exact: true }).count(), 0);
     assert.equal(await row('Inactive').getByRole('link', { name: 'Nothing to do', exact: true }).count(), 0);
+    const waiting = row('Waiting');
+    assert.match(await waiting.innerText(), /Already being crafted/);
+    assert.match(await waiting.innerText(), /recheck stock/);
+    assert.doesNotMatch(await waiting.innerText(), /Crafting since/);
+    const other = waiting.getByRole('link', { name: 'Already being crafted' });
+    assert.equal(await other.getAttribute('href'), `#/grids/${encodeURIComponent(gridA)}/cpus/cpu%2Ftwo`);
+    const unknown = row('Waiting without CPU');
+    assert.match(await unknown.innerText(), /Already being crafted/);
+    assert.equal(await unknown.getByRole('link', { name: 'Already being crafted' }).count(), 0);
 });

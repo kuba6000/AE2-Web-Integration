@@ -56,8 +56,7 @@ public final class StandingOrderValidator {
         if (!Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
             if (definition.action()
                 .cpu()
-                .machineOnly())
-                throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
+                .machine()) throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
             requireUnfilteredCpuCounts(definition.trigger(), "trigger");
         }
         validateCraftingOptions(
@@ -70,7 +69,7 @@ public final class StandingOrderValidator {
     public static void validateActionCapabilities(@NotNull CraftAction action,
         @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
         if (action.cpu()
-            .machineOnly() && !Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
+            .machine() && !Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
             throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
         }
         validateCraftingOptions(action.options(), capabilities);

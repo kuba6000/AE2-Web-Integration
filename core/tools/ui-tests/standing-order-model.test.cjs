@@ -354,17 +354,17 @@ test('editable stock ratios retain their reference, scale and batch limit when r
     assert.deepEqual(result.value.action.amount, amount);
 });
 
-test('an order can require idle player-only CPUs while crafting on a machine-only CPU', async () => {
+test('an order can require idle player-only CPUs while crafting on a CPU accepting machine jobs', async () => {
     const { draftFromDefinition, buildDefinition, applyChange } = await model;
     const stored = definition(leaf('idlePlayerCpusAtLeast', { count: 2 }), {
-        action: action({ cpu: { type: 'machineOnly', key: null } })
+        action: action({ cpu: { type: 'machine', key: null } })
     });
     const draft = draftFromDefinition(stored);
     assert.equal(draft.rules.locked, null);
     const built = buildDefinition(draft);
     assert.equal(built.ok, true);
     assert.deepEqual(built.value.trigger, { type: 'idlePlayerCpusAtLeast', count: 2 });
-    assert.deepEqual(built.value.action.cpu, { type: 'machineOnly' });
+    assert.deepEqual(built.value.action.cpu, { type: 'machine' });
     const ordinary = buildDefinition(applyChange(draft, { type: 'cpu', key: null }));
     assert.deepEqual(ordinary.value.action.cpu, { type: 'any' });
 });
