@@ -467,7 +467,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void stockLeaseTakesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() throws Exception {
+    void stockLeaseTakesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("lease-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710101, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);

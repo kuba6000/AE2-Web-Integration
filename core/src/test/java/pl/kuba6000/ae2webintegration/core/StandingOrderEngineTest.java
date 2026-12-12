@@ -1451,7 +1451,7 @@ class StandingOrderEngineTest extends GridTestScope {
     // ----- Stock source -----
 
     @Test
-    void anUntrackedGridIsLeasedOnlyWhileAnOrderIsEnabledAndWritesNoHistory() throws Exception {
+    void anUntrackedGridIsLeasedOnlyWhileAnOrderIsEnabledAndWritesNoHistory() {
         grid.addCpu();
         grid.stock("so-plastic", 5000);
         grid.craftable("so-plastic");
