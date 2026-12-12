@@ -1452,6 +1452,71 @@ class IconDeliveryHttpTest {
     }
 
     @Test
+    @SuppressWarnings("BusyWait")
+    void plainInventoryProjectsTrackingOntoTheCurrentRowsAndAllowsPinningWithoutLive() throws Exception {
+        port = HttpServerTestFixture.startWorld(config);
+        ItemIdentityRequestTest.Resource removed = new ItemIdentityRequestTest.Resource("old", 9, false);
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(88406, removed);
+        AE2Controller.AE2Interface = TestGridFixtures.ae(grid);
+        StableKey key = TestGridFixtures.resolvedKey(grid);
+        GridSettingsData settings = GRID_IDENTITIES.getPersistentData(key)
+            .getSettings();
+        settings.setStorageTracked(true);
+        settings.setFlowTracked(true);
+        CoreEngine.onServerTick();
+        long deadline = System.nanoTime() + SECONDS.toNanos(3);
+        while (CoreEngine.recentActivity(key) == null && System.nanoTime() < deadline) Thread.sleep(1);
+        ItemIdentityRequestTest.Resource added = new ItemIdentityRequestTest.Resource("new", 17, true);
+        grid.rows.set(0, added);
+        String root = "/api/grids/" + key;
+        JsonObject snapshot = syncedJson(root + "/items");
+        JsonObject amounts = snapshot.getAsJsonObject("recent")
+            .getAsJsonObject("resources");
+        assertFalse(
+            amounts.has(
+                removed.web$getKey()
+                    .toString()));
+        assertEquals(
+            "0",
+            amounts.getAsJsonObject(
+                added.web$getKey()
+                    .toString())
+                .get("input")
+                .getAsString());
+        int reads = grid.storageReads;
+        String body = "{\"itemKey\":\"" + added.web$getKey() + "\",\"placement\":\"terminal\"}";
+        assertEquals(200, pinRequest("POST", root + "/resource-pins", body, true).code());
+        assertEquals(reads, grid.storageReads);
+        assertNull(
+            CoreEngine.getTerminalRegistry()
+                .snapshot(key));
+    }
+
+    @Test
+    void plainInventoryReusesAnActiveSnapshotWithoutReservingAStream() throws Exception {
+        Config.INSTANCE.resourceTracking.activeIntervalMillis = 60000;
+        port = HttpServerTestFixture.startWorld(config);
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(
+            88405,
+            new ItemIdentityRequestTest.Resource("plate", 12, true));
+        AE2Controller.AE2Interface = TestGridFixtures.ae(grid);
+        StableKey key = TestGridFixtures.resolvedKey(grid);
+        String path = "/api/grids/" + key + "/items";
+        JsonObject live = syncedJson(path + "?live=true");
+        assertNotNull(live.getAsJsonObject("view"));
+        int reads = grid.storageReads;
+        JsonObject plain = syncedJson(path);
+        assertEquals(live.get("data"), plain.get("data"));
+        assertTrue(
+            plain.get("view")
+                .isJsonNull());
+        assertTrue(
+            plain.get("subscription")
+                .isJsonNull());
+        assertEquals(reads, grid.storageReads, "The active snapshot was already up to date");
+    }
+
+    @Test
     void inventoryMappingsAreOptInExactFirstAndMemoizedWithoutChangingQuantities() throws Exception {
         StableKey exactKey = StableKey.parse("AAAAAAAAAAAAAAAAAAAAAA");
         StableKey baseKey = StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ");

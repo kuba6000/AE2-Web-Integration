@@ -200,11 +200,18 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             binding.nextViewerRead = Math.min(binding.nextViewerRead, nowMillis);
     }
 
-    /** Called by an authorized terminal read on the game thread; the lease does not enable history. */
-    public @Nullable StorageSnapshot observeForViewer(@NotNull IAEGrid grid, long nowMillis) {
-        prepareForViewer(grid, nowMillis);
+    /** Read an existing live view at its normal cadence, without acquiring or extending a viewer lease. */
+    public @Nullable StorageSnapshot activeSnapshot(@NotNull IAEGrid grid, long nowMillis) {
         StableKey key = identities.getKey(grid);
-        return key == null ? null : terminals.snapshot(key);
+        Binding binding = key == null ? null : bindings.get(key);
+        if (binding == null || binding.grid.get() != grid) return null;
+        if (binding.lastFailure != null && backingOff(binding, nowMillis)) throw binding.lastFailure;
+        if (!binding.attached || binding.activeUntil <= nowMillis) return null;
+        long epoch = binding.capture.terminalEpoch();
+        observeIfDue(binding, grid, nowMillis);
+        if (epoch != binding.capture.terminalEpoch())
+            throw new IllegalStateException("Storage changed during the terminal read");
+        return epoch != binding.terminalEpoch ? null : terminals.snapshot(binding.key);
     }
 
     /** Updates shared state without materializing a full response; the HTTP bootstrap reserves its own rows. */
@@ -213,6 +220,10 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         if (key == null || !GridFilter.isUsable(grid)) return;
         Binding binding = binding(key, grid, gridSettings(key), nowMillis);
         activate(binding, nowMillis);
+        observeIfDue(binding, grid, nowMillis);
+    }
+
+    private void observeIfDue(Binding binding, IAEGrid grid, long nowMillis) {
         if (due(binding, nowMillis)) observe(binding, grid, nowMillis);
         if (binding.lastFailure != null) throw binding.lastFailure;
     }

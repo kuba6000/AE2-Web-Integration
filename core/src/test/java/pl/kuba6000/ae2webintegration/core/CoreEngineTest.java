@@ -282,6 +282,8 @@ class CoreEngineTest {
             assertTrue(
                 custom.get("itemKey")
                     .isJsonNull());
+            assertNull(grid.web$getStorageCapture(), "A plain request does not start tracking");
+            CoreEngine.onServerTick();
             StorageTrackingService service = CoreEngine.getStorageTracking();
             assertNotNull(service);
             List<StorageHistoryPoint> points = awaitHistory(

@@ -16,6 +16,4 @@ public interface IAE {
 
     IStackList web$createStackList();
 
-    IAEGenericStack web$stackOf(IAEKey key, long amount);
-
 }

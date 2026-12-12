@@ -87,6 +87,24 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
+    void readingAnActiveSnapshotDoesNotProlongLiveObservation() {
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(
+            710092,
+            new ItemIdentityRequestTest.Resource("once-iron", 20, false));
+        TestGridFixtures.resolvedKey(grid);
+        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
+            StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
+                service,
+                GRID_IDENTITIES,
+                new ConfigSettings.ResourceTracking())) {
+            coordinator.prepareForViewer(grid, 1000);
+            assertNotNull(coordinator.activeSnapshot(grid, 9000));
+            coordinator.tick(TestGridFixtures.ae(grid), 12000);
+            assertNull(grid.web$getStorageCapture(), "A plain read must not renew the original viewer lease");
+        }
+    }
+
+    @Test
     void liveSettingsChangeViewerCadenceWithoutReplacingCapture() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("reload-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710091, iron);
@@ -98,7 +116,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 settings)) {
-            StorageSnapshot initial = coordinator.observeForViewer(grid, 1000);
+            coordinator.prepareForViewer(grid, 1000);
+            StorageSnapshot initial = coordinator.activeSnapshot(grid, 1000);
             assertNotNull(initial);
             assertEquals(
                 20,
@@ -112,14 +131,14 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             ConfigSettings.ResourceTracking updated = new ConfigSettings.ResourceTracking();
             updated.activeIntervalMillis = 50;
             coordinator.applySettings(updated, 1000);
-            StorageSnapshot beforeDue = coordinator.observeForViewer(grid, 1049);
+            StorageSnapshot beforeDue = coordinator.activeSnapshot(grid, 1049);
             assertNotNull(beforeDue);
             assertEquals(
                 20,
                 beforeDue.rows()
                     .get(0)
                     .quantity());
-            StorageSnapshot afterDue = coordinator.observeForViewer(grid, 1050);
+            StorageSnapshot afterDue = coordinator.activeSnapshot(grid, 1050);
             assertNotNull(afterDue);
             assertEquals(
                 25,
@@ -436,7 +455,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             grid.rows.set(0, new ItemIdentityRequestTest.Resource("sample-iron", 30, false));
             capture.markChanged(transientItem);
             assertEquals(0, admissions.get(), "The viewer lease expired");
-            StorageSnapshot reopened = coordinator.observeForViewer(grid, 14000);
+            coordinator.prepareForViewer(grid, 14000);
+            StorageSnapshot reopened = coordinator.activeSnapshot(grid, 14000);
             assertNotNull(reopened);
             assertEquals(
                 30,
@@ -1666,10 +1686,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             coordinator.touchViewer(grid, 1000);
             capture[0] = grid.web$getStorageCapture();
             change.set(true);
-            assertNull(
-                coordinator.observeForViewer(grid, 1000),
-                "An observation crossing topology reset cannot bootstrap a client");
-            StorageSnapshot fresh = coordinator.observeForViewer(grid, 1500);
+            assertThrows(
+                IllegalStateException.class,
+                () -> coordinator.activeSnapshot(grid, 1000),
+                "A reset during a read must not look like an absent viewer and trigger a second inventory read");
+            assertEquals(1, grid.storageReads);
+            StorageSnapshot fresh = coordinator.activeSnapshot(grid, 1500);
             assertNotNull(fresh);
             assertEquals(
                 4,
@@ -1807,9 +1829,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 new ConfigSettings.ResourceTracking(),
                 terminals)) {
             try {
-                assertNotNull(coordinator.observeForViewer(grid, 1000));
+                coordinator.prepareForViewer(grid, 1000);
+                assertNotNull(coordinator.activeSnapshot(grid, 1000));
                 assertTrue(entered.await(3, SECONDS));
-                StorageSnapshot pending = coordinator.observeForViewer(grid, 1001);
+                StorageSnapshot pending = coordinator.activeSnapshot(grid, 1001);
                 assertNotNull(pending, "A pending detached baseline must not fall back to another native list read");
                 assertEquals(
                     4,
@@ -1821,7 +1844,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 StorageCapture capture = grid.web$getStorageCapture();
                 assertNotNull(capture);
                 capture.recordFlow(iron, 7, 0);
-                StorageSnapshot updated = coordinator.observeForViewer(grid, 1500);
+                StorageSnapshot updated = coordinator.activeSnapshot(grid, 1500);
                 assertNotNull(updated);
                 assertEquals(
                     11,
@@ -1841,7 +1864,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                     "History queue rejection must not force a terminal rescan");
                 grid.rows.set(0, new ItemIdentityRequestTest.Resource("baseline", 12, false));
                 capture.markChanged(iron);
-                StorageSnapshot afterRejectedHistory = coordinator.observeForViewer(grid, 6500);
+                StorageSnapshot afterRejectedHistory = coordinator.activeSnapshot(grid, 6500);
                 assertNotNull(afterRejectedHistory);
                 assertEquals(
                     12,
@@ -1937,7 +1960,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             coordinator.touchViewer(grid, 1000);
             assertEquals(0, copies.get());
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            StorageSnapshot first = coordinator.observeForViewer(grid, 1000);
+            StorageSnapshot first = coordinator.activeSnapshot(grid, 1000);
             assertNotNull(first);
             assertEquals(
                 base,
@@ -1947,7 +1970,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertEquals(1, bases.get());
             coordinator.touchViewer(grid, 1250);
             coordinator.tick(TestGridFixtures.ae(grid), 1250);
-            StorageSnapshot next = coordinator.observeForViewer(grid, 1500);
+            StorageSnapshot next = coordinator.activeSnapshot(grid, 1500);
             assertNotNull(next);
             assertSame(
                 first.descriptions()
@@ -1988,9 +2011,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             capture.recordFlow(iron, 7, 0);
             grid.rows.clear();
             grid.rows.add(new ItemIdentityRequestTest.Resource("iron", 27, false));
-            coordinator.observeForViewer(grid, 2000);
+            coordinator.prepareForViewer(grid, 2000);
             coordinator.tick(TestGridFixtures.ae(grid), 6000);
-            coordinator.observeForViewer(grid, 7000);
+            coordinator.prepareForViewer(grid, 7000);
             coordinator.tick(TestGridFixtures.ae(grid), 11000);
             service.close();
             List<StorageHistoryPoint> points = store.read(key, iron.web$getKey(), 0, 100)
@@ -2110,10 +2133,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 settings)) {
             assertSame(
                 cause,
-                assertThrows(IllegalStateException.class, () -> coordinator.observeForViewer(grid, 1000)));
+                assertThrows(IllegalStateException.class, () -> coordinator.prepareForViewer(grid, 1000)));
             assertSame(
                 cause,
-                assertThrows(IllegalStateException.class, () -> coordinator.observeForViewer(grid, 1500)));
+                assertThrows(IllegalStateException.class, () -> coordinator.prepareForViewer(grid, 1500)));
             coordinator.tick(TestGridFixtures.ae(grid), 12000);
             StorageCapture capture = grid.web$getStorageCapture();
             assertNotNull(capture);
@@ -2121,12 +2144,14 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertEquals(1, attempts.get(), "An expired viewer must stop capturing changes even during backoff");
             assertSame(
                 cause,
-                assertThrows(IllegalStateException.class, () -> coordinator.observeForViewer(grid, 13000)));
+                assertThrows(IllegalStateException.class, () -> coordinator.prepareForViewer(grid, 13000)));
             assertEquals(1, attempts.get(), "renewing an expired viewer lease must not bypass failure backoff");
             failing.set(false);
-            assertNotNull(coordinator.observeForViewer(grid, 33000));
+            coordinator.prepareForViewer(grid, 33000);
+            assertNotNull(coordinator.activeSnapshot(grid, 33000));
             assertEquals(2, attempts.get());
-            StorageSnapshot recovered = coordinator.observeForViewer(grid, 41000);
+            coordinator.prepareForViewer(grid, 41000);
+            StorageSnapshot recovered = coordinator.activeSnapshot(grid, 41000);
             assertNotNull(recovered);
             assertFalse(
                 recovered.rows()
@@ -2199,7 +2224,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 .recordFlow(iron, 7, 3);
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(storageReads, grid.storageReads, "Idle tracking must not read storage every tick");
-            coordinator.observeForViewer(grid, 2000);
+            coordinator.prepareForViewer(grid, 2000);
             assertTrue(
                 service.history(key, iron.web$getKey(), 0, 100)
                     .points()

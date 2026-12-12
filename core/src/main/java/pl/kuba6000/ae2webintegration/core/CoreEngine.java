@@ -425,10 +425,10 @@ public class CoreEngine {
         return coordinator == null ? null : coordinator.recent(key);
     }
 
-    /** Authorized terminal reads renew the shared native observation lease on the game thread. */
-    public static @Nullable StorageSnapshot observeStorage(@NotNull IAEGrid grid) {
+    /** A plain request can share an existing live view without becoming a viewer. */
+    public static @Nullable StorageSnapshot activeStorageSnapshot(@NotNull IAEGrid grid) {
         StorageTrackingCoordinator coordinator = storageCoordinator;
-        return coordinator == null ? null : coordinator.observeForViewer(grid, System.currentTimeMillis());
+        return coordinator == null ? null : coordinator.activeSnapshot(grid, System.currentTimeMillis());
     }
 
     public static void prepareTerminal(@NotNull IAEGrid grid) {

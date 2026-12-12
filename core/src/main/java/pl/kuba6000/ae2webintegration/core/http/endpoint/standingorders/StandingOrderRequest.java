@@ -257,18 +257,15 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
         }
     }
 
-    /** Trusted descriptions from this grid's last editor catalogue or live terminal. */
+    /** Trusted descriptions from this grid's last resource listing or live terminal. */
     protected final @NotNull Map<StableKey, ResourceDescriptor> descriptions(
         @NotNull StandingOrderDefinition definition) {
         Map<StableKey, ResourceDescriptor> result = new HashMap<>();
         TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
         IAEGrid grid = CoreEngine.GRID_IDENTITIES.getGrid(gridKey);
-        StandingOrderEditor editor = CoreEngine.getStandingOrderEditor();
-        Map<StableKey, ResourceDescriptor> catalogue = grid != null && editor != null ? editor.catalogue(grid)
-            : Collections.emptyMap();
+        if (terminals == null) return result;
         for (StableKey resource : definition.resources()) {
-            ResourceDescriptor description = catalogue.get(resource);
-            if (description == null && terminals != null) description = terminals.description(gridKey, resource);
+            ResourceDescriptor description = terminals.description(gridKey, grid, resource);
             if (description != null) result.put(resource, description);
         }
         return result;

@@ -522,7 +522,7 @@ test('only the editor requests the network inventory, without reserving a live s
     await serverState(() => itemReads().length > 0, true);
     const query = new URLSearchParams(itemReads()[0].query);
     assert.notEqual(query.get('live'), 'true');
-    assert.equal(query.get('catalog'), 'true');
+    assert.equal(query.has('catalog'), false);
     const reads = itemReads().length;
     await page.goto(`${base}#/grids/${gridA}/standing-orders`);
     await page.getByRole('heading', { name: 'Keep iron' }).waitFor();

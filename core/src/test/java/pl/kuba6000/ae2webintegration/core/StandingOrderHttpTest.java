@@ -76,6 +76,7 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 
 /**
  * The standing order endpoints against a started world: the stored orders, the engine and the authorization,
@@ -1170,8 +1171,52 @@ class StandingOrderHttpTest {
     }
 
     @Test
-    void aCatalogueAdmitsNewPicksAfterTheTerminalClosesWithoutKeepingNativeObservationAlive() throws Exception {
-        String items = "/api/grids/" + gridKey + "/items?catalog=true";
+    void aReboundNetworkCannotAdmitSelectionsFromAnEarlierInventory() throws Exception {
+        String path = "/api/grids/" + gridKey;
+        assertEquals(HTTP_OK, request("GET", path + "/items", OWNER, "").status());
+        ItemIdentityRequestTest.Grid replacement = new ItemIdentityRequestTest.Grid(771301);
+        assertEquals(gridKey, TestGridFixtures.resolvedKey(replacement));
+        assertRejected(post(OWNER, platesBelow(def -> {})), HTTP_NOT_FOUND, "ITEM_NOT_FOUND", null, null);
+    }
+
+    @Test
+    void aNewNetworkKeyCannotInheritAPreviousListingOnTheSameGridObject() throws Exception {
+        assertEquals(HTTP_OK, request("GET", "/api/grids/" + gridKey + "/items", OWNER, "").status());
+        CoreEngine.GRID_IDENTITIES.controllerRemoved(grid.position());
+        StableKey next = TestGridFixtures.resolvedKey(grid);
+        assertNotEquals(gridKey, next);
+        JsonObject selected = platesBelow(def -> {});
+        assertRejected(
+            request("POST", "/api/grids/" + next + "/standing-orders", OWNER, selected.toString()),
+            HTTP_NOT_FOUND,
+            "ITEM_NOT_FOUND",
+            null,
+            null);
+    }
+
+    @Test
+    void aPlainReadKeepsTheSelectionWhenTheLiveSnapshotItSharedIsRetired() throws Exception {
+        Config.INSTANCE.resourceTracking.activeIntervalMillis = 60000;
+        CoreEngine.prepareTerminal(grid);
+        TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
+        assertNotNull(terminals);
+        StorageSnapshot active = terminals.snapshot(gridKey);
+        assertNotNull(active);
+        assertEquals(HTTP_OK, request("GET", "/api/grids/" + gridKey + "/items", OWNER, "").status());
+        terminals.retire(gridKey, active.generation());
+        assertNull(terminals.snapshot(gridKey));
+        int reads = grid.storageReads;
+        JsonObject selected = platesBelow(def -> object(def, "action").addProperty("resource", key(dust)));
+        assertEquals(
+            1,
+            data(post(OWNER, selected)).getAsJsonArray("orders")
+                .size());
+        assertEquals(reads, grid.storageReads);
+    }
+
+    @Test
+    void plainItemsAdmitNewPicksAfterTheTerminalClosesWithoutKeepingNativeObservationAlive() throws Exception {
+        String items = "/api/grids/" + gridKey + "/items";
         JsonObject selected = platesBelow(
             definition -> object(definition, "action").addProperty("resource", key(dust)));
         assertRejected(post(OWNER, selected), HTTP_NOT_FOUND, "ITEM_NOT_FOUND", null, null);

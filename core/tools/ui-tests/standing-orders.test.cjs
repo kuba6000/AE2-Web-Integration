@@ -38,7 +38,6 @@ async function app(t, overrides = {}, preferences = { autoRefresh: false }) {
             settings: async () => ({ stockSampleIntervalSeconds: 300 }),
             cpus: async () => ({ data: {}, icons: null }),
             items: async () => ({ data: [], icons: null }),
-            standingOrderResources: async () => ({ data: [], icons: null }),
             standingOrders: async () => listing([order('o1')]),
             ...overrides
         },
@@ -209,9 +208,9 @@ test('an open editor keeps one inventory snapshot across status polls and prefer
         t,
         {
             ...streams.api,
-            standingOrderResources: async (...args) => {
-                reads.push(args);
-                return { data: [], icons: null };
+            items: async (...args) => {
+                reads.push(args[3]);
+                return streams.api.items(...args);
             }
         },
         { autoRefresh: true }
@@ -222,11 +221,37 @@ test('an open editor keeps one inventory snapshot across status polls and prefer
     terminal.preference('autoRefresh', false);
     terminal.preference('autoRefresh', true);
     await terminal.refresh({ automatic: true });
-    assert.equal(reads.length, 1);
+    assert.deepEqual(reads, [false], 'the editor requests the plain inventory once');
     assert.equal(streams.open.length, 0);
     terminal.route(listRoute);
     terminal.route(editorRoute);
     assert.equal(reads.length, 2, 'reopening the editor obtains a fresh inventory');
+});
+
+test('a manual terminal loads one full list even if icon discovery finishes late', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const reads = [];
+    let publish;
+    const pack = new Promise((resolve) => {
+        publish = resolve;
+    });
+    const terminal = await app(t, {
+        iconPack: () => pack,
+        items: async (_grid, _signal, icons, live) => {
+            reads.push({ icons, live });
+            return { data: [], icons: null };
+        }
+    });
+    terminal.displayIcons(true);
+    terminal.route({ view: 'items', gridKey: 'a' });
+    await terminal.refresh();
+    publish({ available: true, packId: 'pack' });
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(15000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, [{ icons: true, live: false }]);
+    await terminal.refresh();
+    assert.equal(reads.length, 2, 'manual refresh requests another snapshot');
 });
 
 test('the terminal still stops its live stream when automatic updates are turned off', async (t) => {

@@ -27,9 +27,7 @@ import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigTestFixture;
 import pl.kuba6000.ae2webintegration.core.config.CoreDataTestFixture;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAE;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 
 /** Tests for {@link CommandBootstrap} command tree definition. */
@@ -248,11 +246,6 @@ class CommandBootstrapTest {
 
         @Override
         public IStackList web$createStackList() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public IAEGenericStack web$stackOf(IAEKey key, long amount) {
             throw new UnsupportedOperationException();
         }
 

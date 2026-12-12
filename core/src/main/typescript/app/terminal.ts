@@ -289,9 +289,9 @@ export function createTerminal(
         if (!recovering) state.itemError = null;
         notify();
         try {
-            const result = editingOrder()
-                ? await api.standingOrderResources(key, request.signal, iconsEnabled)
-                : await api.items(key, request.signal, iconsEnabled && state.iconPack.available === true, liveItems());
+            const subscribe = liveItems();
+            const withIcons = iconsEnabled && (!subscribe || state.iconPack.available === true);
+            const result = await api.items(key, request.signal, withIcons, subscribe);
             if (disposed || version !== serial) return;
             const items = result.data;
             state.itemIcons = result.icons;
@@ -353,8 +353,8 @@ export function createTerminal(
             const pack = await api.iconPack(request.signal);
             if (disposed || request !== iconRequest) return;
             if (typeof pack?.available !== 'boolean') throw new Error('Invalid icon availability');
-            // The editor already requested icon mappings with its snapshot, even if pack discovery finished later.
-            const reloadItemsForPack = !editingOrder() || state.iconPack.available !== null;
+            // Plain reads already requested mappings even if pack discovery finished later.
+            const reloadItemsForPack = iconsEnabled && (liveItems() || state.iconPack.available !== null);
             const changed =
                 (state.iconPack.available === true) !== pack.available ||
                 (pack.available && iconPackId !== pack.packId);
