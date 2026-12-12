@@ -4610,15 +4610,19 @@ button.toast:hover {
     padding-inline: 6px;
     font-size: 12px;
 }
+.standing-order-condition-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+    max-width: 100%;
+}
 .standing-order-guard-status {
     color: var(--muted);
     font-weight: normal;
 }
 .standing-order-condition > .standing-order-field {
     width: 100%;
-}
-.standing-order-condition > .checkbox {
-    align-self: end;
 }
 .standing-order-condition .standing-order-remove {
     justify-self: start;
@@ -4730,6 +4734,9 @@ button.toast:hover {
 @media (width <= 600px) {
     .standing-order {
         padding: 12px 8px;
+    }
+    .standing-order-condition-heading {
+        column-gap: 8px;
     }
     .standing-order-buttons .checkbox {
         flex-basis: 100%;

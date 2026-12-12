@@ -231,7 +231,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         const row = {
             index: 0,
             group: element('fieldset', '', 'standing-order-condition'),
-            legend: element('legend'),
+            title: element('span'),
             kind: element('select'),
             value: element('input'),
             negate: element('input'),
@@ -247,6 +247,10 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         row.negate.type = 'checkbox';
         const negateLabel = element('label', '', 'checkbox');
         negateLabel.append(row.negate, row.negateText);
+        const legend = element('legend', '', 'standing-order-condition-heading');
+        row.title.id = `standing-order-condition-${nextId++}`;
+        row.group.setAttribute('aria-labelledby', row.title.id);
+        legend.append(row.title, negateLabel);
         row.remove.type = 'button';
         const picker = createResourcePicker(
             (item) => edit({ type: 'conditionResource', index: row.index, resource: { itemKey: item.itemKey! } }, item),
@@ -255,15 +259,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         const resourceField = field(picker.choice, 'standing-order-condition-resource');
         resourceField.wrap.append(resourceField.text, picker.element, resourceField.error);
         const ratio = createRatioFields(() => row.index);
-        row.group.append(
-            row.legend,
-            kindField.wrap,
-            resourceField.wrap,
-            valueField.wrap,
-            ratio.wrap,
-            negateLabel,
-            row.remove
-        );
+        row.group.append(legend, kindField.wrap, resourceField.wrap, valueField.wrap, ratio.wrap, row.remove);
         row.kind.addEventListener('change', () =>
             edit({ type: 'conditionKind', index: row.index, kind: row.kind.value as ConditionKind })
         );
@@ -585,7 +581,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
                 const row = rows[index];
                 const idle = isIdleCpuCondition(condition.kind);
                 row.index = index;
-                row.legend.textContent = t('standingOrderCondition', { index: index + 1 });
+                row.title.textContent = t('standingOrderCondition', { index: index + 1 });
                 row.kindField.text.textContent = t('standingOrderConditionKind');
                 kinds.forEach(({ kind, label }, position) => {
                     const option = row.kind.options[position];
