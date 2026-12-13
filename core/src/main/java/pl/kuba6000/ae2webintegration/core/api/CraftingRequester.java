@@ -22,29 +22,11 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 public record CraftingRequester(@NotNull Source source, @Nullable PlayerIdentity player, @Nullable StableKey orderKey,
     @Nullable String orderName) {
 
-    /** Longest persisted standing order name, in characters; the crafting history column enforces it. */
-    public static final int MAX_ORDER_NAME_LENGTH = 128;
-
     public enum Source {
         PLAYER,
         AUTOMATION,
         WEB,
         STANDING_ORDER
-    }
-
-    public CraftingRequester {
-        boolean isOrder = source == Source.STANDING_ORDER;
-        if (isMissingOrPresent(source == Source.PLAYER, player) || isMissingOrPresent(isOrder, orderKey)
-            || isMissingOrPresent(isOrder, orderName)) {
-            throw new IllegalArgumentException("Requester identity does not match source " + source);
-        }
-        // Only what the history table accepts, so every stored requester loads; the name rules of an order are
-        // enforced where orders are created and edited.
-        if (orderName != null && (orderName.trim()
-            .isEmpty() || orderName.length() > MAX_ORDER_NAME_LENGTH)) {
-            throw new IllegalArgumentException(
-                "Standing order name must be 1 to " + MAX_ORDER_NAME_LENGTH + " characters");
-        }
     }
 
     public static @NotNull CraftingRequester player(@NotNull PlayerIdentity player) {
@@ -72,10 +54,5 @@ public record CraftingRequester(@NotNull Source source, @Nullable PlayerIdentity
         UUID otherUuid = other.player == null ? null : other.player.uuid;
         return source == other.source && Objects.equals(playerUuid, otherUuid)
             && Objects.equals(orderKey, other.orderKey);
-    }
-
-    /** A value that the source requires is absent, or one that it forbids is present. */
-    private static boolean isMissingOrPresent(boolean required, @Nullable Object value) {
-        return required == (value == null);
     }
 }

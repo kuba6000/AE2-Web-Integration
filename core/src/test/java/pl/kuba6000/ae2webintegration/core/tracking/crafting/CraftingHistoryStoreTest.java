@@ -40,6 +40,7 @@ import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldGridStore;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderValidator;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore;
@@ -272,7 +273,7 @@ class CraftingHistoryStoreTest {
     @Test
     void historyOfAStandingOrderWithAnOddButStorableNameStillLoads() throws Exception {
         StableKey grid = StableKey.random();
-        String longest = String.join("", Collections.nCopies(CraftingRequester.MAX_ORDER_NAME_LENGTH, "é"));
+        String longest = String.join("", Collections.nCopies(StandingOrderValidator.MAX_NAME_LENGTH, "é"));
         CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
         // Names an earlier version of the definition rules may have accepted: untrimmed, with control characters.
         CompletedCrafting job = new CompletedCrafting(

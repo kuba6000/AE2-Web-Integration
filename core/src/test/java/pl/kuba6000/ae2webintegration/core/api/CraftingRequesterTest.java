@@ -3,12 +3,10 @@ package pl.kuba6000.ae2webintegration.core.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static pl.kuba6000.ae2webintegration.core.CompatibilityTags.GSON;
 import static pl.kuba6000.ae2webintegration.core.utils.GSONUtils.GSON_BUILDER;
 
-import java.util.Collections;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Tag;
@@ -42,47 +40,6 @@ class CraftingRequesterTest {
             CraftingRequester.automation(), CraftingRequester.web() }) {
             assertNull(requester.orderKey());
             assertNull(requester.orderName());
-        }
-    }
-
-    @Test
-    void inconsistentSourceAndIdentityCombinationsCannotBeConstructed() {
-        for (CraftingRequester.Source source : new CraftingRequester.Source[] { CraftingRequester.Source.AUTOMATION,
-            CraftingRequester.Source.WEB }) {
-            assertFalse(rejected(source, null, null, null), source.name());
-            assertTrue(rejected(source, alice, null, null), source.name());
-            assertTrue(rejected(source, null, orderKey, "Order"), source.name());
-        }
-        assertTrue(rejected(CraftingRequester.Source.STANDING_ORDER, null, null, "Order"));
-        assertTrue(rejected(CraftingRequester.Source.STANDING_ORDER, null, orderKey, null));
-        assertTrue(rejected(CraftingRequester.Source.STANDING_ORDER, alice, orderKey, "Order"));
-        assertTrue(rejected(CraftingRequester.Source.PLAYER, alice, orderKey, "Order"));
-        assertTrue(rejected(CraftingRequester.Source.PLAYER, alice, null, "Order"));
-        assertTrue(rejected(CraftingRequester.Source.PLAYER, null, null, null));
-        assertFalse(rejected(CraftingRequester.Source.PLAYER, alice, null, null));
-        assertFalse(rejected(CraftingRequester.Source.STANDING_ORDER, null, orderKey, "Order"));
-    }
-
-    @Test
-    void orderNamesOnlyHaveToFitTheHistoryTable() {
-        String longest = String.join("", Collections.nCopies(CraftingRequester.MAX_ORDER_NAME_LENGTH, "x"));
-        assertEquals(
-            longest,
-            CraftingRequester.standingOrder(orderKey, longest)
-                .orderName());
-        // The rules for the names of orders are enforced where orders are created and edited; a name that history
-        // stored under any earlier rule must still load.
-        for (String name : new String[] { " padded", "padded ", "bad\nname", "bad\u0000name", "\té \u0001" }) {
-            assertEquals(
-                name,
-                CraftingRequester.standingOrder(orderKey, name)
-                    .orderName());
-        }
-        for (String name : new String[] { "", "   ", "\t\n", longest + "x" }) {
-            assertThrows(
-                IllegalArgumentException.class,
-                () -> CraftingRequester.standingOrder(orderKey, name),
-                "Name accepted: " + name);
         }
     }
 
@@ -151,15 +108,5 @@ class CraftingRequesterTest {
         assertFalse(
             CraftingRequester.standingOrder(orderKey, "Order")
                 .isSameRequester(CraftingRequester.web()));
-    }
-
-    private static boolean rejected(CraftingRequester.Source source, PlayerIdentity player, StableKey key,
-        String name) {
-        try {
-            new CraftingRequester(source, player, key, name);
-            return false;
-        } catch (IllegalArgumentException expected) {
-            return true;
-        }
     }
 }
