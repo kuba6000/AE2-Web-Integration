@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.core.standingorders;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -16,7 +17,7 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderCpuView.ActiveCraft;
+import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 
 /** Server-thread state of one order. The engine owns scheduling and all native operations. */
@@ -138,9 +139,8 @@ final class StandingOrderState {
 
     void stillCrafting(ActiveCraft craft, long now, long longRunningMillis) {
         disabledWhileCrafting = false;
-        if (craft.submittedAt() == 0) setStatus(StandingOrderStatus.WAITING_FOR_CRAFTING, null, now);
-        else if (now - craft.submittedAt() >= longRunningMillis)
-            setStatus(StandingOrderStatus.CRAFTING_LONG, null, now);
+        if (craft.submittedAt == 0) setStatus(StandingOrderStatus.WAITING_FOR_CRAFTING, null, now);
+        else if (now - craft.submittedAt >= longRunningMillis) setStatus(StandingOrderStatus.CRAFTING_LONG, null, now);
         else setStatus(StandingOrderStatus.CRAFTING, null, now);
     }
 
@@ -149,7 +149,7 @@ final class StandingOrderState {
         boolean finishedWhileDisabled = disabledWhileCrafting;
         disabledWhileCrafting = false;
         activeCraft = null;
-        long cooldown = finishedWhileDisabled || craft.submittedAt() == 0 ? 0 : SECONDS.toMillis(cooldownSeconds);
+        long cooldown = finishedWhileDisabled || craft.submittedAt == 0 ? 0 : SECONDS.toMillis(cooldownSeconds);
         cooldownUntil = now + cooldown;
         setStatus(cooldown > 0 ? StandingOrderStatus.COOLDOWN : StandingOrderStatus.IDLE, null, now);
         return finishedWhileDisabled;
@@ -207,7 +207,7 @@ final class StandingOrderState {
     /** An order can have just one scheduled wakeup, owned by its current status. */
     long deadline(long longRunningMillis) {
         return switch (status) {
-            case CRAFTING -> activeCraft == null ? 0 : activeCraft.submittedAt() + longRunningMillis;
+            case CRAFTING -> activeCraft == null ? 0 : activeCraft.submittedAt + longRunningMillis;
             case COOLDOWN -> cooldownUntil;
             case BLOCKED_MISSING, SUBMIT_FAILED -> backoffUntil;
             default -> 0;
@@ -236,8 +236,34 @@ final class StandingOrderState {
             changedAt,
             lastSubmittedAmount,
             nextCheck,
-            craft == null ? 0 : craft.submittedAt(),
-            craft == null ? null : craft.cpuKey());
+            craft == null ? 0 : craft.submittedAt,
+            craft == null ? null : craft.cpuKey);
+    }
+
+    static final class ActiveCraft {
+
+        final WeakReference<ICraftingCPUCluster> cpu;
+        final @Nullable StableKey cpuKey;
+        /** Zero for a job observed on the network without a submission by this order. */
+        final long submittedAt;
+        boolean completionReported;
+
+        ActiveCraft(@Nullable ICraftingCPUCluster cpu, @Nullable StableKey cpuKey, long submittedAt) {
+            this.cpu = new WeakReference<>(cpu);
+            this.cpuKey = cpuKey;
+            this.submittedAt = submittedAt;
+        }
+
+        /** Without a unique CPU, any completion of this output requires a fresh check. */
+        boolean detach(ICraftingCPUCluster ended) {
+            if (completionReported) return false;
+            ICraftingCPUCluster followed = cpu.get();
+            if (followed == null) return true;
+            if (followed != ended) return false;
+            completionReported = true;
+            cpu.clear();
+            return true;
+        }
     }
 
     /** Why an order has its status, as published in the snapshot. */

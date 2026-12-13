@@ -937,11 +937,13 @@ class StandingOrderEngineTest extends GridTestScope {
         int cpuReads = grid.cpuReads;
         int emitterQueries = grid.emitterQueries;
         tick(MINUTE);
+        int recipeQueries = grid.recipeQueries; // The stock sample itself reads craftability.
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
         assertEquals(IDLE, status(order));
         assertEquals(StandingOrderReason.NOTHING_TO_ORDER, snapshot(order).reason());
         assertEquals(cpuReads, grid.cpuReads);
+        assertEquals(recipeQueries, grid.recipeQueries);
         assertEquals(emitterQueries, grid.emitterQueries);
         assertTrue(grid.submissions.isEmpty());
     }
@@ -1791,6 +1793,29 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(now + 30_000, snapshot(order).nextCheckAt());
     }
 
+    @Test
+    void losingTheCpuListAfterAcceptanceCannotTurnASubmissionIntoAFailure() {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.onSubmit = () -> {
+            cpu.craft("so-plastic");
+            grid.cpuListUnavailable = true;
+        };
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(1000);
+        assertEquals(64, snapshot(order).lastSubmittedAmount());
+        assertEquals(CRAFTING, status(order));
+        assertNull(snapshot(order).activeCpuKey());
+        grid.cpuListUnavailable = false;
+        tick(MINUTE);
+        assertEquals(1, grid.submissions.size());
+        assertEquals(1, grid.calculations.size());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void reEnablingAfterCompletionRequiresFreshStockAndSkipsCooldown(boolean replacementJob) {
@@ -1862,6 +1887,10 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void enablingAnOrderOnAScheduledSampleUsesThatSameRead() {
+        long[] nanos = { 0 };
+        clock = () -> nanos[0] += 2_000_000;
+        engine.close();
+        engine = newEngine();
         GridPersistentData data = GRID_IDENTITIES.getPersistentData(gridKey);
         assertNotNull(data);
         data.getSettings()
@@ -1891,9 +1920,12 @@ class StandingOrderEngineTest extends GridTestScope {
         engine.jobEnded(grid, cpu);
         cpu.finish();
         grid.stock("so-plastic", 1200);
+        post("First in queue", below("so-plastic", 1), fixed("so-plastic", 1));
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
         engine.applyPosted(now + MINUTE);
         tick(MINUTE);
+        assertEquals(DISABLED, status(order), "The first order spent the tick budget");
+        tick(50);
         assertEquals(IDLE, status(order));
         tick(1000);
         assertEquals(3, grid.storageReads);
@@ -1997,9 +2029,13 @@ class StandingOrderEngineTest extends GridTestScope {
             assertEquals(CALCULATING, status(posted.get(completed + 1)));
             assertEquals(queries + 1, grid.emitterQueries, "Only the next slot holder needs native guards");
         }
-        // All seven failed calculations have the same retry deadline. The eighth still holds the slot.
+        // Removing one of seven identical deadlines must leave all six other retries intact.
+        StableKey deleted = posted.get(0);
+        engine.postDeletion(gridKey, deleted);
         engineTick(30_000);
-        for (int index = 0; index < posted.size() - 1; index++) assertEquals(QUEUED, status(posted.get(index)));
+        assertNull(engine.snapshot(deleted));
+        for (int index = 1; index < posted.size() - 1; index++) assertEquals(QUEUED, status(posted.get(index)));
+        assertEquals(8, grid.calculations.size(), "The eighth order still holds the slot");
     }
 
     @Test
@@ -2822,7 +2858,9 @@ class StandingOrderEngineTest extends GridTestScope {
         private @Nullable String submitError;
         private boolean failReads;
         private int storageReads;
+        private boolean cpuListUnavailable;
         private int cpuReads;
+        private int recipeQueries;
         private int emitterQueries;
         private int pathingProbes;
         private @Nullable StorageCapture capture;
@@ -2874,6 +2912,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
         @Override
         public boolean web$isCurrentlyCraftable(IAEKey key) {
+            recipeQueries++;
             return craftable.contains(key);
         }
 
@@ -2891,6 +2930,7 @@ class StandingOrderEngineTest extends GridTestScope {
         @Override
         public Set<ICraftingCPUCluster> web$getCPUs() {
             cpuReads++;
+            if (cpuListUnavailable) throw new IllegalStateException("CPU list unavailable");
             return new LinkedHashSet<>(cpus);
         }
 

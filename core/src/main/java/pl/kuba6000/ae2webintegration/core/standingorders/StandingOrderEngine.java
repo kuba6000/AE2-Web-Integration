@@ -51,7 +51,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingPlanSummaryEntry;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderCpuView.ActiveCraft;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderState.ActiveCraft;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderState.Cause;
 import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -686,8 +686,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         ActiveCraft craft, long now) {
         StableKey resource = definition.action()
             .resource();
-        ICraftingCPUCluster followed = craft.cpu()
-            .get();
+        ICraftingCPUCluster followed = craft.cpu.get();
         if (followed != null && followed.web$isValidForGrid(live)
             && followed.web$isBusy()
             && resource.equals(StandingOrderCpuView.finalOutput(followed))) {
@@ -695,14 +694,14 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         // An observer may be waiting for several CPUs. A submitted job belongs to its original CPU only.
-        if (craft.submittedAt() == 0 && waitForExistingCraft(order, cpuView(grid, live), resource, now)) return;
+        if (craft.submittedAt == 0 && waitForExistingCraft(order, cpuView(grid, live), resource, now)) return;
         boolean disabledWhileCrafting = order.finishCraft(craft, definition.cooldownSeconds(), now);
-        // A job that ended while its order was off has no cooldown to serve; only the stale-data guard applies, and
-        // the read it waits for is asked for instead of left to the next sample.
-        if (grid.baseline == null || grid.baseline.observedAt < now) {
+        // The completion callback already fenced the output until the next sample. Do not reinstate
+        // that fence if evaluation ran out of budget and resumed after the sample arrived.
+        if (grid.baseline == null || !craft.completionReported && grid.baseline.observedAt < now) {
             grid.finishedOutputs.add(resource);
-            if (disabledWhileCrafting) coordinator.requestStockRead(grid.key);
         }
+        if (disabledWhileCrafting && grid.finishedOutputs.contains(resource)) coordinator.requestStockRead(grid.key);
         start(order, grid, live, definition, null, now);
     }
 
@@ -883,14 +882,20 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
         // The submission changed the CPUs; later orders of this tick must not count on the earlier picture.
         cpuViews.remove(order.grid);
-        if (target == null) cpus = cpuView(grids.get(order.grid), live);
-        order.submitted(
-            cpus.submittedCraft(
+        ActiveCraft craft;
+        try {
+            if (target == null) cpus = cpuView(grids.get(order.grid), live);
+            craft = cpus.submittedCraft(
                 definition.action()
                     .resource(),
                 target,
-                now),
-            now);
+                now);
+        } catch (RuntimeException unavailable) {
+            // AE2 already accepted the job. A failed CPU lookup cannot undo the submission.
+            LOG.warn("Cannot identify the CPU for standing order {}", order.key, unavailable);
+            craft = new ActiveCraft(target, null, now);
+        }
+        order.submitted(craft, now);
     }
 
     private boolean waitForExistingCraft(StandingOrderState order, StandingOrderCpuView cpus, StableKey resource,

@@ -1,6 +1,5 @@
 package pl.kuba6000.ae2webintegration.core.standingorders;
 
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,30 +8,16 @@ import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import com.github.bsideup.jabel.Desugar;
-
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderState.ActiveCraft;
 
 /** The CPUs of one network. Shared until the tick ends or a successful submission changes the pool. */
 final class StandingOrderCpuView {
-
-    /** A zero submission time identifies a job seen on the network without a submission by this order. */
-    @Desugar
-    record ActiveCraft(WeakReference<ICraftingCPUCluster> cpu, @Nullable StableKey cpuKey, long submittedAt) {
-
-        /** Without a unique CPU, any completion of this output requires a fresh check. */
-        boolean detach(ICraftingCPUCluster ended) {
-            ICraftingCPUCluster followed = cpu.get();
-            if (followed != null && followed != ended) return false;
-            cpu.clear();
-            return true;
-        }
-    }
 
     /** A null value means that several CPUs are making the same output. */
     private final Map<StableKey, ICraftingCPUCluster> finalOutputs = new HashMap<>();
@@ -120,7 +105,7 @@ final class StandingOrderCpuView {
     private ActiveCraft activeCraft(@Nullable ICraftingCPUCluster cpu, long submittedAt) {
         StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
         StableKey link = cpuKey != null && byKey.get(cpuKey) == cpu ? cpuKey : null;
-        return new ActiveCraft(new WeakReference<>(cpu), link, submittedAt);
+        return new ActiveCraft(cpu, link, submittedAt);
     }
 
     private static boolean acceptsPlayerOrder(ICraftingCPUCluster cpu, @Nullable CpuSelectionMode mode) {
