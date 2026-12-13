@@ -245,7 +245,10 @@ class StandingOrderEditorTest extends GridTestScope {
                 current -> updated,
                 ignored -> fail("Changing only scalar fields needs no descriptors"),
                 true));
-        assertEquals(updated, ((StandingOrderStore.Valid) store.get(grid, created.key())).definition());
+        StandingOrderStore.Valid stored = assertInstanceOf(
+            StandingOrderStore.Valid.class,
+            store.get(grid, created.key()));
+        assertEquals(updated, stored.definition());
     }
 
     @Test

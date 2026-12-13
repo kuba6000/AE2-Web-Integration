@@ -133,6 +133,8 @@ public final class HttpBindingProcessor extends AbstractProcessor {
                     .addModifiers(PRIVATE)
                     .build());
         Map<Shape, String> shapes = new LinkedHashMap<>();
+        Shape sharedInput = jsonInput ? new Shape(owner, null) : null;
+        if (sharedInput != null) shapes.put(sharedInput, "validate");
         MethodSpec.Builder bind = MethodSpec.methodBuilder("bind")
             .addModifiers(PUBLIC, STATIC)
             .addParameter(ClassName.get(owner), "target")
@@ -190,8 +192,7 @@ public final class HttpBindingProcessor extends AbstractProcessor {
                     .endControlFlow();
             }
         }
-        if (jsonInput) shapes.put(new Shape(owner, null), "validate");
-        else companion.addMethod(bind.build());
+        if (!jsonInput) companion.addMethod(bind.build());
         if (endpoint) {
             FieldSpec binding = endpointBinding(owner);
             companion.addField(binding)
@@ -209,7 +210,8 @@ public final class HttpBindingProcessor extends AbstractProcessor {
         }
         List<Shape> pending = new ArrayList<>(shapes.keySet());
         for (int shapeIndex = 0; shapeIndex < pending.size(); shapeIndex++) {
-            companion.addMethod(shapeValidator(pending.get(shapeIndex), shapes, jsonInput && shapeIndex == 0));
+            Shape shape = pending.get(shapeIndex);
+            companion.addMethod(shapeValidator(shape, shapes, shape.equals(sharedInput)));
             pending = new ArrayList<>(shapes.keySet());
         }
         JavaFile.builder(name.packageName(), companion.build())

@@ -192,10 +192,10 @@ class HttpBindingProcessorTest {
     }
 
     @Test
-    void generatedBodyBindingValidatesListsOfRecursiveObjectsAtEveryLevel() throws Exception {
+    void sharedJsonInputValidatesListsOfRecursiveObjectsAtEveryLevel() throws Exception {
         assertCompiles(
             "  @Body Node root;\n"
-                + "  public static final class Node { @NotNull String type; @OptionalInput List<Node> children; @OptionalInput Node child; }\n"
+                + "  @JsonInput public static final class Node { @NotNull String type; @OptionalInput List<Node> children; @OptionalInput Node child; }\n"
                 + "  public int children() { return root.children == null ? -1 : root.children.size(); }");
         try (URLClassLoader loader = new URLClassLoader(
             new URL[] { directory.toUri()
@@ -434,6 +434,7 @@ class HttpBindingProcessorTest {
                     "import org.jetbrains.annotations.NotNull;",
                     "import pl.kuba6000.ae2webintegration.core.http.contract.*;",
                     "import pl.kuba6000.ae2webintegration.core.http.InputValues;",
+                    "import pl.kuba6000.ae2webintegration.core.json.JsonInput;",
                     "import pl.kuba6000.ae2webintegration.core.json.JsonProjection;",
                     "import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;",
                     "@Endpoint(method=HttpMethod.GET,path=\"/api/example\")",

@@ -12,9 +12,7 @@ import com.google.common.collect.ImmutableList;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 
 /**
- * When a standing order acts. The implementations below are the complete set; the validator and JSON mapping handle
- * each
- * of them explicitly.
+ * The validator and JSON mapping handle every condition declared here.
  */
 public interface Condition {
 
