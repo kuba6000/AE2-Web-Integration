@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.math.BigDecimal;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -20,8 +22,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
@@ -32,13 +39,15 @@ import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
 import pl.kuba6000.ae2webintegration.core.http.contract.Authentication;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.icons.GetIconPage;
-import pl.kuba6000.ae2webintegration.core.json.StrictJson;
 import pl.kuba6000.ae2webintegration.core.live.LiveEventsRequest;
 
 /** Complete method/path dispatch with bounded JSON input and explicit request execution threads. */
 public final class ApiRouter implements HttpHandler {
 
     private static final Logger LOG = LogManager.getLogger("ae2webintegration");
+    // A guarded edit can nest nine containers: the body, expected, four condition levels and three group lists.
+    // Leave room for the validator to report overly deep trees.
+    private static final int MAX_NESTING = 16;
 
     @Desugar
     private record Route(HttpBinding binding, String[] segments) {}
@@ -233,11 +242,54 @@ public final class ApiRouter implements HttpHandler {
         } catch (CharacterCodingException exception) {
             throw new InvalidInput(ApiStatus.BAD_PARAM);
         }
-        try {
-            return StrictJson.readObject(json);
-        } catch (JsonParseException invalid) {
+        // Read scalar inputs and bounded nested configuration objects strictly: old Gson's
+        // convenience parsers turn leniency on and otherwise accept forms such as {count:7}.
+        try (JsonReader reader = new JsonReader(new StringReader(json))) {
+            JsonObject object = readObject(reader, 0);
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw new InvalidInput(ApiStatus.BAD_PARAM);
+            return object;
+        } catch (IOException | IllegalStateException | IllegalArgumentException exception) {
             throw new InvalidInput(ApiStatus.BAD_PARAM);
         }
+    }
+
+    /** Bounded objects retain duplicate-key rejection at every nested configuration level. */
+    private static JsonObject readObject(JsonReader reader, int depth) throws IOException, InvalidInput {
+        if (depth >= MAX_NESTING) throw new InvalidInput(ApiStatus.BAD_PARAM);
+        JsonObject object = new JsonObject();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String name = reader.nextName();
+            if (object.has(name)) throw new InvalidInput(ApiStatus.BAD_PARAM);
+            object.add(name, readValue(reader, depth));
+        }
+        reader.endObject();
+        return object;
+    }
+
+    private static JsonArray readArray(JsonReader reader, int depth) throws IOException, InvalidInput {
+        if (depth >= MAX_NESTING) throw new InvalidInput(ApiStatus.BAD_PARAM);
+        JsonArray array = new JsonArray();
+        reader.beginArray();
+        while (reader.hasNext()) array.add(readValue(reader, depth));
+        reader.endArray();
+        return array;
+    }
+
+    /** Containers count toward the nesting bound; the typed binding decides which members may be lists. */
+    private static JsonElement readValue(JsonReader reader, int depth) throws IOException, InvalidInput {
+        return switch (reader.peek()) {
+            case BEGIN_OBJECT -> readObject(reader, depth + 1);
+            case BEGIN_ARRAY -> readArray(reader, depth + 1);
+            case STRING -> new JsonPrimitive(reader.nextString());
+            case BOOLEAN -> new JsonPrimitive(reader.nextBoolean());
+            case NUMBER -> new JsonPrimitive(new BigDecimal(reader.nextString()));
+            case NULL -> {
+                reader.nextNull();
+                yield JsonNull.INSTANCE;
+            }
+            default -> throw new InvalidInput(ApiStatus.BAD_PARAM);
+        };
     }
 
     private static final class InvalidInput extends Exception {

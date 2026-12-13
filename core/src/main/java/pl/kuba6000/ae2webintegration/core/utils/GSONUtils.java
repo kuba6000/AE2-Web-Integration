@@ -36,7 +36,7 @@ public class GSONUtils {
         return createStorageBuilder().serializeNulls();
     }
 
-    /** Stored input objects omit unused optional fields, as required by the same JSON shape on read. */
+    /** Use the shared adapters but omit unused optional fields from stored objects. */
     public static GsonBuilder createStorageBuilder() {
         return new GsonBuilder().registerTypeAdapterFactory(new TypeAdapterFactory() {
 

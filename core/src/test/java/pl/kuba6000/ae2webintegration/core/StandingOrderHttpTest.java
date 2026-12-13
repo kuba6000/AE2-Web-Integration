@@ -1190,6 +1190,7 @@ class StandingOrderHttpTest {
             platesBelow("A").replace("\"amount\":100", "\"amount\":1.5"),
             platesBelow("A").replace("\"enabled\":true", "\"enabled\":null"),
             platesBelow("A").replace("\"cooldownSeconds\":30", "\"cooldownSeconds\":30,\"extra\":1"),
+            platesBelow("A").replace("\"maxBatch\":500", "\"maxBatch\":500,\"extra\":1"),
             platesBelow("A").replace(key(plate), "not-a-key"),
             platesBelow("A").replace("\"children\":[{", "\"children\":[7,{"),
             platesBelow("A").replace("\"type\":\"any\"", "\"type\":5") }) {

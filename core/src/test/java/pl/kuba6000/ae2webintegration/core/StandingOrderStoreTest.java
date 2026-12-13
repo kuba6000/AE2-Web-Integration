@@ -442,24 +442,25 @@ class StandingOrderStoreTest extends GridTestScope {
     }
 
     @Test
-    void damagedRulesCannotSilentlyChangeTheCraftOrHideOtherOrders() throws Exception {
+    void storedRulesIgnoreExtraFieldsAndIsolateUnreadableOrders() throws Exception {
         open();
         StandingOrderStore.Valid good = store.create(grid, WebPrincipal.admin(), full(), descriptions());
         StandingOrderStore.Valid order = store
             .create(grid, WebPrincipal.admin(), simple("Broken", PLATE), descriptions());
-        String action = scalar("SELECT action_json FROM standing_orders WHERE order_key = '" + order.key() + "'");
+        String where = " WHERE order_key = '" + order.key() + "'";
+        String action = scalar("SELECT action_json FROM standing_orders" + where);
+        String extended = action.replace("\"batch\":64", "\"batch\":64,\"extra\":1");
+        assertNotEquals(action, extended);
+        execute("UPDATE standing_orders SET action_json = '" + extended + "'" + where);
+        assertEquals(order, store.get(grid, order.key()));
+
         for (String invalid : Arrays.asList(
-            action.replace("\"lightMode\":false,", ""),
-            action.replace("\"ignoreMissing\":false", "\"ignoreMissing\":\"true\""),
-            action.replace("\"batch\":64", "\"batch\":32,\"batch\":64"),
+            "null",
             action.replace("\"batch\":64", "\"batch\":1.5"),
-            action.replace("\"batch\":64", "\"batch\":9223372036854775808"),
-            action.replace("\"batch\":64", "\"batch\":64,\"extra\":1"),
             action.replace(PLATE.toString(), "bad-key"),
             action + "{}")) {
             assertNotEquals(action, invalid);
-            execute(
-                "UPDATE standing_orders SET action_json = '" + invalid + "' WHERE order_key = '" + order.key() + "'");
+            execute("UPDATE standing_orders SET action_json = '" + invalid + "'" + where);
             List<StandingOrderStore.Entry> orders = store.list(grid);
             assertEquals(good, orders.get(0));
             assertEquals(
@@ -468,13 +469,21 @@ class StandingOrderStoreTest extends GridTestScope {
                     .reason(),
                 invalid);
         }
+        execute("UPDATE standing_orders SET action_json = '{}'" + where);
+        assertEquals(
+            Reason.MISSING_FIELD,
+            invalid(store.get(grid, order.key())).failure()
+                .reason());
         execute(
-            "UPDATE standing_orders SET trigger_json = '{\"type\":\"idleCpusAtLeast\",\"count\":0}', "
-                + "action_json = '"
+            "UPDATE standing_orders SET trigger_json = '{\"type\":\"all\",\"children\":[null]}', action_json = '"
                 + action
-                + "' WHERE order_key = '"
-                + order.key()
-                + "'");
+                + "'"
+                + where);
+        assertEquals(
+            Reason.MISSING_FIELD,
+            invalid(store.get(grid, order.key())).failure()
+                .reason());
+        execute("UPDATE standing_orders SET trigger_json = '{\"type\":\"idleCpusAtLeast\",\"count\":0}'" + where);
         assertEquals(
             Reason.IDLE_CPU_COUNT_OUT_OF_RANGE,
             invalid(store.get(grid, order.key())).failure()

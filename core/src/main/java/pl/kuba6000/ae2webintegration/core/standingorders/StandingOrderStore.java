@@ -20,14 +20,12 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
 import pl.kuba6000.ae2webintegration.core.WebPrincipal;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.json.StrictJson;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
@@ -403,15 +401,12 @@ public final class StandingOrderStore {
         StandingOrderJson.Condition trigger;
         StandingOrderJson.Action action;
         try {
-            JsonObject triggerJson = StrictJson.readObject(rows.getString("trigger_json"));
-            JsonObject actionJson = StrictJson.readObject(rows.getString("action_json"));
-            StandingOrderJson_Condition_JsonInput.validate(triggerJson);
-            StandingOrderJson_Action_JsonInput.validate(actionJson);
-            trigger = GSON.fromJson(triggerJson, StandingOrderJson.Condition.class);
-            action = GSON.fromJson(actionJson, StandingOrderJson.Action.class);
+            trigger = GSON.fromJson(rows.getString("trigger_json"), StandingOrderJson.Condition.class);
+            action = GSON.fromJson(rows.getString("action_json"), StandingOrderJson.Action.class);
         } catch (JsonParseException | IllegalArgumentException invalid) {
             throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
         }
+        if (trigger == null || action == null) throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
         StandingOrderDefinition definition = StandingOrderMapping.decode(
             new StandingOrderJson.Definition(
                 rows.getString("name"),

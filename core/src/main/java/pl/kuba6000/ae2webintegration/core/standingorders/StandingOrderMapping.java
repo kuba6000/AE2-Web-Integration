@@ -64,9 +64,10 @@ public final class StandingOrderMapping {
             json(definition.action()));
     }
 
-    private static Condition condition(StandingOrderJson.Condition input, String path)
+    private static Condition condition(@Nullable StandingOrderJson.Condition value, String path)
         throws InvalidStandingOrderException {
-        Condition result = switch (input.type()) {
+        StandingOrderJson.Condition input = required(value, path);
+        Condition result = switch (required(input.type(), path + ".type")) {
             case "stockAtLeast" -> new Condition.StockAtLeast(
                 required(input.resource(), path + ".resource"),
                 required(input.amount(), path + ".amount"));
@@ -79,7 +80,7 @@ public final class StandingOrderMapping {
             case "idleCpusAtLeast" -> new Condition.IdleCpusAtLeast(required(input.count(), path + ".count"));
             case "all" -> new Condition.All(conditions(required(input.children(), path + ".children"), path));
             case "any" -> new Condition.Any(conditions(required(input.children(), path + ".children"), path));
-            case "not" -> new Condition.Not(condition(required(input.child(), path + ".child"), path + ".child"));
+            case "not" -> new Condition.Not(condition(input.child(), path + ".child"));
             default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".type");
         };
         boolean stock = result instanceof Condition.StockAtLeast;
@@ -107,26 +108,28 @@ public final class StandingOrderMapping {
 
     private static CraftAction action(StandingOrderJson.Action input, String path)
         throws InvalidStandingOrderException {
+        StableKey resource = required(input.resource(), path + ".resource");
         AmountPolicy amount = amount(input.amount(), path + ".amount");
-        CraftingOptions options = new CraftingOptions(
-            input.options()
-                .lightMode(),
-            input.options()
-                .ignoreMissing());
-        StandingOrderJson.Cpu cpu = input.cpu();
-        CpuTarget target = switch (cpu.type()) {
+        StandingOrderJson.Options options = required(input.options(), path + ".options");
+        StandingOrderJson.Cpu cpu = required(input.cpu(), path + ".cpu");
+        CpuTarget target = switch (required(cpu.type(), path + ".cpu.type")) {
             case "any" -> CpuTarget.any();
             case "machine", "machineOnly" -> CpuTarget.machines();
             case "specific" -> CpuTarget.specific(required(cpu.key(), path + ".cpu.key"));
             default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".cpu.type");
         };
         unexpected(cpu.key(), target.cpu() != null, path + ".cpu.key");
-        return new CraftAction(input.resource(), amount, options, target);
+        return new CraftAction(
+            resource,
+            amount,
+            new CraftingOptions(options.lightMode(), options.ignoreMissing()),
+            target);
     }
 
-    private static AmountPolicy amount(StandingOrderJson.Amount input, String path)
+    private static AmountPolicy amount(@Nullable StandingOrderJson.Amount value, String path)
         throws InvalidStandingOrderException {
-        AmountPolicy result = switch (input.type()) {
+        StandingOrderJson.Amount input = required(value, path);
+        AmountPolicy result = switch (required(input.type(), path + ".type")) {
             case "fixed" -> new AmountPolicy.Fixed(required(input.batch(), path + ".batch"));
             case "fillToRatio" -> new AmountPolicy.FillToRatio(
                 ratio(input.reference(), input.numerator(), input.denominator(), path),

@@ -9,7 +9,6 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.http.contract.OptionalInput;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.json.JsonInput;
 
 /**
  * HTTP and SQLite share the condition and action objects. Requests and stored JSON omit fields
@@ -104,7 +103,6 @@ public final class StandingOrderJson {
      * @example amount 1000
      */
     @Desugar
-    @JsonInput
     public record Condition(@NotNull String type, @OptionalInput @Nullable StableKey resource,
         @OptionalInput @Nullable Long amount, @OptionalInput @Nullable Long count,
         @OptionalInput @Nullable List<Condition> children, @OptionalInput @Nullable Condition child,
@@ -126,7 +124,6 @@ public final class StandingOrderJson {
      * @param cpu      crafting CPU selection
      */
     @Desugar
-    @JsonInput
     public record Action(@NotNull StableKey resource, @NotNull Amount amount, @NotNull Options options,
         @NotNull Cpu cpu) {}
 
