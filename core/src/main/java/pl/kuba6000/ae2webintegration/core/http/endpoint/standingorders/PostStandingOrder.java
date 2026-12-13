@@ -11,9 +11,9 @@ import pl.kuba6000.ae2webintegration.core.http.contract.Body;
 import pl.kuba6000.ae2webintegration.core.http.contract.Endpoint;
 import pl.kuba6000.ae2webintegration.core.http.contract.HttpMethod;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderData;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderJson;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 
 /**
@@ -65,7 +65,7 @@ public final class PostStandingOrder extends StandingOrderRequest {
 
     @Body
     @NotNull
-    StandingOrderJson.Definition input;
+    StandingOrderData.Definition input;
 
     @Override
     public void handle() {

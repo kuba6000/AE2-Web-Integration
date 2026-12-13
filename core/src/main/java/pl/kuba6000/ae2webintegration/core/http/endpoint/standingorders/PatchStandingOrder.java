@@ -14,8 +14,8 @@ import pl.kuba6000.ae2webintegration.core.http.contract.HttpMethod;
 import pl.kuba6000.ae2webintegration.core.http.contract.PathParam;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderData;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderJson;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 
 /**
@@ -77,7 +77,7 @@ public final class PatchStandingOrder extends StandingOrderRequest {
     StableKey orderKey;
     @Body
     @NotNull
-    StandingOrderJson.Changes input;
+    StandingOrderData.Changes input;
 
     @Override
     public void handle() {

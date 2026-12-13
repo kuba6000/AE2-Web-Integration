@@ -15,7 +15,7 @@ public final class StandingOrderMapping {
 
     private StandingOrderMapping() {}
 
-    public static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderJson.Definition body)
+    public static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderData.Definition body)
         throws InvalidStandingOrderException {
         return new StandingOrderDefinition(
             body.name(),
@@ -26,7 +26,7 @@ public final class StandingOrderMapping {
     }
 
     public static boolean matches(@NotNull StandingOrderDefinition current,
-        @NotNull StandingOrderJson.Expected expected) throws InvalidStandingOrderException {
+        @NotNull StandingOrderData.Expected expected) throws InvalidStandingOrderException {
         return (expected.name() == null || expected.name()
             .equals(current.name())) && (expected.enabled() == null || expected.enabled() == current.enabled())
             && (expected.cooldownSeconds() == null || expected.cooldownSeconds() == current.cooldownSeconds())
@@ -37,10 +37,10 @@ public final class StandingOrderMapping {
 
     /** An unreadable order has no members to keep, so the caller must supply a complete definition. */
     public static @NotNull StandingOrderDefinition merge(@Nullable StandingOrderDefinition current,
-        @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
+        @NotNull StandingOrderData.Changes changes) throws InvalidStandingOrderException {
         if (current == null) {
             return decode(
-                new StandingOrderJson.Definition(
+                new StandingOrderData.Definition(
                     required(changes.name(), "name"),
                     required(changes.enabled(), "enabled"),
                     required(changes.cooldownSeconds(), "cooldownSeconds"),
@@ -55,8 +55,8 @@ public final class StandingOrderMapping {
             changes.cooldownSeconds() != null ? changes.cooldownSeconds() : current.cooldownSeconds());
     }
 
-    public static @NotNull StandingOrderJson.Definition encode(@NotNull StandingOrderDefinition definition) {
-        return new StandingOrderJson.Definition(
+    public static @NotNull StandingOrderData.Definition encode(@NotNull StandingOrderDefinition definition) {
+        return new StandingOrderData.Definition(
             definition.name(),
             definition.enabled(),
             definition.cooldownSeconds(),
@@ -64,9 +64,9 @@ public final class StandingOrderMapping {
             json(definition.action()));
     }
 
-    private static Condition condition(@Nullable StandingOrderJson.Condition value, String path)
+    private static Condition condition(@Nullable StandingOrderData.Condition value, String path)
         throws InvalidStandingOrderException {
-        StandingOrderJson.Condition input = required(value, path);
+        StandingOrderData.Condition input = required(value, path);
         Condition result = switch (required(input.type(), path + ".type")) {
             case "stockAtLeast" -> new Condition.StockAtLeast(
                 required(input.resource(), path + ".resource"),
@@ -97,7 +97,7 @@ public final class StandingOrderMapping {
         return result;
     }
 
-    private static List<Condition> conditions(List<StandingOrderJson.Condition> children, String path)
+    private static List<Condition> conditions(List<StandingOrderData.Condition> children, String path)
         throws InvalidStandingOrderException {
         List<Condition> result = new ArrayList<>(children.size());
         for (int index = 0; index < children.size(); index++) {
@@ -106,12 +106,12 @@ public final class StandingOrderMapping {
         return result;
     }
 
-    private static CraftAction action(StandingOrderJson.Action input, String path)
+    private static CraftAction action(StandingOrderData.Action input, String path)
         throws InvalidStandingOrderException {
         StableKey resource = required(input.resource(), path + ".resource");
         AmountPolicy amount = amount(input.amount(), path + ".amount");
-        StandingOrderJson.Options options = required(input.options(), path + ".options");
-        StandingOrderJson.Cpu cpu = required(input.cpu(), path + ".cpu");
+        StandingOrderData.Options options = required(input.options(), path + ".options");
+        StandingOrderData.Cpu cpu = required(input.cpu(), path + ".cpu");
         CpuTarget target = switch (required(cpu.type(), path + ".cpu.type")) {
             case "any" -> CpuTarget.any();
             case "machine", "machineOnly" -> CpuTarget.machines();
@@ -126,9 +126,9 @@ public final class StandingOrderMapping {
             target);
     }
 
-    private static AmountPolicy amount(@Nullable StandingOrderJson.Amount value, String path)
+    private static AmountPolicy amount(@Nullable StandingOrderData.Amount value, String path)
         throws InvalidStandingOrderException {
-        StandingOrderJson.Amount input = required(value, path);
+        StandingOrderData.Amount input = required(value, path);
         AmountPolicy result = switch (required(input.type(), path + ".type")) {
             case "fixed" -> new AmountPolicy.Fixed(required(input.batch(), path + ".batch"));
             case "fillToRatio" -> new AmountPolicy.FillToRatio(
@@ -172,9 +172,9 @@ public final class StandingOrderMapping {
         if (value != null && !allowed) throw new InvalidStandingOrderException(Reason.UNKNOWN_FIELD, path);
     }
 
-    private static StandingOrderJson.Condition json(Condition condition) {
+    private static StandingOrderData.Condition json(Condition condition) {
         if (condition instanceof Condition.StockAtLeast atLeast) {
-            return new StandingOrderJson.Condition(
+            return new StandingOrderData.Condition(
                 "stockAtLeast",
                 atLeast.resource(),
                 atLeast.amount(),
@@ -183,7 +183,7 @@ public final class StandingOrderMapping {
                 null);
         } else if (condition instanceof Condition.StockRatioAtLeast compared) {
             StockRatio ratio = compared.ratio();
-            return new StandingOrderJson.Condition(
+            return new StandingOrderData.Condition(
                 "stockRatioAtLeast",
                 compared.resource(),
                 null,
@@ -194,7 +194,7 @@ public final class StandingOrderMapping {
                 ratio.numerator(),
                 ratio.denominator());
         } else if (condition instanceof Condition.IdleCpusAtLeast idle) {
-            return new StandingOrderJson.Condition(
+            return new StandingOrderData.Condition(
                 idle.playerOnly() ? "idlePlayerCpusAtLeast" : "idleCpusAtLeast",
                 null,
                 null,
@@ -202,37 +202,37 @@ public final class StandingOrderMapping {
                 null,
                 null);
         } else if (condition instanceof Condition.All all) {
-            return new StandingOrderJson.Condition("all", null, null, null, children(all.children()), null);
+            return new StandingOrderData.Condition("all", null, null, null, children(all.children()), null);
         } else if (condition instanceof Condition.Any any) {
-            return new StandingOrderJson.Condition("any", null, null, null, children(any.children()), null);
+            return new StandingOrderData.Condition("any", null, null, null, children(any.children()), null);
         } else if (condition instanceof Condition.Not not) {
-            return new StandingOrderJson.Condition("not", null, null, null, null, json(not.child()));
+            return new StandingOrderData.Condition("not", null, null, null, null, json(not.child()));
         }
         throw new IllegalStateException("Unsupported condition " + condition.getClass());
     }
 
-    private static List<StandingOrderJson.Condition> children(List<Condition> children) {
-        List<StandingOrderJson.Condition> result = new ArrayList<>(children.size());
+    private static List<StandingOrderData.Condition> children(List<Condition> children) {
+        List<StandingOrderData.Condition> result = new ArrayList<>(children.size());
         for (Condition child : children) result.add(json(child));
         return result;
     }
 
-    private static StandingOrderJson.Action json(CraftAction action) {
-        return new StandingOrderJson.Action(
+    private static StandingOrderData.Action json(CraftAction action) {
+        return new StandingOrderData.Action(
             action.resource(),
             json(action.amount()),
             json(action.options()),
             json(action.cpu()));
     }
 
-    private static StandingOrderJson.Amount json(AmountPolicy policy) {
+    private static StandingOrderData.Amount json(AmountPolicy policy) {
         if (policy instanceof AmountPolicy.Fixed fixed) {
-            return new StandingOrderJson.Amount("fixed", fixed.batch(), null, null, null, null, null);
+            return new StandingOrderData.Amount("fixed", fixed.batch(), null, null, null, null, null);
         } else if (policy instanceof AmountPolicy.FillTo fillTo) {
-            return new StandingOrderJson.Amount("fillTo", null, fillTo.target(), fillTo.maxBatch(), null, null, null);
+            return new StandingOrderData.Amount("fillTo", null, fillTo.target(), fillTo.maxBatch(), null, null, null);
         } else if (policy instanceof AmountPolicy.FillToRatio relative) {
             StockRatio ratio = relative.ratio();
-            return new StandingOrderJson.Amount(
+            return new StandingOrderData.Amount(
                 "fillToRatio",
                 null,
                 null,
@@ -244,12 +244,12 @@ public final class StandingOrderMapping {
         throw new IllegalStateException("Unsupported amount policy " + policy.getClass());
     }
 
-    private static StandingOrderJson.Options json(CraftingOptions options) {
-        return new StandingOrderJson.Options(options.lightMode(), options.ignoreMissing());
+    private static StandingOrderData.Options json(CraftingOptions options) {
+        return new StandingOrderData.Options(options.lightMode(), options.ignoreMissing());
     }
 
-    private static StandingOrderJson.Cpu json(CpuTarget target) {
-        return target.cpu() == null ? new StandingOrderJson.Cpu(target.machine() ? "machine" : "any", null)
-            : new StandingOrderJson.Cpu("specific", target.cpu());
+    private static StandingOrderData.Cpu json(CpuTarget target) {
+        return target.cpu() == null ? new StandingOrderData.Cpu(target.machine() ? "machine" : "any", null)
+            : new StandingOrderData.Cpu("specific", target.cpu());
     }
 }

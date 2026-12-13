@@ -14,9 +14,9 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
  * HTTP and SQLite share the condition and action objects. Requests and stored JSON omit fields
  * that do not apply to the selected type. The listing reports those fields as null.
  */
-public final class StandingOrderJson {
+public final class StandingOrderData {
 
-    private StandingOrderJson() {}
+    private StandingOrderData() {}
 
     /**
      * The editable settings of a standing order.

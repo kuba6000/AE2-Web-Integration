@@ -31,10 +31,10 @@ import pl.kuba6000.ae2webintegration.core.icons.IconPack;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderData;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEngine;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderJson;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderMapping;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderReason;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderSnapshot;
@@ -104,7 +104,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
      * @param status     latest runtime state; null until the engine evaluated the order for the first time
      */
     @Desugar
-    public record Order(@NotNull StableKey orderKey, @Nullable StandingOrderJson.Definition definition,
+    public record Order(@NotNull StableKey orderKey, @Nullable StandingOrderData.Definition definition,
         @Nullable Rejection invalid, @Nullable Status status) {}
 
     /**
@@ -238,7 +238,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
      * supported. Returns null when the order has changed since the caller read it.
      */
     protected final @Nullable StandingOrderDefinition merged(@NotNull StandingOrderStore.Entry current,
-        @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
+        @NotNull StandingOrderData.Changes changes) throws InvalidStandingOrderException {
         StandingOrderDefinition stored = current instanceof StandingOrderStore.Valid valid ? valid.definition() : null;
         if (stored != null && Boolean.TRUE.equals(changes.expectedInvalid())) return null;
         if (changes.expected() != null && (stored == null || !StandingOrderMapping.matches(stored, changes.expected())))
@@ -250,7 +250,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     }
 
     /** Parses the submitted definition; answers and returns null if it is refused. */
-    protected final @Nullable StandingOrderDefinition definition(@NotNull StandingOrderJson.Definition body) {
+    protected final @Nullable StandingOrderDefinition definition(@NotNull StandingOrderData.Definition body) {
         try {
             return validated(StandingOrderMapping.decode(body), true, true);
         } catch (InvalidStandingOrderException invalid) {

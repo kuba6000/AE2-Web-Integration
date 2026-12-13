@@ -148,7 +148,7 @@ public final class StandingOrderStore {
         throws IOException, InvalidStandingOrderException {
         String owner = owner(creator);
         StandingOrderValidator.validate(definition);
-        StandingOrderJson.Definition json = StandingOrderMapping.encode(definition);
+        StandingOrderData.Definition json = StandingOrderMapping.encode(definition);
         String trigger = GSON.toJson(json.trigger());
         String action = GSON.toJson(json.action());
         return database.write(db -> {
@@ -218,7 +218,7 @@ public final class StandingOrderStore {
         @NotNull StandingOrderDefinition definition, @NotNull Map<StableKey, ResourceDescriptor> descriptions)
         throws IOException, InvalidStandingOrderException {
         StandingOrderValidator.validate(definition);
-        StandingOrderJson.Definition json = StandingOrderMapping.encode(definition);
+        StandingOrderData.Definition json = StandingOrderMapping.encode(definition);
         String trigger = GSON.toJson(json.trigger());
         String action = GSON.toJson(json.action());
         return database.write(db -> {
@@ -398,17 +398,17 @@ public final class StandingOrderStore {
         throws SQLException, InvalidStandingOrderException {
         if (rows.getLong("definition_version") != DEFINITION_VERSION)
             throw new InvalidStandingOrderException(Reason.UNSUPPORTED_VERSION, "");
-        StandingOrderJson.Condition trigger;
-        StandingOrderJson.Action action;
+        StandingOrderData.Condition trigger;
+        StandingOrderData.Action action;
         try {
-            trigger = GSON.fromJson(rows.getString("trigger_json"), StandingOrderJson.Condition.class);
-            action = GSON.fromJson(rows.getString("action_json"), StandingOrderJson.Action.class);
+            trigger = GSON.fromJson(rows.getString("trigger_json"), StandingOrderData.Condition.class);
+            action = GSON.fromJson(rows.getString("action_json"), StandingOrderData.Action.class);
         } catch (JsonParseException | IllegalArgumentException invalid) {
             throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
         }
         if (trigger == null || action == null) throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
         StandingOrderDefinition definition = StandingOrderMapping.decode(
-            new StandingOrderJson.Definition(
+            new StandingOrderData.Definition(
                 rows.getString("name"),
                 rows.getBoolean("enabled"),
                 rows.getLong("cooldown_seconds"),
