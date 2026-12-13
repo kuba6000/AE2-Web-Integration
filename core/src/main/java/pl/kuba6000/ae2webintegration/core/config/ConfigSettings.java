@@ -297,7 +297,7 @@ public final class ConfigSettings {
         /** Crafting calculations that standing orders of one network may have running at once. Must be positive. */
         @Path("max_calculations_in_flight_per_grid")
         @Comment("Maximum concurrent plan calculations for standing orders on one network (at least 1). A slot is released when planning ends. Jobs already crafting do not count.")
-        public int maxCalculationsInFlightPerGrid = 1;
+        public int maxCalculationsInFlightPerGrid = 5;
 
         /** Standing orders one network may hold. Must be positive. */
         @Path("max_orders_per_grid")

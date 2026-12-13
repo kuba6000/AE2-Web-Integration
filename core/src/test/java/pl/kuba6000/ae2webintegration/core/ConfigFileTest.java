@@ -331,7 +331,7 @@ class ConfigFileTest {
 
         assertEquals(true, document.get("standing_orders.enabled"));
         assertEquals(true, document.get("standing_orders.allow_players"));
-        assertEquals(1, (Integer) document.get("standing_orders.max_calculations_in_flight_per_grid"));
+        assertEquals(5, (Integer) document.get("standing_orders.max_calculations_in_flight_per_grid"));
         assertEquals(128, (Integer) document.get("standing_orders.max_orders_per_grid"));
         assertEquals(1, (Integer) document.get("standing_orders.tick_budget_millis"));
         assertEquals(60, (Integer) document.get("standing_orders.long_running_job_minutes"));

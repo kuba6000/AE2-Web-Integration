@@ -737,6 +737,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aCancelledCalculationCannotSubmitEvenIfTheNativeFutureReturnsAPlan() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -744,6 +745,7 @@ class StandingOrderEngineTest extends GridTestScope {
         StableKey second = post("Second", below("so-plastic", 164), fixed("so-plastic", 64));
         tick(0);
         tick(1000);
+        assertEquals(QUEUED, status(second));
         grid.calculations.get(0).future.cancel(false);
         tick(50);
         assertTrue(grid.submissions.isEmpty());
@@ -1306,6 +1308,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void removingTheLastControllerRetiresAllOrderStateAndCancelsPendingWork() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -1890,32 +1893,38 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void aNetworkRunsAtMostTheConfiguredNumberOfCalculationsAndStartsTheWaitingOrderWhenOneEnds() {
+    void theDefaultFiveCalculationsShareStockAndAWaitingOrderStartsWhenOneEnds() {
         OrderGrid.Cpu cpu = grid.addCpu();
         grid.addCpu();
-        grid.stock("so-plastic", 100);
-        grid.craftable("so-plastic");
-        grid.stock("so-circuit", 100);
-        grid.craftable("so-circuit");
-        grid.onSubmit = () -> cpu.craft("so-plastic");
-        StableKey first = post("Plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
-        StableKey second = post("Circuit", below("so-circuit", 1000), fixed("so-circuit", 16));
+        grid.onSubmit = () -> cpu.craft("so-part-0");
+        List<StableKey> orders = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String id = "so-part-" + i;
+            grid.stock(id, 100);
+            grid.craftable(id);
+            orders.add(post(id, below(id, 1000), fixed(id, i + 1)));
+        }
         tick(0);
         tick(1000);
-        assertEquals(CALCULATING, status(first));
-        assertEquals(QUEUED, status(second));
-        assertEquals(StandingOrderReason.CALCULATION_SLOTS_FULL, snapshot(second).reason());
-        assertEquals(1, grid.calculations.size());
+        assertEquals(5, grid.calculations.size());
+        for (int i = 0; i < 5; i++) assertEquals(CALCULATING, status(orders.get(i)));
+        StableKey waiting = orders.get(5);
+        assertEquals(QUEUED, status(waiting));
+        assertEquals(StandingOrderReason.CALCULATION_SLOTS_FULL, snapshot(waiting).reason());
+
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
-        assertEquals(CRAFTING, status(first));
-        assertEquals(CALCULATING, status(second));
-        assertEquals(2, grid.calculations.size());
-        assertEquals(16, grid.calculations.get(1).amount);
+        assertEquals(CRAFTING, status(orders.get(0)));
+        assertEquals(CALCULATING, status(waiting));
+        assertEquals(6, grid.calculations.size());
+        assertEquals(key("so-part-5"), grid.calculations.get(5).resource.web$getKey());
+        assertEquals(6, grid.calculations.get(5).amount);
+        assertEquals(1, grid.storageReads, "Submission and slot release reuse the shared stock sample");
     }
 
     @Test
     void freeingOneCalculationSlotOnlyChecksTheNextWaitingOrder() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -1939,6 +1948,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void calculationWaitersKeepArrivalOrderWhenAnEarlierDefinitionIsEnabledLater() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -1959,6 +1969,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aWaitingOrderThatFailsANativeGuardPassesTheFreeSlotToTheNextOrder() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -1981,6 +1992,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void deletedAndDisabledWaitersDoNotHoldCalculationCapacity() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -2003,6 +2015,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void increasingTheCalculationLimitWakesOnlyTheAdditionalCapacity() {
+        settings.maxCalculationsInFlightPerGrid = 1;
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");

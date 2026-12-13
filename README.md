@@ -308,7 +308,7 @@ Administrators configure `standing_orders` in `config.toml`:
 - `allow_players` (default `true`): when `false` only administrators can change or run orders or toggle them for the network; existing orders keep running.
 - `max_orders_per_grid` limits the number of saved orders on one network (default `128`).
 - `max_calculations_in_flight_per_grid` limits concurrent plan calculations for standing orders on one
-  network (default `1`). The next calculation can start while earlier jobs are still crafting.
+  network (default `5`). The next calculation can start while earlier jobs are still crafting.
   Queued orders use the latest shared stock sample. A calculation still pending after five minutes
   is cancelled and the order retries later.
 - `long_running_job_minutes` sets when the list marks an order's own crafting job as long-running
