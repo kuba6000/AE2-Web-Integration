@@ -926,18 +926,23 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aFillToPlanIsDroppedOnceTheTargetIsReached() {
-        grid.addCpu();
+        OrderGrid.Cpu cpu = grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         StableKey order = post("Fill plastic", below("so-plastic", 2000), FILL_PLASTIC);
         tick(0);
         tick(1000);
         grid.stock("so-plastic", 1200);
+        cpu.craft("unrelated");
+        int cpuReads = grid.cpuReads;
+        int emitterQueries = grid.emitterQueries;
         tick(MINUTE);
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
         assertEquals(IDLE, status(order));
         assertEquals(StandingOrderReason.NOTHING_TO_ORDER, snapshot(order).reason());
+        assertEquals(cpuReads, grid.cpuReads);
+        assertEquals(emitterQueries, grid.emitterQueries);
         assertTrue(grid.submissions.isEmpty());
     }
 
@@ -1109,6 +1114,37 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(MINUTE);
         assertEquals(CALCULATING, status(order));
         assertEquals(2, grid.calculations.size());
+    }
+
+    @Test
+    void theLongRunningDeadlineCannotRestartAnOrderAfterItsJobEnds() {
+        settings.longRunningJobMinutes = 1;
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        grid.onSubmit = () -> cpu.craft("so-plastic");
+        StableKey order = post("CPU trigger", new Condition.IdleCpusAtLeast(1), fixed("so-plastic", 64));
+        tick(0);
+        tick(1000);
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(1000);
+        assertEquals(CRAFTING, status(order));
+        long deadline = now + MINUTE;
+
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        cpu.craft("unrelated");
+        tick(50);
+        assertEquals(WAITING_FOR_STOCK, status(order));
+        tick(deadline - now - 1000); // The next sample sees a busy CPU.
+        assertEquals(IDLE, status(order));
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        int cpuReads = grid.cpuReads;
+        tick(deadline - now);
+        assertEquals(IDLE, status(order));
+        assertEquals(1, grid.calculations.size());
+        assertEquals(cpuReads, grid.cpuReads);
     }
 
     @Test
@@ -1830,7 +1866,8 @@ class StandingOrderEngineTest extends GridTestScope {
         assertNotNull(data);
         data.getSettings()
             .setStorageTracked(true);
-        grid.addCpu();
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.onSubmit = () -> cpu.craft("so-plastic");
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
@@ -1844,6 +1881,22 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(CALCULATING, status(order));
         tick(1000);
         assertEquals(2, grid.storageReads);
+
+        // The same applies if its previous job finished while disabled.
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(1000);
+        assertEquals(CRAFTING, status(order));
+        post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
+        tick(0);
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
+        grid.stock("so-plastic", 1200);
+        post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
+        engine.applyPosted(now + MINUTE);
+        tick(MINUTE);
+        assertEquals(IDLE, status(order));
+        tick(1000);
+        assertEquals(3, grid.storageReads);
     }
 
     @Test

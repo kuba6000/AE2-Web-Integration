@@ -781,10 +781,12 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         order.activeCraft = null;
         // A job that ended while its order was off has no cooldown to serve; only the stale-data guard applies, and
         // the read it waits for is asked for instead of left to the next sample.
-        if (disabledWhileCrafting) coordinator.requestStockRead(grid.key);
+        if (grid.baseline == null || grid.baseline.observedAt < now) {
+            grid.finishedOutputs.add(resource);
+            if (disabledWhileCrafting) coordinator.requestStockRead(grid.key);
+        }
         long cooldown = disabledWhileCrafting || craft.submittedAt() == 0 ? 0
             : SECONDS.toMillis(definition.cooldownSeconds());
-        if (grid.baseline == null || grid.baseline.observedAt < now) grid.finishedOutputs.add(resource);
         order.cooldownUntil = now + cooldown;
         setStatus(order, cooldown > 0 ? StandingOrderStatus.COOLDOWN : StandingOrderStatus.IDLE, null, now);
         start(order, grid, live, definition, null, now);
@@ -871,6 +873,25 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             schedule(order, order.backoffUntil);
             return;
         }
+        OptionalLong stored = baseline.stored(action.resource());
+        if (!stored.isPresent()) {
+            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
+            return;
+        }
+        OrderAmount amount = action.amount()
+            .orderAmount(stored.getAsLong(), input);
+        if (amount.outcome() == OrderAmount.Outcome.UNKNOWN_STOCK) {
+            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
+            return;
+        }
+        if (amount.outcome() == OrderAmount.Outcome.NOTHING_TO_ORDER) {
+            setStatus(order, StandingOrderStatus.IDLE, Cause.of(StandingOrderReason.NOTHING_TO_ORDER), now);
+            return;
+        }
+        if (amount.outcome() == OrderAmount.Outcome.OVERFLOW) {
+            setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.AMOUNT_OVERFLOW), now);
+            return;
+        }
         IAECraftingGrid crafting = live.web$getCraftingGrid();
         // Order matters on legacy adapters: the crafting check rebuilds stale pattern state first.
         if (!crafting.web$isCurrentlyCraftable(resource)) {
@@ -902,25 +923,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
         if (unavailable != null) {
             setStatus(order, StandingOrderStatus.WAITING_FOR_CPU, Cause.of(unavailable), now);
-            return;
-        }
-        OptionalLong stored = baseline.stored(action.resource());
-        if (!stored.isPresent()) {
-            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
-            return;
-        }
-        OrderAmount amount = action.amount()
-            .orderAmount(stored.getAsLong(), input);
-        if (amount.outcome() == OrderAmount.Outcome.UNKNOWN_STOCK) {
-            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
-            return;
-        }
-        if (amount.outcome() == OrderAmount.Outcome.NOTHING_TO_ORDER) {
-            setStatus(order, StandingOrderStatus.IDLE, Cause.of(StandingOrderReason.NOTHING_TO_ORDER), now);
-            return;
-        }
-        if (amount.outcome() == OrderAmount.Outcome.OVERFLOW) {
-            setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.AMOUNT_OVERFLOW), now);
             return;
         }
         // A scaled target moves with another resource: recalculate when the prepared plan now exceeds its deficit.
@@ -1045,6 +1047,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
     private void setStatus(OrderState order, StandingOrderStatus status, @Nullable Cause cause, long now) {
         if (order.status == status && Objects.equals(order.cause, cause)) return;
+        // A wakeup belongs to the status that scheduled it, including the long-job warning.
+        order.wakeAt = 0;
         order.status = status;
         order.cause = cause;
         order.changedAt = now;
