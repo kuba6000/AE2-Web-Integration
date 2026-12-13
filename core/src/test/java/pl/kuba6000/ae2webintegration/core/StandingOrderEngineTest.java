@@ -816,8 +816,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void aCalculationThatRunsLongerThanTheLimitIsCancelledAndTheOrderBacksOff() {
-        settings.maxCalculationMinutes = 2;
+    void aCalculationStillPendingAtFiveMinutesIsCancelledAndTheOrderBacksOff() {
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -825,7 +824,7 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         tick(1000);
         OrderGrid.Calculation calculation = grid.calculations.get(0);
-        tick(2 * MINUTE - 1);
+        tick(5 * MINUTE - 1);
         assertEquals(CALCULATING, status(order));
         assertFalse(calculation.future.isCancelled());
         tick(1);

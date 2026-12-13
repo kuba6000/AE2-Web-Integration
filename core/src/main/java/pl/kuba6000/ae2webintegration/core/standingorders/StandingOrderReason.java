@@ -27,7 +27,7 @@ public enum StandingOrderReason {
 
     /** The crafting calculation failed; the details are in the server log. */
     CALCULATION_FAILED,
-    /** The calculation was cancelled after exceeding {@code standing_orders.max_calculation_minutes}. */
+    /** The native crafting plan was still pending after five minutes. */
     CALCULATION_TIMED_OUT,
     /** No idle CPU accepting machine jobs has enough storage for the finished plan. */
     MACHINE_CPU_TOO_SMALL,

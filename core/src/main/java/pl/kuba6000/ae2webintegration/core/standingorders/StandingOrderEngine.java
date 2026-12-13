@@ -82,6 +82,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private static final Logger LOG = LogManager.getLogger("ae2webintegration");
     private static final long BACKOFF_FIRST_MILLIS = SECONDS.toMillis(30);
     private static final long BACKOFF_MAX_MILLIS = MINUTES.toMillis(10);
+    /** Release the network's calculation slot if a native plan never completes. */
+    private static final long CALCULATION_TIMEOUT_MILLIS = MINUTES.toMillis(5);
     /** How often every network is looked at even when nothing happened to it. */
     public static final long SWEEP_MILLIS = SECONDS.toMillis(5);
     /** A stock read may arrive this late after its interval before the stock it delivered is considered stale. */
@@ -563,11 +565,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     }
 
     private void pollCalculations(long now) {
-        long limit = MINUTES.toMillis(config.maxCalculationMinutes);
         for (OrderState order : calculating) {
             if (ready.contains(order)) continue;
             Future<IAECraftingJob> future = order.calculation;
-            if (future != null && (future.isDone() || now - order.calculationStartedAt >= limit)) {
+            if (future != null && (future.isDone() || now - order.calculationStartedAt >= CALCULATION_TIMEOUT_MILLIS)) {
                 work.remove(order);
                 ready.add(order);
             }
@@ -582,8 +583,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         future = order.calculation;
         if (future == null) return true;
         if (!future.isDone()) {
-            if (now - order.calculationStartedAt < MINUTES.toMillis(config.maxCalculationMinutes)) return true;
-            LOG.warn("Calculation of standing order {} exceeded {} minutes", order.key, config.maxCalculationMinutes);
+            if (now - order.calculationStartedAt < CALCULATION_TIMEOUT_MILLIS) return true;
+            LOG.warn("Calculation of standing order {} timed out", order.key);
             dropCalculation(order);
             fail(order, StandingOrderStatus.SUBMIT_FAILED, Cause.of(StandingOrderReason.CALCULATION_TIMED_OUT), now);
             if (grid.activeGrid() == null) setStatus(order, StandingOrderStatus.GRID_UNAVAILABLE, null, now);

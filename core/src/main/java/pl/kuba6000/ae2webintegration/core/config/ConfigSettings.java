@@ -296,7 +296,7 @@ public final class ConfigSettings {
 
         /** Crafting calculations that standing orders of one network may have running at once. Must be positive. */
         @Path("max_calculations_in_flight_per_grid")
-        @Comment("Crafting calculations that one network's standing orders may run at the same time (at least 1).")
+        @Comment("Maximum concurrent plan calculations for standing orders on one network (at least 1). A slot is released when planning ends. Jobs already crafting do not count.")
         public int maxCalculationsInFlightPerGrid = 1;
 
         /** Standing orders one network may hold. Must be positive. */
@@ -311,13 +311,8 @@ public final class ConfigSettings {
 
         /** Minutes a standing order's job may run before it is reported as long-running. Must be positive. */
         @Path("long_running_job_minutes")
-        @Comment("Minutes after which a standing order's crafting job is reported as long-running. The job is never cancelled.")
+        @Comment("Minutes before the standing orders list marks a job started by this order as long-running. This changes only the displayed status.")
         public int longRunningJobMinutes = 60;
-
-        /** Minutes a standing order's crafting calculation may run before it is cancelled. From 1 to 1440. */
-        @Path("max_calculation_minutes")
-        @Comment("Minutes after which a standing order's crafting calculation is cancelled and the order backs off (1-1440). Calculations on large networks can take minutes.")
-        public int maxCalculationMinutes = 10;
 
     }
 
@@ -356,9 +351,6 @@ public final class ConfigSettings {
         }
         if (standingOrders.longRunningJobMinutes < 1) {
             throw new IllegalArgumentException("standing_orders.long_running_job_minutes must be positive");
-        }
-        if (standingOrders.maxCalculationMinutes < 1 || standingOrders.maxCalculationMinutes > 1440) {
-            throw new IllegalArgumentException("standing_orders.max_calculation_minutes must be between 1 and 1440");
         }
     }
 }
