@@ -2,14 +2,21 @@ package pl.kuba6000.ae2webintegration.core.http.endpoint.grid;
 
 import static java.net.HttpURLConnection.HTTP_OK;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.ObjLongConsumer;
 
+import org.apache.logging.log4j.LogManager;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
+import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
 import pl.kuba6000.ae2webintegration.core.http.ErrorResponse;
 import pl.kuba6000.ae2webintegration.core.http.IResponseBody;
@@ -19,12 +26,18 @@ import pl.kuba6000.ae2webintegration.core.http.contract.QueryParam;
 import pl.kuba6000.ae2webintegration.core.http.dto.StoredResource;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.icons.IconPack;
+import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
+import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
+import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveSnapshotRequest;
 import pl.kuba6000.ae2webintegration.core.live.LiveView;
-import pl.kuba6000.ae2webintegration.core.terminal.ItemCatalogue;
 import pl.kuba6000.ae2webintegration.core.terminal.StorageTopic;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
+import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 
@@ -94,28 +107,24 @@ public final class GetItems extends LiveSnapshotRequest {
             deny(ApiStatus.GRID_NOT_FOUND);
             return;
         }
-        if (!live || context.getExchange()
+        boolean subscribe = live && !context.getExchange()
             .getRequestMethod()
-            .equals("HEAD")) {
-            StorageSnapshot active;
-            try {
-                active = CoreEngine.activeStorageSnapshot(grid);
-            } catch (RuntimeException failedObservation) {
-                // A failed live observation owns its retry timing. Do not enumerate again here.
-                deny(ApiStatus.INTERNAL_ERROR);
-                return;
-            }
-            listOnce(grid, active);
-            return;
-        }
+            .equals("HEAD");
+        StorageSnapshot active = null;
         try {
-            CoreEngine.prepareTerminal(grid);
+            if (subscribe) CoreEngine.prepareTerminal(grid);
+            else active = CoreEngine.activeStorageSnapshot(grid);
         } catch (RuntimeException failedObservation) {
+            // A failed live observation owns its retry timing. Do not enumerate again here.
             deny(ApiStatus.INTERNAL_ERROR);
             return;
         }
         TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
         IconPack pack = icons ? CoreEngine.getIconPack() : null;
+        if (!subscribe) {
+            listOnce(grid, active, terminals, pack == null ? null : new IconMappings(pack));
+            return;
+        }
         TerminalRegistry.Bootstrap bootstrap = terminals == null ? null
             : terminals.reserve(
                 gridKey,
@@ -141,17 +150,61 @@ public final class GetItems extends LiveSnapshotRequest {
         }
     }
 
-    private void listOnce(IAEGrid grid, @Nullable StorageSnapshot active) {
-        IconPack pack = icons ? CoreEngine.getIconPack() : null;
-        IconMappings mappings = pack == null ? null : new IconMappings(pack);
-        TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
-        ItemCatalogue catalogue = terminals == null ? null : terminals.catalogue(gridKey, grid);
-        ItemCatalogue.Result result = ItemCatalogue
-            .read(catalogue, grid, active, mappings, CoreEngine.recentActivity(gridKey));
-        if (result == null) {
+    private void listOnce(IAEGrid grid, @Nullable StorageSnapshot active, @Nullable TerminalRegistry terminals,
+        @Nullable IconMappings mappings) {
+        if (active == null && terminals != null && terminals.backingOff(grid, gridKey)) {
             deny(ApiStatus.INTERNAL_ERROR);
             return;
         }
-        respondDetached(HTTP_OK, new Response(ApiStatus.OK, result.items(), mappings, null, null, result.recent()));
+        ItemIdentityRegistry.Listing listing = AE2Controller.itemIdentities.beginListing(grid);
+        List<StoredResource> items;
+        if (active != null) {
+            items = StorageTopic.resources(active.rows(), active.descriptions(), active.unkeyed(), mappings);
+            for (StableKey key : active.descriptions()
+                .keySet()) listing.retain(key);
+        } else {
+            try {
+                items = readItems(grid, listing, mappings);
+            } catch (RuntimeException failure) {
+                if (terminals == null) throw failure;
+                terminals.readFailed(grid, gridKey);
+                LogManager.getLogger("ae2webintegration")
+                    .warn("Failed to read inventory", failure);
+                deny(ApiStatus.INTERNAL_ERROR);
+                return;
+            }
+        }
+        RecentResourceActivity.Summary recent = CoreEngine.recentActivity(gridKey);
+        if (recent != null) recent = StorageTopic.visibleRecent(recent, listing.keys());
+        listing.commit();
+        if (terminals != null) terminals.readSucceeded(grid);
+        respondDetached(HTTP_OK, new Response(ApiStatus.OK, items, mappings, null, null, recent));
+    }
+
+    private static List<StoredResource> readItems(IAEGrid grid, ItemIdentityRegistry.Listing listing,
+        @Nullable IconMappings mappings) {
+        List<StoredResource> items = new ArrayList<>();
+        IStackList storage = grid.web$getStorageGrid()
+            .web$getStorageSnapshot();
+        IAECraftingGrid crafting = grid.web$getCraftingGrid();
+        int limit = Config.INSTANCE.resourceTracking.maxResourcesPerGrid;
+        Set<StableKey> visible = listing.keys();
+        ObjLongConsumer<IAEKey> add = (key, amount) -> {
+            boolean craftable = crafting.web$isCurrentlyCraftable(key);
+            ResourceDescriptor description = listing.describe(key, amount != 0 || craftable);
+            if (description.itemKey() == null) craftable = key.web$isCraftable(grid);
+            if (amount == 0 && !craftable) return;
+            if (visible.size() > limit) throw new IllegalStateException("Storage resource capacity reached");
+            items.add(new StoredResource(description, amount, craftable, mappings));
+        };
+        // Legacy grids already include recipes in storage. Only index extra craftables.
+        Set<IAEKey> missing = new LinkedHashSet<>(crafting.web$getCraftables(null));
+        for (IAEGenericStack stack : storage.web$stacks()) {
+            IAEKey key = stack.web$what();
+            if (!missing.isEmpty()) missing.remove(key);
+            add.accept(key, stack.web$amount());
+        }
+        for (IAEKey key : missing) add.accept(key, 0);
+        return items;
     }
 }

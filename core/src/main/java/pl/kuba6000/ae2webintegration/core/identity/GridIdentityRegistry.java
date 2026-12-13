@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.MapMaker;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.config.Config;
@@ -142,7 +143,11 @@ public final class GridIdentityRegistry {
         next.put(selected, data);
         publish(next);
         StableKey oldKey = keys.put(grid, selected);
-        if (oldKey != null && !oldKey.equals(selected) && grids.get(oldKey) == grid) grids.remove(oldKey);
+        if (oldKey != null && !oldKey.equals(selected)) {
+            // The same native object can now represent a different network.
+            AE2Controller.itemIdentities.release(grid);
+            if (grids.get(oldKey) == grid) grids.remove(oldKey);
+        }
         grids.put(selected, grid);
         for (StableKey key : previous) {
             if (!key.equals(selected)) {

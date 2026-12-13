@@ -1,5 +1,7 @@
 package pl.kuba6000.ae2webintegration.core.terminal;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,7 @@ import com.github.bsideup.jabel.Desugar;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.auth.AuthSession;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -32,9 +35,10 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 public final class TerminalRegistry {
 
     private final LiveHub hub;
-    private final Cache<IAEGrid, ItemCatalogue> catalogues = CacheBuilder.newBuilder()
+    // Throttle repeated failed native traversals. Successful listings need no terminal state.
+    private final Cache<IAEGrid, StableKey> failedReads = CacheBuilder.newBuilder()
         .weakKeys()
-        .maximumSize(8)
+        .expireAfterWrite(30, SECONDS)
         .build();
     private final AtomicLong recentTokens = new AtomicLong();
 
@@ -83,14 +87,16 @@ public final class TerminalRegistry {
         hub.cancel(token);
     }
 
-    /** Only the game thread creates catalogues. HTTP readers see the last complete listing. */
-    public @NotNull ItemCatalogue catalogue(@NotNull StableKey key, @NotNull IAEGrid grid) {
-        ItemCatalogue catalogue = catalogues.getIfPresent(grid);
-        if (catalogue == null || !key.equals(catalogue.gridKey)) {
-            catalogue = new ItemCatalogue(key);
-            catalogues.put(grid, catalogue);
-        }
-        return catalogue;
+    public boolean backingOff(@NotNull IAEGrid grid, @NotNull StableKey key) {
+        return key.equals(failedReads.getIfPresent(grid));
+    }
+
+    public void readFailed(@NotNull IAEGrid grid, @NotNull StableKey key) {
+        failedReads.put(grid, key);
+    }
+
+    public void readSucceeded(@NotNull IAEGrid grid) {
+        failedReads.invalidate(grid);
     }
 
     /** Pins and standing orders can use a selection after the live view closes. */
@@ -105,8 +111,8 @@ public final class TerminalRegistry {
                 if (current != null) return current;
             }
         }
-        ItemCatalogue catalogue = catalogues.getIfPresent(grid);
-        return catalogue != null && key.equals(catalogue.gridKey) ? catalogue.description(item) : null;
+        ResourceDescriptor listed = AE2Controller.itemIdentities.getDescription(grid, item);
+        return listed != null && CoreEngine.GRID_IDENTITIES.getGrid(key) == grid ? listed : null;
     }
 
     public @Nullable StorageSnapshot snapshot(@NotNull StableKey key) {

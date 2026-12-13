@@ -5,6 +5,7 @@ import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
 import static java.net.HttpURLConnection.HTTP_CONFLICT;
 import static java.net.HttpURLConnection.HTTP_ENTITY_TOO_LARGE;
 import static java.net.HttpURLConnection.HTTP_FORBIDDEN;
+import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
 import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
 import static java.net.HttpURLConnection.HTTP_OK;
 import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
@@ -1265,6 +1266,41 @@ class StandingOrderHttpTest {
             data(post(OWNER, selected)).getAsJsonArray("orders")
                 .size());
         assertEquals(reads, grid.storageReads);
+    }
+
+    @Test
+    void listingOtherNetworksCannotEvictSelectionsOnAStillLoadedGrid() throws Exception {
+        ItemIdentityRequestTest.Grid[] networks = new ItemIdentityRequestTest.Grid[9];
+        for (int i = 0; i < networks.length; i++) {
+            networks[i] = new ItemIdentityRequestTest.Grid(771400 + i, plate);
+            String path = "/api/grids/" + TestGridFixtures.resolvedKey(networks[i]) + "/items";
+            assertEquals(HTTP_OK, request("GET", path, OWNER, "").status());
+        }
+        for (ItemIdentityRequestTest.Grid network : networks) {
+            String path = "/api/grids/" + CoreEngine.GRID_IDENTITIES.getKey(network) + "/standing-orders";
+            data(request("POST", path, OWNER, platesBelow("Keep plates")));
+            assertEquals(1, network.storageReads);
+        }
+    }
+
+    @Test
+    void onlyTheLastSuccessfulListingCanAdmitNewSelections() throws Exception {
+        String path = "/api/grids/" + gridKey + "/items";
+        JsonObject selected = platesBelow(def -> object(def, "action").addProperty("resource", key(dust)));
+        assertEquals(HTTP_OK, request("GET", path, OWNER, "").status());
+        grid.rows.set(2, new ItemIdentityRequestTest.Resource(dust.id, 0, false));
+        assertEquals(HTTP_OK, request("GET", path, OWNER, "").status());
+        assertRejected(post(OWNER, selected), HTTP_NOT_FOUND, "ITEM_NOT_FOUND", null, null);
+
+        grid.rows.set(2, dust);
+        assertEquals(HTTP_OK, request("GET", path, OWNER, "").status());
+        grid.rows.remove(dust);
+        Config.INSTANCE.resourceTracking.maxResourcesPerGrid = 1;
+        assertEquals(HTTP_INTERNAL_ERROR, request("GET", path, OWNER, "").status());
+        int reads = grid.storageReads;
+        assertEquals(HTTP_INTERNAL_ERROR, request("GET", path, OWNER, "").status());
+        data(post(OWNER, selected));
+        assertEquals(reads, grid.storageReads, "A failed refresh backs off and leaves the previous selection usable");
     }
 
     @Test

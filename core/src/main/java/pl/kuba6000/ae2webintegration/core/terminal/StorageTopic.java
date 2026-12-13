@@ -233,7 +233,7 @@ public final class StorageTopic extends LiveTopic {
         publish(Collections.emptySet(), Collections.emptySet(), false, changed, true);
     }
 
-    static @NotNull RecentResourceActivity.Summary visibleRecent(@NotNull RecentResourceActivity.Summary summary,
+    public static @NotNull RecentResourceActivity.Summary visibleRecent(@NotNull RecentResourceActivity.Summary summary,
         @NotNull Set<StableKey> keys) {
         if (summary.resources()
             .keySet()

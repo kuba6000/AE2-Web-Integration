@@ -1,5 +1,6 @@
 package pl.kuba6000.ae2webintegration.core.identity;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -11,11 +12,12 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
-/** Server-thread-only shared identities retained for the lifetime of their consumer owners. */
+/** Shared identities. All operations except getDescription run on the server thread. */
 public final class ItemIdentityRegistry {
 
     // Values must not refer back to their owner: that would defeat the weak owner key.
@@ -76,6 +78,16 @@ public final class ItemIdentityRegistry {
             entry.baseComputed = true;
         }
         return entry.base;
+    }
+
+    /**
+     * HTTP readers can use detached descriptions from the grid's last completed inventory.
+     * Grid owners publish whole maps via commit. Incremental CPU and capture maps stay server-thread only.
+     */
+    public @Nullable ResourceDescriptor getDescription(@NotNull IAEGrid owner, @NotNull StableKey key) {
+        Map<StableKey, Entry> listing = owners.getIfPresent(owner);
+        Entry entry = listing == null ? null : listing.get(key);
+        return entry != null && entries.getIfPresent(key) == entry ? entry.description : null;
     }
 
     /** Detached metadata shared by retained consumers, including the optional base variant. */
@@ -170,8 +182,8 @@ public final class ItemIdentityRegistry {
             if (entry != null) collected.put(key, entry);
         }
 
-        /** Capture display metadata from the listed stack before its transient fields are lost. */
-        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
+        /** Read metadata from the original stack. Only visible rows belong to the published listing. */
+        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource, boolean visible) {
             requireOpen();
             Entry entry;
             try {
@@ -180,8 +192,14 @@ public final class ItemIdentityRegistry {
                 entry = null;
             }
             if (entry == null) return ResourceDescriptor.capture(resource, null, null);
-            collected.put(entry.key, entry);
+            if (visible) collected.put(entry.key, entry);
             return ItemIdentityRegistry.describe(entry, resource);
+        }
+
+        /** Read-only view for the listing's resource limit and recent activity. */
+        public @NotNull Set<StableKey> keys() {
+            requireOpen();
+            return Collections.unmodifiableSet(collected.keySet());
         }
 
         public @Nullable StableKey remember(@NotNull IAEKey resource) {
