@@ -196,6 +196,11 @@ class CraftingHistoryStoreTest {
                 .of("automation twice", Arrays.asList(CraftingRequester.automation(), CraftingRequester.automation())),
             Arguments.of("web twice", Arrays.asList(CraftingRequester.web(), CraftingRequester.web())),
             Arguments.of(
+                "requester rejected by the history table after a valid requester",
+                Arrays.asList(
+                    CraftingRequester.web(),
+                    new CraftingRequester(CraftingRequester.Source.PLAYER, null, null, null))),
+            Arguments.of(
                 "the same standing order twice under different names",
                 Arrays.asList(
                     CraftingRequester.standingOrder(order, "Keep plastic"),

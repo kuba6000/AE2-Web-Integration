@@ -20,6 +20,8 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 import com.github.bsideup.jabel.Desugar;
 
@@ -97,6 +99,10 @@ public final class SqliteCraftingHistoryStore {
                     insert.addBatch();
                 }
                 if (position > 0) insert.executeBatch();
+            } catch (SQLiteException failure) {
+                // Retrying the same requester cannot satisfy the table's CHECK constraint.
+                if (failure.getResultCode() != SQLiteErrorCode.SQLITE_CONSTRAINT_CHECK) throw failure;
+                throw new RejectedCraftingException("Invalid crafting requester");
             }
             Map<String, Long> providers = new HashMap<>();
             int ordinal = 0;
