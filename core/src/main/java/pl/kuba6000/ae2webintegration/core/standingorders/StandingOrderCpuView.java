@@ -23,7 +23,16 @@ final class StandingOrderCpuView {
 
     /** A zero submission time identifies a job seen on the network without a submission by this order. */
     @Desugar
-    record ActiveCraft(WeakReference<ICraftingCPUCluster> cpu, @Nullable StableKey cpuKey, long submittedAt) {}
+    record ActiveCraft(WeakReference<ICraftingCPUCluster> cpu, @Nullable StableKey cpuKey, long submittedAt) {
+
+        /** Without a unique CPU, any completion of this output requires a fresh check. */
+        boolean detach(ICraftingCPUCluster ended) {
+            ICraftingCPUCluster followed = cpu.get();
+            if (followed != null && followed != ended) return false;
+            cpu.clear();
+            return true;
+        }
+    }
 
     /** A null value means that several CPUs are making the same output. */
     private final Map<StableKey, ICraftingCPUCluster> finalOutputs = new HashMap<>();
@@ -39,18 +48,21 @@ final class StandingOrderCpuView {
             if (cpu.web$isBusy()) {
                 StableKey output = finalOutput(cpu);
                 if (output != null) finalOutputs.put(output, finalOutputs.containsKey(output) ? null : cpu);
-                continue;
-            }
-            CpuSelectionMode mode = cpu.web$getSelectionMode();
-            if (acceptsPlayerOrder(cpu, mode)) {
-                eligibleIdle++;
-                if (mode == CpuSelectionMode.PLAYER_ONLY) playerOnlyIdle++;
-            }
-            if (cpu.web$acceptsMachineOrders()) {
-                if (mode == CpuSelectionMode.AUTOMATION_ONLY) dedicated.add(cpu);
-                else mixed.add(cpu);
+            } else {
+                addIdle(cpu);
             }
         }
+    }
+
+    private void addIdle(ICraftingCPUCluster cpu) {
+        CpuSelectionMode mode = cpu.web$getSelectionMode();
+        if (acceptsPlayerOrder(cpu, mode)) {
+            eligibleIdle++;
+            if (mode == CpuSelectionMode.PLAYER_ONLY) playerOnlyIdle++;
+        }
+        if (!cpu.web$acceptsMachineOrders()) return;
+        if (mode == CpuSelectionMode.AUTOMATION_ONLY) dedicated.add(cpu);
+        else mixed.add(cpu);
     }
 
     int eligibleIdleCpus(boolean playerOnly) {

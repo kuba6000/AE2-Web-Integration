@@ -1997,6 +1997,9 @@ class StandingOrderEngineTest extends GridTestScope {
             assertEquals(CALCULATING, status(posted.get(completed + 1)));
             assertEquals(queries + 1, grid.emitterQueries, "Only the next slot holder needs native guards");
         }
+        // All seven failed calculations have the same retry deadline. The eighth still holds the slot.
+        engineTick(30_000);
+        for (int index = 0; index < posted.size() - 1; index++) assertEquals(QUEUED, status(posted.get(index)));
     }
 
     @Test
