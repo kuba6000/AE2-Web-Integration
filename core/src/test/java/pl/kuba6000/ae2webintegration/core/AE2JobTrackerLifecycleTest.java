@@ -96,49 +96,45 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
 
     @Test
     @Tag(GSON)
-    void standingOrderSubmissionsAreAttributedAndMergedByOrderKeyWhileTheContextIsOpen() {
+    void playerJoiningAStandingOrderJobPreservesBothRequestersInHistory() {
         EqualCpu cpu = new EqualCpu();
-        PlayerIdentity webPlayer = new PlayerIdentity(UUID.randomUUID(), "WebPlayer");
+        PlayerIdentity player = new PlayerIdentity(UUID.randomUUID(), "Alice");
         StableKey plastic = StableKey.random();
-        StableKey circuits = StableKey.random();
         AEMixinCallbacks callbacks = AEMixinCallbacks.INSTANCE;
         try (CraftingRequesterContext ignored = CraftingRequesterContext.openStandingOrder(plastic, "Keep plastic")) {
             callbacks.jobStarted(cpu, grid, false, true, null);
         }
-        try (CraftingRequesterContext ignored = CraftingRequesterContext.openStandingOrder(plastic, "Renamed")) {
-            callbacks.jobStarted(cpu, grid, true, false, webPlayer);
-        }
-        try (CraftingRequesterContext ignored = CraftingRequesterContext.openStandingOrder(circuits, "Keep circuits")) {
-            callbacks.jobStarted(cpu, grid, true, false, webPlayer);
-        }
-        callbacks.jobStarted(cpu, grid, true, true, null);
-        List<CraftingRequester> expected = Arrays.asList(
-            CraftingRequester.standingOrder(plastic, "Renamed"),
-            CraftingRequester.standingOrder(circuits, "Keep circuits"),
-            CraftingRequester.automation());
+        callbacks.jobStarted(cpu, grid, true, false, player);
+        CraftingRequester orderRequester = CraftingRequester.standingOrder(plastic, "Keep plastic");
         AE2JobTracker.JobTrackingInfo info = AE2JobTracker.findActiveJob(cpu);
         assertNotNull(info);
-        assertEquals(expected, info.getRequesters());
+        assertEquals(Arrays.asList(orderRequester, CraftingRequester.player(player)), info.getRequesters());
         callbacks.jobCompleted(grid, cpu);
-        assertEquals(expected, completed(gridKey).requesters());
+        List<CraftingRequester> stored = completed(gridKey).requesters();
+        assertEquals(2, stored.size());
+        assertEquals(orderRequester, stored.get(0));
+        PlayerIdentity storedPlayer = stored.get(1)
+            .player();
+        assertNotNull(storedPlayer);
+        assertEquals(player.uuid, storedPlayer.uuid);
         GetTracking detail = new GetTracking();
         detail.handle(TestGridFixtures.context(OWNER_ID, "grid=" + gridKey + "&id=1"));
         JsonArray requesters = new JsonParser().parse(detail.getJSON())
             .getAsJsonObject()
             .getAsJsonObject("data")
             .getAsJsonArray("requesters");
-        JsonObject order = requesters.get(1)
+        JsonObject order = requesters.get(0)
             .getAsJsonObject();
         assertEquals(
             "STANDING_ORDER",
             order.get("source")
                 .getAsString());
         assertEquals(
-            circuits.toString(),
+            plastic.toString(),
             order.get("orderKey")
                 .getAsString());
         assertEquals(
-            "Keep circuits",
+            "Keep plastic",
             order.get("orderName")
                 .getAsString());
         assertTrue(

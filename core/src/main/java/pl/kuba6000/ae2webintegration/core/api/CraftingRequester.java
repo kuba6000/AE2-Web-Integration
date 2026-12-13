@@ -1,8 +1,5 @@
 package pl.kuba6000.ae2webintegration.core.api;
 
-import java.util.Objects;
-import java.util.UUID;
-
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,16 +40,5 @@ public record CraftingRequester(@NotNull Source source, @Nullable PlayerIdentity
 
     public static @NotNull CraftingRequester standingOrder(@NotNull StableKey orderKey, @NotNull String orderName) {
         return new CraftingRequester(Source.STANDING_ORDER, null, orderKey, orderName);
-    }
-
-    /**
-     * Whether both describe the same requester of a job: the same player by UUID, the same standing order by key, or
-     * the same source for the identity-less ones. Names are display data and do not take part.
-     */
-    public boolean isSameRequester(@NotNull CraftingRequester other) {
-        UUID playerUuid = player == null ? null : player.uuid;
-        UUID otherUuid = other.player == null ? null : other.player.uuid;
-        return source == other.source && Objects.equals(playerUuid, otherUuid)
-            && Objects.equals(orderKey, other.orderKey);
     }
 }

@@ -1,9 +1,7 @@
 package pl.kuba6000.ae2webintegration.core.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static pl.kuba6000.ae2webintegration.core.CompatibilityTags.GSON;
 import static pl.kuba6000.ae2webintegration.core.utils.GSONUtils.GSON_BUILDER;
 
@@ -74,39 +72,5 @@ class CraftingRequesterTest {
                 .isJsonNull() ? null
                     : json.get("orderName")
                         .getAsString());
-    }
-
-    @Test
-    void sameRequesterComparesPlayersByUuidAndOrdersByKey() {
-        PlayerIdentity renamed = new PlayerIdentity(alice.uuid, "Renamed");
-        PlayerIdentity other = new PlayerIdentity(new UUID(0, 2), "Alice");
-        StableKey otherKey = StableKey.random();
-        assertTrue(
-            CraftingRequester.player(alice)
-                .isSameRequester(CraftingRequester.player(renamed)));
-        assertFalse(
-            CraftingRequester.player(alice)
-                .isSameRequester(CraftingRequester.player(other)));
-        assertTrue(
-            CraftingRequester.standingOrder(orderKey, "Old")
-                .isSameRequester(CraftingRequester.standingOrder(orderKey, "New")));
-        assertFalse(
-            CraftingRequester.standingOrder(orderKey, "Same")
-                .isSameRequester(CraftingRequester.standingOrder(otherKey, "Same")));
-        assertTrue(
-            CraftingRequester.web()
-                .isSameRequester(CraftingRequester.web()));
-        assertTrue(
-            CraftingRequester.automation()
-                .isSameRequester(CraftingRequester.automation()));
-        assertFalse(
-            CraftingRequester.web()
-                .isSameRequester(CraftingRequester.automation()));
-        assertFalse(
-            CraftingRequester.player(alice)
-                .isSameRequester(CraftingRequester.standingOrder(orderKey, "Order")));
-        assertFalse(
-            CraftingRequester.standingOrder(orderKey, "Order")
-                .isSameRequester(CraftingRequester.web()));
     }
 }
