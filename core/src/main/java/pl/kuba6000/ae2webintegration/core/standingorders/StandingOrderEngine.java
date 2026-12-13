@@ -35,7 +35,6 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
-import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
 import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
@@ -46,13 +45,13 @@ import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingPlanSummaryEntry;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderCpuView.ActiveCraft;
 import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
@@ -108,7 +107,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private final Set<GridState> changedDefinitions = new LinkedHashSet<>();
     private final PriorityQueue<Timer> timers = new PriorityQueue<>(Comparator.comparingLong(Timer::at));
     private final Set<OrderState> calculating = new LinkedHashSet<>();
-    private final Map<StableKey, CpuView> cpuViews = new HashMap<>();
+    private final Map<StableKey, StandingOrderCpuView> cpuViews = new HashMap<>();
     private ConfigSettings.StandingOrders config;
     private int calculationLimit;
     private long epoch;
@@ -188,13 +187,13 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             if (current == null || state.baseline == null || !current.equals(state.baseline.quantities.get(resource)))
                 changed.add(resource);
         }
-        state.stockGeneration++;
         state.baseline = new StockBaseline(observation.observedAt(), quantities);
         state.finishedOutputs.clear();
         state.stockFailed = false;
         state.readWanted = false;
         state.pending = true;
         for (OrderState order : state.orders) {
+            order.waitingForManualRead = false;
             if (order.definition == null || !order.definition.enabled()) continue;
             // Only a false trigger decided by stock alone can reuse its result. CPU capacity, missing
             // patterns, active jobs and retries may change independently of the stored quantities.
@@ -227,7 +226,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         // Native completion normally fires while the CPU still exposes its output.
         StableKey output = null;
         try {
-            if (grid.hasEnabledOrder) output = finalOutput(cpu);
+            if (grid.hasEnabledOrder) output = StandingOrderCpuView.finalOutput(cpu);
         } catch (RuntimeException unavailable) {
             // Fall back to the last observed followers. Never interrupt native completion.
         }
@@ -250,13 +249,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             else if (!output.equals(resource)) continue;
             if (order.definition.enabled()) enqueue(order);
         }
-    }
-
-    private static @Nullable StableKey finalOutput(ICraftingCPUCluster cpu) {
-        IAEGenericStack output = cpu.web$getFinalOutput();
-        return output == null ? null
-            : output.web$what()
-                .web$getKey();
     }
 
     // ----- Tick (server thread) -----
@@ -455,7 +447,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         GridState grid = grids.get(gridKey);
         if (order == null || grid == null || !order.grid.equals(gridKey)) return;
         if (order.definition == null || !order.definition.enabled()) return;
-        order.manualRunGeneration = grid.stockGeneration;
+        order.waitingForManualRead = true;
         order.idleOnStock = false;
         order.backoffUntil = 0;
         order.cooldownUntil = 0;
@@ -772,7 +764,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             .get();
         if (followed != null && followed.web$isValidForGrid(live)
             && followed.web$isBusy()
-            && resource.equals(finalOutput(followed))) {
+            && resource.equals(StandingOrderCpuView.finalOutput(followed))) {
             updateCraftingStatus(order, craft, now);
             return;
         }
@@ -798,153 +790,143 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
      */
     private void start(OrderState order, GridState grid, IAEGrid live, StandingOrderDefinition definition,
         @Nullable IAECraftingJob plan, long now) {
-        // Another order's edit or a timer can wake this one before a throttled manual read arrives.
-        if (order.manualRunGeneration == grid.stockGeneration) {
-            if (grid.baseline == null && grid.stockFailed) {
-                waitForStock(order, StandingOrderReason.READ_FAILED, now);
-            } else {
-                setStatus(order, StandingOrderStatus.WAITING_FOR_STOCK, null, now);
-            }
+        CraftAction action = definition.action();
+        StockBaseline baseline = stockForOrder(order, grid, action.resource(), now);
+        if (baseline == null) return;
+        IAEKey resource = resolveResource(order, definition, now);
+        if (resource == null) return;
+        long amount = requiredAmount(order, definition, new Input(grid, live, baseline), now);
+        if (amount == 0) return;
+
+        IAECraftingGrid crafting = live.web$getCraftingGrid();
+        if (!canCraft(order, crafting, resource, now)) return;
+        StandingOrderCpuView cpus = cpuView(grid, live);
+        if (waitForExistingCraft(order, cpus, action.resource(), now)) return;
+        StandingOrderReason unavailable = cpus
+            .unavailable(action.cpu(), Boolean.TRUE.equals(capabilities().get(ServerCapability.CPU_SELECTION_MODE)));
+        if (unavailable != null) {
+            setStatus(order, StandingOrderStatus.WAITING_FOR_CPU, Cause.of(unavailable), now);
             return;
+        }
+
+        // Only a scaled target requires a smaller plan when its positive deficit shrinks.
+        if (plan == null || action.amount() instanceof AmountPolicy.FillToRatio && order.plannedAmount > amount) {
+            beginCalculation(order, grid, baseline, definition, live, crafting, resource, amount, now);
+        } else {
+            submit(order, definition, live, crafting, plan, cpus, now);
+        }
+    }
+
+    private @Nullable StockBaseline stockForOrder(OrderState order, GridState grid, StableKey output, long now) {
+        // Another order's edit or a timer can wake this one before a throttled manual read arrives.
+        if (order.waitingForManualRead) {
+            Cause cause = grid.stockFailed ? Cause.of(StandingOrderReason.READ_FAILED) : null;
+            setStatus(order, StandingOrderStatus.WAITING_FOR_STOCK, cause, now);
+            return null;
         }
         // Gated on the time, not the status: an outage or a disable in between must not end the cooldown early.
         if (now < order.cooldownUntil) {
             setStatus(order, StandingOrderStatus.COOLDOWN, null, now);
             schedule(order, order.cooldownUntil);
-            return;
+            return null;
         }
         if (order.status == StandingOrderStatus.COOLDOWN) setStatus(order, StandingOrderStatus.IDLE, null, now);
         StockBaseline baseline = grid.baseline;
         if (baseline == null && grid.stockFailed) {
             waitForStock(order, StandingOrderReason.READ_FAILED, now);
-            return;
+            return null;
         }
         // A job that just left its CPU may still be missing from older reads, and would be ordered again.
-        if (grid.finishedOutputs.contains(
-            definition.action()
-                .resource())) {
+        if (grid.finishedOutputs.contains(output)) {
             waitForStock(order, StandingOrderReason.WAITING_FRESH_READ_AFTER_JOB, now);
-            return;
+            return null;
         }
-        if (baseline == null) {
-            waitForStock(order, StandingOrderReason.WAITING_FIRST_READ, now);
-            return;
-        }
+        if (baseline == null) waitForStock(order, StandingOrderReason.WAITING_FIRST_READ, now);
+        return baseline;
+    }
+
+    private @Nullable IAEKey resolveResource(OrderState order, StandingOrderDefinition definition, long now) {
         CraftAction action = definition.action();
         try {
             StandingOrderValidator.validateCapabilities(definition, capabilities());
         } catch (InvalidStandingOrderException unsupported) {
             setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.unsupported(unsupported.path()), now);
-            return;
+            return null;
         }
         IAEKey resource;
         try {
             resource = AE2Controller.itemIdentities.resolve(action.resource());
         } catch (ItemIdentityRegistry.Ambiguous ambiguous) {
             setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.ambiguous(action.resource()), now);
-            return;
+            return null;
         }
         if (resource == null) {
             setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.UNKNOWN_RESOURCE), now);
-            return;
+            return null;
         }
         for (StableKey dependency : order.resources) {
             if (!dependency.equals(action.resource()) && isAmbiguous(dependency)) {
                 setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.ambiguous(dependency), now);
-                return;
+                return null;
             }
         }
-        Input input = new Input(grid, live, baseline);
+        return resource;
+    }
+
+    /** Zero means the status explains why this evaluation cannot order anything. */
+    private long requiredAmount(OrderState order, StandingOrderDefinition definition, Input input, long now) {
         Truth trigger = definition.trigger()
             .evaluate(input);
         if (trigger == Truth.UNKNOWN) {
             waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
-            return;
+            return 0;
         }
         if (trigger == Truth.FALSE) {
             order.idleOnStock = !input.checkedCpus;
             order.failures = 0;
             order.backoffUntil = 0;
             setStatus(order, StandingOrderStatus.IDLE, null, now);
-            return;
+            return 0;
         }
         if (now < order.backoffUntil) {
             setStatus(order, order.failureStatus, order.failureCause, now);
             schedule(order, order.backoffUntil);
-            return;
+            return 0;
         }
-        OptionalLong stored = baseline.stored(action.resource());
-        if (!stored.isPresent()) {
-            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
-            return;
+        CraftAction action = definition.action();
+        OptionalLong stored = input.storedAmount(action.resource());
+        OrderAmount amount = stored.isPresent() ? action.amount()
+            .orderAmount(stored.getAsLong(), input) : OrderAmount.unknownStock();
+        switch (amount.outcome()) {
+            case ORDER -> {
+                return amount.amount();
+            }
+            case UNKNOWN_STOCK -> waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
+            case NOTHING_TO_ORDER -> setStatus(
+                order,
+                StandingOrderStatus.IDLE,
+                Cause.of(StandingOrderReason.NOTHING_TO_ORDER),
+                now);
+            case OVERFLOW -> setStatus(
+                order,
+                StandingOrderStatus.UNAVAILABLE,
+                Cause.of(StandingOrderReason.AMOUNT_OVERFLOW),
+                now);
         }
-        OrderAmount amount = action.amount()
-            .orderAmount(stored.getAsLong(), input);
-        if (amount.outcome() == OrderAmount.Outcome.UNKNOWN_STOCK) {
-            waitForStock(order, StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, now);
-            return;
-        }
-        if (amount.outcome() == OrderAmount.Outcome.NOTHING_TO_ORDER) {
-            setStatus(order, StandingOrderStatus.IDLE, Cause.of(StandingOrderReason.NOTHING_TO_ORDER), now);
-            return;
-        }
-        if (amount.outcome() == OrderAmount.Outcome.OVERFLOW) {
-            setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.AMOUNT_OVERFLOW), now);
-            return;
-        }
-        IAECraftingGrid crafting = live.web$getCraftingGrid();
+        return 0;
+    }
+
+    private boolean canCraft(OrderState order, IAECraftingGrid crafting, IAEKey resource, long now) {
         // Order matters on legacy adapters: the crafting check rebuilds stale pattern state first.
         if (!crafting.web$isCurrentlyCraftable(resource)) {
             setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.NOT_CRAFTABLE), now);
-            return;
+            return false;
         }
         if (crafting.web$canEmitFor(resource)) {
             setStatus(order, StandingOrderStatus.UNAVAILABLE, Cause.of(StandingOrderReason.EMITTER_BACKED), now);
-            return;
+            return false;
         }
-        CpuView cpus = cpuView(grid, live);
-        if (waitForExistingCraft(order, cpus, action.resource(), now)) return;
-        ICraftingCPUCluster target = null;
-        StableKey selected = action.cpu()
-            .cpu();
-        StandingOrderReason unavailable = null;
-        if (action.cpu()
-            .machine()) {
-            if (cpus.dedicated.isEmpty() && cpus.mixed.isEmpty()) unavailable = StandingOrderReason.NO_IDLE_MACHINE_CPU;
-        } else if (selected == null) {
-            if (cpus.eligibleIdle == 0) {
-                unavailable = Boolean.TRUE.equals(capabilities().get(ServerCapability.CPU_SELECTION_MODE))
-                    ? StandingOrderReason.NO_IDLE_PLAYER_CPU
-                    : StandingOrderReason.NO_IDLE_CPU;
-            }
-        } else {
-            target = cpus.find(selected);
-            if (target == null || !isEligible(target)) unavailable = StandingOrderReason.SELECTED_CPU_UNAVAILABLE;
-        }
-        if (unavailable != null) {
-            setStatus(order, StandingOrderStatus.WAITING_FOR_CPU, Cause.of(unavailable), now);
-            return;
-        }
-        // A scaled target moves with another resource: recalculate when the prepared plan now exceeds its deficit.
-        boolean oversizedRatioPlan = action.amount() instanceof AmountPolicy.FillToRatio
-            && order.plannedAmount > amount.amount();
-        if (plan != null && !oversizedRatioPlan) {
-            if (action.cpu()
-                .machine()) {
-                target = cpus.machineFor(plan.web$getByteTotal());
-                if (target == null) {
-                    fail(
-                        order,
-                        StandingOrderStatus.SUBMIT_FAILED,
-                        Cause.of(StandingOrderReason.MACHINE_CPU_TOO_SMALL),
-                        now);
-                    return;
-                }
-            }
-            submit(order, definition, live, crafting, plan, target, now);
-        } else {
-            beginCalculation(order, grid, baseline, definition, live, crafting, resource, amount.amount(), now);
-        }
+        return true;
     }
 
     private void waitForStock(OrderState order, StandingOrderReason reason, long now) {
@@ -980,13 +962,18 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     }
 
     private void submit(OrderState order, StandingOrderDefinition definition, IAEGrid live, IAECraftingGrid crafting,
-        IAECraftingJob plan, @Nullable ICraftingCPUCluster target, long now) {
+        IAECraftingJob plan, StandingOrderCpuView cpus, long now) {
+        CpuTarget selection = definition.action()
+            .cpu();
+        ICraftingCPUCluster target = cpus.target(selection, plan);
+        if (selection.machine() && target == null) {
+            fail(order, StandingOrderStatus.SUBMIT_FAILED, Cause.of(StandingOrderReason.MACHINE_CPU_TOO_SMALL), now);
+            return;
+        }
         String error;
         try (CraftingRequesterContext ignored = CraftingRequesterContext
             .openStandingOrder(order.key, definition.name())) {
-            CraftingSource source = definition.action()
-                .cpu()
-                .machine() ? CraftingSource.MACHINE : CraftingSource.PLAYER;
+            CraftingSource source = selection.machine() ? CraftingSource.MACHINE : CraftingSource.PLAYER;
             error = crafting.web$submitJob(plan, target, live, source);
         } catch (RuntimeException failure) {
             LOG.warn("Submitting the job of standing order {} failed", order.key, failure);
@@ -998,25 +985,24 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             return;
         }
         // The submission changed the CPUs; later orders of this tick must not count on the earlier picture.
-        CpuView cpus = cpuViews.remove(order.grid);
+        cpuViews.remove(order.grid);
         order.lastSubmittedAmount = order.plannedAmount;
         order.failures = 0;
         order.backoffUntil = 0;
-        // A targeted submission identifies its CPU even before AE2 exposes the output.
-        if (target == null) {
-            cpus = cpuView(grids.get(order.grid), live);
-            target = cpus.finalOutputs.get(
-                definition.action()
-                    .resource());
-        }
-        order.activeCraft = cpus.activeCraft(target, now);
+        if (target == null) cpus = cpuView(grids.get(order.grid), live);
+        order.activeCraft = cpus.submittedCraft(
+            definition.action()
+                .resource(),
+            target,
+            now);
         updateCraftingStatus(order, order.activeCraft, now);
     }
 
-    private boolean waitForExistingCraft(OrderState order, CpuView cpus, StableKey resource, long now) {
-        if (!cpus.finalOutputs.containsKey(resource)) return false;
-        order.activeCraft = cpus.activeCraft(cpus.finalOutputs.get(resource), 0);
-        updateCraftingStatus(order, order.activeCraft, now);
+    private boolean waitForExistingCraft(OrderState order, StandingOrderCpuView cpus, StableKey resource, long now) {
+        ActiveCraft existing = cpus.existingCraft(resource);
+        if (existing == null) return false;
+        order.activeCraft = existing;
+        updateCraftingStatus(order, existing, now);
         return true;
     }
 
@@ -1135,8 +1121,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
     // ----- Reads of the network -----
 
-    private @NotNull CpuView cpuView(GridState grid, IAEGrid live) {
-        return cpuViews.computeIfAbsent(grid.key, key -> CpuView.read(live.web$getCraftingGrid()));
+    private @NotNull StandingOrderCpuView cpuView(GridState grid, IAEGrid live) {
+        return cpuViews.computeIfAbsent(grid.key, key -> new StandingOrderCpuView(live.web$getCraftingGrid()));
     }
 
     private @NotNull Map<ServerCapability, Boolean> capabilities() {
@@ -1155,15 +1141,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         } catch (ItemIdentityRegistry.Ambiguous ambiguous) {
             return true;
         }
-    }
-
-    /** A named player target follows the same reservation as automatic player selection. */
-    private static boolean isEligible(ICraftingCPUCluster cpu) {
-        return !cpu.web$isBusy() && acceptsPlayerOrder(cpu, cpu.web$getSelectionMode());
-    }
-
-    private static boolean acceptsPlayerOrder(ICraftingCPUCluster cpu, @Nullable CpuSelectionMode mode) {
-        return mode != CpuSelectionMode.AUTOMATION_ONLY && cpu.web$acceptsPlayerJobs();
     }
 
     private static String describe(Throwable failure) {
@@ -1193,10 +1170,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
     @Desugar
     private record RunNow(StableKey grid, StableKey order) implements Command {}
-
-    /** A zero submission time identifies a job seen on the network without a submission by this order. */
-    @Desugar
-    private record ActiveCraft(WeakReference<ICraftingCPUCluster> cpu, @Nullable StableKey cpuKey, long submittedAt) {}
 
     @Desugar
     private record Timer(long at, OrderState order) {}
@@ -1243,73 +1216,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
     }
 
-    /** The crafting CPUs of a network as seen once in a tick. */
-    private static final class CpuView {
-
-        /** A null value means that several CPUs are making the same output. */
-        private final Map<StableKey, ICraftingCPUCluster> finalOutputs = new HashMap<>();
-        private int eligibleIdle;
-        private int playerOnlyIdle;
-        private final List<ICraftingCPUCluster> dedicated = new ArrayList<>();
-        private final List<ICraftingCPUCluster> mixed = new ArrayList<>();
-        private final Map<StableKey, ICraftingCPUCluster> byKey = new LinkedHashMap<>();
-
-        private static CpuView read(IAECraftingGrid crafting) {
-            CpuView view = new CpuView();
-            for (ICraftingCPUCluster cpu : crafting.web$getCPUs()) {
-                view.byKey.put(cpu.web$getKey(), cpu);
-                if (cpu.web$isBusy()) {
-                    StableKey key = finalOutput(cpu);
-                    if (key != null) {
-                        if (view.finalOutputs.containsKey(key)) view.finalOutputs.put(key, null);
-                        else view.finalOutputs.put(key, cpu);
-                    }
-                } else {
-                    CpuSelectionMode mode = cpu.web$getSelectionMode();
-                    if (acceptsPlayerOrder(cpu, mode)) {
-                        view.eligibleIdle++;
-                        if (mode == CpuSelectionMode.PLAYER_ONLY) view.playerOnlyIdle++;
-                    }
-                    if (cpu.web$acceptsMachineOrders()) {
-                        if (mode == CpuSelectionMode.AUTOMATION_ONLY) view.dedicated.add(cpu);
-                        else view.mixed.add(cpu);
-                    }
-                }
-            }
-            return view;
-        }
-
-        /** Leave shared CPUs and larger capacities available to other requests whenever possible. */
-        private @Nullable ICraftingCPUCluster machineFor(long bytes) {
-            ICraftingCPUCluster cpu = smallestFit(dedicated, bytes);
-            return cpu != null ? cpu : smallestFit(mixed, bytes);
-        }
-
-        private static @Nullable ICraftingCPUCluster smallestFit(List<ICraftingCPUCluster> candidates, long bytes) {
-            ICraftingCPUCluster best = null;
-            long smallest = Long.MAX_VALUE;
-            for (ICraftingCPUCluster cpu : candidates) {
-                long capacity = cpu.web$getAvailableStorage();
-                if (capacity >= bytes && (best == null || capacity < smallest)) {
-                    best = cpu;
-                    smallest = capacity;
-                    if (capacity == bytes) break;
-                }
-            }
-            return best;
-        }
-
-        private ActiveCraft activeCraft(@Nullable ICraftingCPUCluster cpu, long submittedAt) {
-            StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
-            StableKey link = cpuKey != null && byKey.get(cpuKey) == cpu ? cpuKey : null;
-            return new ActiveCraft(new WeakReference<>(cpu), link, submittedAt);
-        }
-
-        private @Nullable ICraftingCPUCluster find(StableKey key) {
-            return byKey.get(key);
-        }
-    }
-
     private final class Input implements ConditionInput {
 
         private final GridState grid;
@@ -1331,8 +1237,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         @Override
         public int eligibleIdleCpus(boolean playerOnly) {
             checkedCpus = true;
-            CpuView cpus = cpuView(grid, live);
-            return playerOnly ? cpus.playerOnlyIdle : cpus.eligibleIdle;
+            return cpuView(grid, live).eligibleIdleCpus(playerOnly);
         }
     }
 
@@ -1355,7 +1260,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private @Nullable StockBaseline baseline;
         private boolean discardPlans;
         private boolean stockFailed;
-        private long stockGeneration;
         private long intervalMillis;
         private boolean hasEnabledOrder;
         private boolean leased;
@@ -1409,7 +1313,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private StandingOrderStatus status = StandingOrderStatus.IDLE;
         private @Nullable Cause cause;
         private long changedAt;
-        private long manualRunGeneration = -1;
+        private boolean waitingForManualRead;
         private boolean idleOnStock;
         private @Nullable ActiveCraft activeCraft;
         /** The order was disabled while its job ran, so the cooldown of that job ended with its activity. */
