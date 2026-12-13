@@ -1231,6 +1231,10 @@ class StandingOrderHttpTest {
         ItemIdentityRequestTest.Grid replacement = new ItemIdentityRequestTest.Grid(771301);
         assertEquals(gridKey, TestGridFixtures.resolvedKey(replacement));
         assertRejected(post(OWNER, platesBelow(def -> {})), HTTP_NOT_FOUND, "ITEM_NOT_FOUND", null, null);
+        assertEquals(HTTP_OK, request("GET", path + "/items", OWNER, "").status());
+        assertEquals(gridKey, TestGridFixtures.resolvedKey(grid));
+        JsonObject selected = platesBelow(def -> object(def, "action").addProperty("resource", key(dust)));
+        assertRejected(post(OWNER, selected), HTTP_NOT_FOUND, "ITEM_NOT_FOUND", null, null);
     }
 
     @Test

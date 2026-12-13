@@ -182,8 +182,8 @@ public final class ItemIdentityRegistry {
             if (entry != null) collected.put(key, entry);
         }
 
-        /** Read metadata from the original stack. Only visible rows belong to the published listing. */
-        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource, boolean visible) {
+        /** Capture display metadata from the listed stack before its transient fields are lost. */
+        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
             requireOpen();
             Entry entry;
             try {
@@ -192,8 +192,13 @@ public final class ItemIdentityRegistry {
                 entry = null;
             }
             if (entry == null) return ResourceDescriptor.capture(resource, null, null);
-            if (visible) collected.put(entry.key, entry);
+            collected.put(entry.key, entry);
             return ItemIdentityRegistry.describe(entry, resource);
+        }
+
+        public void exclude(@NotNull StableKey key) {
+            requireOpen();
+            collected.remove(key);
         }
 
         /** Read-only view for the listing's resource limit and recent activity. */

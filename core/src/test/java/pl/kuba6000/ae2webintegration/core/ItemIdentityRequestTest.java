@@ -89,6 +89,7 @@ class ItemIdentityRequestTest extends GridTestScope {
         assertTrue(
             row.get("icon")
                 .isJsonNull());
+        assertEquals(0, grid.craftabilityChecks, "An unkeyed row gets craftability from the stack");
         ResourceSnapshot captured = ResourceSnapshot.capture(resource, 21);
         assertNull(
             captured.description()
@@ -729,6 +730,7 @@ class ItemIdentityRequestTest extends GridTestScope {
         Set<IAEKey> recipes = Collections.emptySet();
         Set<IAEKey> emittable = Collections.emptySet();
         boolean currentCraftable = true;
+        int craftabilityChecks;
         int jobs;
         int storageReads;
         long orderedAmount;
@@ -748,6 +750,7 @@ class ItemIdentityRequestTest extends GridTestScope {
         }
 
         public boolean web$isCurrentlyCraftable(IAEKey key) {
+            craftabilityChecks++;
             return currentCraftable && (emittable.contains(key) || recipes.contains(key)
                 || rows.stream()
                     .anyMatch(

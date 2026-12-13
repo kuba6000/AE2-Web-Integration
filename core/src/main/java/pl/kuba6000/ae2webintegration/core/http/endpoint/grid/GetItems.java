@@ -190,10 +190,15 @@ public final class GetItems extends LiveSnapshotRequest {
         int limit = Config.INSTANCE.resourceTracking.maxResourcesPerGrid;
         Set<StableKey> visible = listing.keys();
         ObjLongConsumer<IAEKey> add = (key, amount) -> {
-            boolean craftable = crafting.web$isCurrentlyCraftable(key);
-            ResourceDescriptor description = listing.describe(key, amount != 0 || craftable);
-            if (description.itemKey() == null) craftable = key.web$isCraftable(grid);
-            if (amount == 0 && !craftable) return;
+            int previousSize = visible.size();
+            ResourceDescriptor description = listing.describe(key);
+            StableKey item = description.itemKey();
+            boolean craftable = item == null ? key.web$isCraftable(grid) : crafting.web$isCurrentlyCraftable(key);
+            if (amount == 0 && !craftable) {
+                // A duplicate empty stack must not hide a row already included in the response.
+                if (item != null && visible.size() > previousSize) listing.exclude(item);
+                return;
+            }
             if (visible.size() > limit) throw new IllegalStateException("Storage resource capacity reached");
             items.add(new StoredResource(description, amount, craftable, mappings));
         };

@@ -148,7 +148,8 @@ public final class GridIdentityRegistry {
             AE2Controller.itemIdentities.release(grid);
             if (grids.get(oldKey) == grid) grids.remove(oldKey);
         }
-        grids.put(selected, grid);
+        IAEGrid displaced = grids.put(selected, grid);
+        if (displaced != null && displaced != grid) AE2Controller.itemIdentities.release(displaced);
         for (StableKey key : previous) {
             if (!key.equals(selected)) {
                 grids.remove(key);
