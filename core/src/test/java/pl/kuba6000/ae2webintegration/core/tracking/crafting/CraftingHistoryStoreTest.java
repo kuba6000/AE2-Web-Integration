@@ -225,11 +225,18 @@ class CraftingHistoryStoreTest {
             register(database, grid);
             SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
             assertThrows(RejectedCraftingException.class, () -> store.append(grid, invalid));
-            assertTrue(
-                store.list(grid, null, 10)
-                    .entries()
-                    .isEmpty());
-            assertTrue(store.append(grid, base) > 0);
+            store.append(grid, base);
+            // The history list joins products and would hide a partially written job.
+            database.read(db -> {
+                try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery(
+                        "SELECT COUNT(*), (SELECT COUNT(*) FROM crafting_requesters) FROM crafting_jobs")) {
+                    assertTrue(rows.next());
+                    assertEquals(1, rows.getInt(1));
+                    assertEquals(0, rows.getInt(2));
+                }
+                return null;
+            });
         }
     }
 
