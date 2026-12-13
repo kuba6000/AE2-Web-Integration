@@ -33,6 +33,11 @@ public class GSONUtils {
 
     /** Creates an independent builder with the shared API adapters. */
     public static GsonBuilder createBuilder() {
+        return createStorageBuilder().serializeNulls();
+    }
+
+    /** Stored input objects omit unused optional fields, as required by the same JSON shape on read. */
+    public static GsonBuilder createStorageBuilder() {
         return new GsonBuilder().registerTypeAdapterFactory(new TypeAdapterFactory() {
 
             @Override
@@ -75,8 +80,7 @@ public class GSONUtils {
                         throw new JsonParseException("Invalid stable key", e);
                     }
                 }
-            }.nullSafe())
-            .serializeNulls();
+            }.nullSafe());
     }
 
     /** Used by generated wrappers; shared adapters and recursive field exclusions apply to their value. */

@@ -1,4 +1,4 @@
-package pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders;
+package pl.kuba6000.ae2webintegration.core.standingorders;
 
 import java.util.List;
 
@@ -9,10 +9,11 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.http.contract.OptionalInput;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.json.JsonInput;
 
 /**
- * JSON form of a standing order definition, shared by the request bodies and the listing. A request member that does
- * not apply to its {@code type} must be omitted; the listing reports such members as null.
+ * HTTP and SQLite share the condition and action objects. Requests and stored JSON omit fields
+ * that do not apply to the selected type. The listing reports those fields as null.
  */
 public final class StandingOrderJson {
 
@@ -55,7 +56,7 @@ public final class StandingOrderJson {
         @OptionalInput @Nullable Action action, @OptionalInput @Nullable Expected expected,
         @OptionalInput @Nullable Boolean expectedInvalid) {
 
-        boolean validExpectation() {
+        public boolean validExpectation() {
             if (expectedInvalid != null) return expectedInvalid && expected == null;
             return expected == null
                 || (name == null) == (expected.name() == null) && (enabled == null) == (expected.enabled() == null)
@@ -103,6 +104,7 @@ public final class StandingOrderJson {
      * @example amount 1000
      */
     @Desugar
+    @JsonInput
     public record Condition(@NotNull String type, @OptionalInput @Nullable StableKey resource,
         @OptionalInput @Nullable Long amount, @OptionalInput @Nullable Long count,
         @OptionalInput @Nullable List<Condition> children, @OptionalInput @Nullable Condition child,
@@ -124,6 +126,7 @@ public final class StandingOrderJson {
      * @param cpu      crafting CPU selection
      */
     @Desugar
+    @JsonInput
     public record Action(@NotNull StableKey resource, @NotNull Amount amount, @NotNull Options options,
         @NotNull Cpu cpu) {}
 

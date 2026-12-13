@@ -15,6 +15,7 @@ import pl.kuba6000.ae2webintegration.core.http.contract.PathParam;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderJson;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 
 /**

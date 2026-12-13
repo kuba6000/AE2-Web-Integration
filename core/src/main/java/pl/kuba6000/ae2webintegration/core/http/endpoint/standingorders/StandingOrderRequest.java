@@ -34,6 +34,8 @@ import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderExc
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEngine;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderJson;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderMapping;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderReason;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderSnapshot;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStatus;

@@ -47,7 +47,7 @@ import com.palantir.javapoet.WildcardTypeName;
 
 /** Generates ordinary Java companions using only the standard compiler model. */
 @SupportedAnnotationTypes({ "pl.kuba6000.ae2webintegration.core.http.contract.Endpoint",
-    "pl.kuba6000.ae2webintegration.core.json.JsonProjection" })
+    "pl.kuba6000.ae2webintegration.core.json.JsonProjection", "pl.kuba6000.ae2webintegration.core.json.JsonInput" })
 @SupportedSourceVersion(RELEASE_17)
 @SupportedOptions("bindings.catalog")
 public final class HttpBindingProcessor extends AbstractProcessor {
@@ -55,6 +55,7 @@ public final class HttpBindingProcessor extends AbstractProcessor {
     private static final String CONTRACT = "pl.kuba6000.ae2webintegration.core.http.contract.";
     private static final String BINDINGS = "pl.kuba6000.ae2webintegration.core.binding";
     private static final String JSON_PROJECTION = "pl.kuba6000.ae2webintegration.core.json.JsonProjection";
+    private static final String JSON_INPUT = "pl.kuba6000.ae2webintegration.core.json.JsonInput";
     private static final String HTTP = "pl.kuba6000.ae2webintegration.core.http";
     private static final ClassName INPUT_VALUES = ClassName.get(HTTP, "InputValues");
     private static final ClassName HTTP_BINDING = ClassName.get(HTTP, "HttpBinding");
@@ -83,6 +84,17 @@ public final class HttpBindingProcessor extends AbstractProcessor {
         for (Element element : round.getElementsAnnotatedWith(marker)) endpoints.add((TypeElement) element);
         List<TypeElement> projections = new ArrayList<>();
         for (Element element : round.getElementsAnnotatedWith(shapeMarker)) projections.add((TypeElement) element);
+        TypeElement inputMarker = processingEnv.getElementUtils()
+            .getTypeElement(JSON_INPUT);
+        if (inputMarker != null) {
+            for (Element input : round.getElementsAnnotatedWith(inputMarker)) {
+                try {
+                    emitOwner((TypeElement) input);
+                } catch (IOException exception) {
+                    error(input, "Cannot generate JSON validator: " + exception.getMessage());
+                }
+            }
+        }
         if (endpoints.isEmpty() && projections.isEmpty()) return false;
         endpoints.sort(
             Comparator.comparing(
@@ -108,8 +120,9 @@ public final class HttpBindingProcessor extends AbstractProcessor {
     private void emitOwner(TypeElement owner) throws IOException {
         List<VariableElement> fields = inputFields(owner);
         boolean endpoint = annotation(owner, "Endpoint") != null;
-        if (fields.isEmpty() && !endpoint) return;
-        ClassName name = companion(owner);
+        boolean jsonInput = annotationNamed(owner, JSON_INPUT) != null;
+        if (fields.isEmpty() && !endpoint && !jsonInput) return;
+        ClassName name = jsonInput ? companion(owner, "_JsonInput") : companion(owner);
         if (!emitted.add(name.canonicalName()) || processingEnv.getElementUtils()
             .getTypeElement(name.canonicalName()) != null) return;
         TypeSpec.Builder companion = TypeSpec.classBuilder(name)
@@ -177,7 +190,8 @@ public final class HttpBindingProcessor extends AbstractProcessor {
                     .endControlFlow();
             }
         }
-        companion.addMethod(bind.build());
+        if (jsonInput) shapes.put(new Shape(owner, null), "validate");
+        else companion.addMethod(bind.build());
         if (endpoint) {
             FieldSpec binding = endpointBinding(owner);
             companion.addField(binding)
@@ -195,7 +209,7 @@ public final class HttpBindingProcessor extends AbstractProcessor {
         }
         List<Shape> pending = new ArrayList<>(shapes.keySet());
         for (int shapeIndex = 0; shapeIndex < pending.size(); shapeIndex++) {
-            companion.addMethod(shapeValidator(pending.get(shapeIndex), shapes));
+            companion.addMethod(shapeValidator(pending.get(shapeIndex), shapes, jsonInput && shapeIndex == 0));
             pending = new ArrayList<>(shapes.keySet());
         }
         JavaFile.builder(name.packageName(), companion.build())
@@ -429,7 +443,14 @@ public final class HttpBindingProcessor extends AbstractProcessor {
         return shapes.computeIfAbsent(new Shape(type, excludedAnnotation), ignored -> "validate" + shapes.size());
     }
 
-    private MethodSpec shapeValidator(Shape shape, Map<Shape, String> shapes) {
+    private MethodSpec shapeValidator(Shape shape, Map<Shape, String> shapes, boolean shared) {
+        MethodSpec.Builder validate = MethodSpec.methodBuilder(shapes.get(shape))
+            .addModifiers(shared ? PUBLIC : PRIVATE, STATIC)
+            .addParameter(JSON_OBJECT, "body");
+        if (!shared && shape.excludedAnnotation() == null && annotationNamed(shape.type(), JSON_INPUT) != null) {
+            return validate.addStatement("$T.validate(body)", companion(shape.type(), "_JsonInput"))
+                .build();
+        }
         List<VariableElement> fields = ElementFilter.fieldsIn(
             shape.type()
                 .getEnclosedElements())
@@ -446,9 +467,7 @@ public final class HttpBindingProcessor extends AbstractProcessor {
                                 .asElement()
                                 .equals(shape.excludedAnnotation()))))
             .toList();
-        MethodSpec.Builder validate = MethodSpec.methodBuilder(shapes.get(shape))
-            .addModifiers(PRIVATE, STATIC)
-            .addParameter(JSON_OBJECT, "body")
+        validate
             .beginControlFlow(
                 "for ($T member : body.entrySet())",
                 ParameterizedTypeName.get(ClassName.get(Map.Entry.class), ClassName.get(String.class), JSON_ELEMENT))

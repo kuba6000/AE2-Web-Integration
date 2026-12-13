@@ -11,8 +11,7 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 
 /**
  * The user-editable part of a standing order. Persistent identity (key, network, position, creator) is not part of
- * it. Instances are valid only after {@link StandingOrderValidator} or {@link StandingOrderCodec#decode} accepted
- * them.
+ * it. Validate new and stored definitions with {@link StandingOrderValidator}.
  *
  * @param name            display name, 1 to {@value StandingOrderValidator#MAX_NAME_LENGTH} trimmed characters
  * @param enabled         whether the order is evaluated

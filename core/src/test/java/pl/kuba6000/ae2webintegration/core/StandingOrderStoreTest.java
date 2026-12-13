@@ -22,6 +22,9 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -35,6 +38,7 @@ import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderExc
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
+import pl.kuba6000.ae2webintegration.core.standingorders.StockRatio;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @SuppressWarnings("PMD.AvoidMagicNumbers") // Arbitrary fixture quantities and seeds.
@@ -135,6 +139,36 @@ class StandingOrderStoreTest extends GridTestScope {
         database = worlds.database(TestGridFixtures.Worlds.source(gridSave));
         store = new StandingOrderStore(database, limit::get);
         assertEquals(expected, store.list(grid));
+    }
+
+    @Test
+    void onlyTriggerAndActionAreJsonAndUseStableResourceKeys() throws Exception {
+        open();
+        store.create(grid, WebPrincipal.admin(), simple("Plates", PLATE), descriptions());
+        assertEquals(
+            "Plates|1|0",
+            scalar("SELECT name || '|' || enabled || '|' || cooldown_seconds FROM standing_orders"));
+        JsonObject trigger = new JsonParser().parse(scalar("SELECT trigger_json FROM standing_orders"))
+            .getAsJsonObject();
+        JsonObject action = new JsonParser().parse(scalar("SELECT action_json FROM standing_orders"))
+            .getAsJsonObject();
+        assertEquals(
+            "not",
+            trigger.get("type")
+                .getAsString());
+        assertEquals(
+            PLATE.toString(),
+            trigger.getAsJsonObject("child")
+                .get("resource")
+                .getAsString());
+        assertEquals(
+            PLATE.toString(),
+            action.get("resource")
+                .getAsString());
+        assertFalse(
+            action.getAsJsonObject("amount")
+                .has("maxBatch"));
+        assertEquals("1", scalar("SELECT count(*) FROM standing_order_resources"));
     }
 
     @Test
@@ -330,14 +364,15 @@ class StandingOrderStoreTest extends GridTestScope {
             .create(grid, WebPrincipal.admin(), simple("Future", PLATE), Collections.emptyMap());
         StandingOrderStore.Valid broken = store
             .create(grid, WebPrincipal.admin(), simple("Broken", INGOT), Collections.emptyMap());
-        StandingOrderStore.Valid missingSlot = store
-            .create(grid, TestGridFixtures.principal(4), simple("Slot", DUST), Collections.emptyMap());
+        StandingOrderStore.Valid missingLink = store
+            .create(grid, TestGridFixtures.principal(4), simple("Link", DUST), Collections.emptyMap());
         StandingOrderStore.Valid tail = store
             .create(grid, WebPrincipal.admin(), simple("Tail", PLATE), Collections.emptyMap());
         execute(
             "UPDATE standing_orders SET definition_version = 99 WHERE order_key = '" + futureVersion.key() + "'",
-            "UPDATE standing_orders SET definition = '{\"name\":\"\\u12xz\"}' WHERE order_key = '" + broken.key() + "'",
-            "DELETE FROM standing_order_resources WHERE order_key = '" + missingSlot.key() + "'");
+            "UPDATE standing_orders SET trigger_json = '{\"name\":\"\\u12xz\"}' WHERE order_key = '" + broken.key()
+                + "'",
+            "DELETE FROM standing_order_resources WHERE order_key = '" + missingLink.key() + "'");
         List<StandingOrderStore.Entry> entries = store.list(grid);
         assertEquals(5, entries.size());
         assertEquals(good, entries.get(0));
@@ -356,15 +391,15 @@ class StandingOrderStoreTest extends GridTestScope {
             Reason.MALFORMED_JSON,
             malformed.failure()
                 .reason());
-        StandingOrderStore.Invalid slot = invalid(entries.get(3));
-        assertEquals(missingSlot.key(), slot.key());
+        StandingOrderStore.Invalid link = invalid(entries.get(3));
+        assertEquals(missingLink.key(), link.key());
         assertEquals(
-            Reason.INVALID_RESOURCE_SLOT,
-            slot.failure()
+            Reason.INVALID_RESOURCE_TABLE,
+            link.failure()
                 .reason());
         assertEquals(
-            Reason.INVALID_RESOURCE_SLOT,
-            invalid(store.get(grid, missingSlot.key())).failure()
+            Reason.INVALID_RESOURCE_TABLE,
+            invalid(store.get(grid, missingLink.key())).failure()
                 .reason());
         assertEquals(
             Reason.MALFORMED_JSON,
@@ -384,24 +419,70 @@ class StandingOrderStoreTest extends GridTestScope {
     }
 
     @Test
-    void aResourceTableWithAGapIsAnInvalidOrderNotALoadFailure() throws Exception {
+    void aMismatchedResourceLinkInvalidatesOnlyItsOrderUntilRepaired() throws Exception {
         open();
-        StandingOrderStore.Valid order = store.create(grid, WebPrincipal.admin(), full(), descriptions());
+        StandingOrderStore.Valid order = store
+            .create(grid, WebPrincipal.admin(), simple("Order", INGOT), descriptions());
         StandingOrderStore.Valid other = store
-            .create(grid, WebPrincipal.admin(), simple("Other", PLATE), Collections.emptyMap());
-        execute("UPDATE standing_order_resources SET slot = slot + 10 WHERE order_key = '" + order.key() + "'");
-        StandingOrderStore.Invalid gapped = invalid(store.get(grid, order.key()));
+            .create(grid, WebPrincipal.admin(), simple("Other", PLATE), descriptions());
+        execute(
+            "UPDATE standing_order_resources SET resource_id = (SELECT resource_id FROM standing_order_resources "
+                + "WHERE order_key = '"
+                + other.key()
+                + "') WHERE order_key = '"
+                + order.key()
+                + "'");
         assertEquals(
             Reason.INVALID_RESOURCE_TABLE,
-            gapped.failure()
+            invalid(store.get(grid, order.key())).failure()
                 .reason());
         assertEquals(other, store.get(grid, other.key()));
-        assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), full(), Collections.emptyMap()));
+        assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), order.definition(), descriptions()));
         assertEquals(order, store.get(grid, order.key()));
     }
 
     @Test
-    void replacingAnOrderCanReuseTheSameResourcesInDifferentSlots() throws Exception {
+    void damagedRulesCannotSilentlyChangeTheCraftOrHideOtherOrders() throws Exception {
+        open();
+        StandingOrderStore.Valid good = store.create(grid, WebPrincipal.admin(), full(), descriptions());
+        StandingOrderStore.Valid order = store
+            .create(grid, WebPrincipal.admin(), simple("Broken", PLATE), descriptions());
+        String action = scalar("SELECT action_json FROM standing_orders WHERE order_key = '" + order.key() + "'");
+        for (String invalid : Arrays.asList(
+            action.replace("\"lightMode\":false,", ""),
+            action.replace("\"ignoreMissing\":false", "\"ignoreMissing\":\"true\""),
+            action.replace("\"batch\":64", "\"batch\":32,\"batch\":64"),
+            action.replace("\"batch\":64", "\"batch\":1.5"),
+            action.replace("\"batch\":64", "\"batch\":9223372036854775808"),
+            action.replace("\"batch\":64", "\"batch\":64,\"extra\":1"),
+            action.replace(PLATE.toString(), "bad-key"),
+            action + "{}")) {
+            assertNotEquals(action, invalid);
+            execute(
+                "UPDATE standing_orders SET action_json = '" + invalid + "' WHERE order_key = '" + order.key() + "'");
+            List<StandingOrderStore.Entry> orders = store.list(grid);
+            assertEquals(good, orders.get(0));
+            assertEquals(
+                Reason.MALFORMED_JSON,
+                invalid(orders.get(1)).failure()
+                    .reason(),
+                invalid);
+        }
+        execute(
+            "UPDATE standing_orders SET trigger_json = '{\"type\":\"idleCpusAtLeast\",\"count\":0}', "
+                + "action_json = '"
+                + action
+                + "' WHERE order_key = '"
+                + order.key()
+                + "'");
+        assertEquals(
+            Reason.IDLE_CPU_COUNT_OUT_OF_RANGE,
+            invalid(store.get(grid, order.key())).failure()
+                .reason());
+    }
+
+    @Test
+    void aNewRuleCanReuseTheSameResourceLinksInDifferentRoles() throws Exception {
         open();
         StandingOrderStore.Valid order = store.create(grid, WebPrincipal.admin(), full(), descriptions());
         StandingOrderDefinition swapped = new StandingOrderDefinition(
@@ -409,10 +490,17 @@ class StandingOrderStoreTest extends GridTestScope {
             true,
             new Condition.All(
                 Arrays.asList(
-                    new Condition.Not(new Condition.StockAtLeast(DUST, 20)),
-                    new Condition.StockAtLeast(PLATE, 1))),
-            new CraftAction(INGOT, new AmountPolicy.Fixed(8), new CraftingOptions(false, false), CpuTarget.any()),
-            0);
+                    new Condition.Not(new Condition.StockRatioAtLeast(DUST, new StockRatio(PLATE, 2, 3))),
+                    new Condition.IdleCpusAtLeast(1, true))),
+            new CraftAction(
+                INGOT,
+                new AmountPolicy.FillToRatio(new StockRatio(DUST, 4, 5), 8),
+                new CraftingOptions(false, false),
+                CpuTarget.machines()),
+            604800);
+        execute(
+            "CREATE TRIGGER reject_link_rewrite BEFORE DELETE ON standing_order_resources "
+                + "BEGIN SELECT RAISE(ABORT, 'unexpected link rewrite'); END");
         assertTrue(store.replace(WebPrincipal.admin(), grid, order.key(), swapped, Collections.emptyMap()));
         assertEquals(swapped, valid(store.get(grid, order.key())).definition());
     }
@@ -486,7 +574,7 @@ class StandingOrderStoreTest extends GridTestScope {
             "SELECT upper(h.registry_path) FROM standing_order_resources r JOIN history_resources h ON h.id = r.resource_id "
                 + "WHERE r.order_key = '"
                 + order
-                + "' ORDER BY r.slot");
+                + "' ORDER BY h.registry_path");
     }
 
     private @NotNull String catalogueNames() throws IOException {

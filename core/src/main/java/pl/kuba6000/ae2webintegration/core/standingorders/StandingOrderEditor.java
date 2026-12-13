@@ -95,20 +95,24 @@ public final class StandingOrderEditor {
         @NotNull StableKey order, @NotNull Edit edit,
         @NotNull Function<StandingOrderDefinition, Map<StableKey, ResourceDescriptor>> descriptions, boolean mayEnable)
         throws IOException, InvalidStandingOrderException {
+        if (principal.equals(WebPrincipal.anonymous()))
+            throw new IllegalArgumentException("Standing orders require an authenticated account");
         StandingOrderStore.Entry current = store.get(grid, order);
         if (current == null) return UpdateResult.NOT_FOUND;
         StandingOrderDefinition definition = edit.apply(current);
         if (definition == null) return UpdateResult.CHANGED;
-        boolean wasEnabled = false;
-        if (current instanceof StandingOrderStore.Valid valid) {
-            if (valid.definition()
-                .equals(definition)) return UpdateResult.UPDATED;
-            wasEnabled = valid.definition()
-                .enabled();
-        }
-        if (definition.enabled() && !wasEnabled && !mayEnable) return UpdateResult.ENABLING_REFUSED;
-        if (!store.replace(principal, grid, order, definition, descriptions.apply(definition)))
-            return UpdateResult.NOT_FOUND;
+        StandingOrderDefinition previous = current instanceof StandingOrderStore.Valid valid ? valid.definition()
+            : null;
+        if (definition.equals(previous)) return UpdateResult.UPDATED;
+        if (definition.enabled() && !mayEnable && (previous == null || !previous.enabled()))
+            return UpdateResult.ENABLING_REFUSED;
+        boolean settingsOnly = previous != null && previous.trigger()
+            .equals(definition.trigger())
+            && previous.action()
+                .equals(definition.action());
+        boolean saved = settingsOnly ? store.updateSettings(grid, order, definition)
+            : store.replace(principal, grid, order, definition, descriptions.apply(definition));
+        if (!saved) return UpdateResult.NOT_FOUND;
         engine.post(grid, new StandingOrderStore.Valid(order, current.ordinal(), current.createdBy(), definition));
         return UpdateResult.UPDATED;
     }

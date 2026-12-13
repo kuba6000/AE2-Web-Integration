@@ -170,6 +170,15 @@ class StandingOrderEditorTest extends GridTestScope {
         StandingOrderStore.Valid created = editor
             .create(grid, TestGridFixtures.principal(3), order("Keep plates", true, PLATE, PLATE), descriptions());
         StandingOrderDefinition changed = order("Disabled", false, PLATE, PLATE);
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> editor.update(
+                WebPrincipal.anonymous(),
+                grid,
+                created.key(),
+                current -> changed,
+                ignored -> Collections.emptyMap(),
+                true));
         assertEquals(UpdateResult.UPDATED, editor.update(WebPrincipal.admin(), grid, created.key(), current -> {
             assertEquals(created, current);
             return changed;
@@ -203,34 +212,40 @@ class StandingOrderEditorTest extends GridTestScope {
     }
 
     @Test
-    void anEditThatChangesNothingWritesAndPostsNothing() throws Exception {
+    void unchangedOrdersSkipWritesAndSimpleEditsLeaveTheRuleAndCatalogueAlone() throws Exception {
         StandingOrderDefinition definition = order("Keep plates", true, PLATE, PLATE);
         StandingOrderStore.Valid created = editor.create(grid, WebPrincipal.admin(), definition, descriptions());
-        int[] lookups = new int[1];
-        assertEquals(
-            UpdateResult.UPDATED,
-            editor.update(WebPrincipal.admin(), grid, created.key(), current -> definition, derived -> {
-                lookups[0]++;
-                return Collections.emptyMap();
-            }, true));
-        assertEquals(0, lookups[0], "An identical definition is not stored again");
+        execute(
+            "CREATE TRIGGER reject_write BEFORE UPDATE ON standing_orders BEGIN SELECT RAISE(ABORT, 'unexpected write'); END");
         assertEquals(
             UpdateResult.UPDATED,
             editor.update(
                 WebPrincipal.admin(),
                 grid,
                 created.key(),
-                current -> order("Renamed", true, PLATE, PLATE),
-                derived -> {
-                    lookups[0]++;
-                    return Collections.emptyMap();
-                },
+                current -> definition,
+                ignored -> fail("An identical edit needs no descriptors"),
                 true));
-        assertEquals(1, lookups[0]);
-        assertEquals(
+        execute(
+            "DROP TRIGGER reject_write",
+            "CREATE TRIGGER reject_rule_write BEFORE UPDATE OF trigger_json, action_json ON standing_orders "
+                + "BEGIN SELECT RAISE(ABORT, 'unexpected rule rewrite'); END");
+        StandingOrderDefinition updated = new StandingOrderDefinition(
             "Renamed",
-            ((StandingOrderStore.Valid) store.get(grid, created.key())).definition()
-                .name());
+            false,
+            definition.trigger(),
+            definition.action(),
+            123);
+        assertEquals(
+            UpdateResult.UPDATED,
+            editor.update(
+                WebPrincipal.admin(),
+                grid,
+                created.key(),
+                current -> updated,
+                ignored -> fail("Changing only scalar fields needs no descriptors"),
+                true));
+        assertEquals(updated, ((StandingOrderStore.Valid) store.get(grid, created.key())).definition());
     }
 
     @Test
@@ -333,7 +348,7 @@ class StandingOrderEditorTest extends GridTestScope {
                 current -> order("Off", false, PLATE, PLATE),
                 ignored -> Collections.emptyMap(),
                 false));
-        execute("UPDATE standing_orders SET definition = '{\"broken\"' WHERE order_key = '" + created.key() + "'");
+        execute("UPDATE standing_orders SET trigger_json = '{\"broken\"' WHERE order_key = '" + created.key() + "'");
         assertEquals(
             UpdateResult.ENABLING_REFUSED,
             editor.update(
@@ -363,7 +378,7 @@ class StandingOrderEditorTest extends GridTestScope {
             .create(grid, WebPrincipal.admin(), order("Off", false, INGOT, INGOT), descriptions());
         assertEquals(RunResult.NOT_FOUND, editor.run(grid, TestGridFixtures.key(5), true));
         assertEquals(RunResult.NOT_RUNNABLE, editor.run(grid, disabled.key(), true));
-        execute("UPDATE standing_orders SET definition = '{\"broken\"' WHERE order_key = '" + enabled.key() + "'");
+        execute("UPDATE standing_orders SET trigger_json = '{\"broken\"' WHERE order_key = '" + enabled.key() + "'");
         assertEquals(RunResult.NOT_RUNNABLE, editor.run(grid, enabled.key(), true));
         assertEquals(
             RunResult.NOT_FOUND,

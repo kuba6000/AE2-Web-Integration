@@ -31,7 +31,11 @@ final class StandingOrdersMigration implements DatabaseMigration {
                         grid_id INTEGER NOT NULL CHECK (typeof(grid_id) = 'integer') REFERENCES grids(id),
                         ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647),
                         created_by TEXT NOT NULL CHECK (typeof(created_by) = 'text' AND length(created_by) <= 36),
-                        definition TEXT NOT NULL CHECK (typeof(definition) = 'text' AND length(definition) <= 65536),
+                        name TEXT NOT NULL CHECK (typeof(name) = 'text' AND length(name) BETWEEN 1 AND 128),
+                        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                        cooldown_seconds INTEGER NOT NULL CHECK (typeof(cooldown_seconds) = 'integer' AND cooldown_seconds BETWEEN 0 AND 604800),
+                        trigger_json TEXT NOT NULL CHECK (typeof(trigger_json) = 'text' AND length(trigger_json) <= 65536),
+                        action_json TEXT NOT NULL CHECK (typeof(action_json) = 'text' AND length(action_json) <= 65536),
                         definition_version INTEGER NOT NULL CHECK (typeof(definition_version) = 'integer' AND definition_version >= 1)
                     )
                     """);
@@ -39,9 +43,8 @@ final class StandingOrdersMigration implements DatabaseMigration {
                 """
                     CREATE TABLE standing_order_resources (
                         order_key TEXT NOT NULL CHECK (typeof(order_key) = 'text' AND length(order_key) <= 22) REFERENCES standing_orders(order_key) ON DELETE CASCADE,
-                        slot INTEGER NOT NULL CHECK (typeof(slot) = 'integer' AND slot BETWEEN 0 AND 2147483647),
                         resource_id INTEGER NOT NULL CHECK (typeof(resource_id) = 'integer') REFERENCES history_resources(id),
-                        PRIMARY KEY (order_key, slot)
+                        PRIMARY KEY (order_key, resource_id)
                     )
                     """);
             sql.execute("CREATE INDEX standing_orders_grid ON standing_orders(grid_id, ordinal)");

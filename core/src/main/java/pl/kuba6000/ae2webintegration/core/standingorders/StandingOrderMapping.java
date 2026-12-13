@@ -1,4 +1,4 @@
-package pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders;
+package pl.kuba6000.ae2webintegration.core.standingorders;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,21 +8,14 @@ import org.jetbrains.annotations.Nullable;
 
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.standingorders.AmountPolicy;
-import pl.kuba6000.ae2webintegration.core.standingorders.Condition;
-import pl.kuba6000.ae2webintegration.core.standingorders.CpuTarget;
-import pl.kuba6000.ae2webintegration.core.standingorders.CraftAction;
-import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
-import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
-import pl.kuba6000.ae2webintegration.core.standingorders.StockRatio;
 
-/** Maps the typed API representation to the domain; domain limits are shared with persisted definitions. */
-final class StandingOrderMapping {
+/** Converts between domain objects and the JSON representation used by both HTTP and SQLite. */
+public final class StandingOrderMapping {
 
     private StandingOrderMapping() {}
 
-    static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderJson.Definition body)
+    public static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderJson.Definition body)
         throws InvalidStandingOrderException {
         return new StandingOrderDefinition(
             body.name(),
@@ -32,8 +25,8 @@ final class StandingOrderMapping {
             body.cooldownSeconds());
     }
 
-    static boolean matches(@NotNull StandingOrderDefinition current, @NotNull StandingOrderJson.Expected expected)
-        throws InvalidStandingOrderException {
+    public static boolean matches(@NotNull StandingOrderDefinition current,
+        @NotNull StandingOrderJson.Expected expected) throws InvalidStandingOrderException {
         return (expected.name() == null || expected.name()
             .equals(current.name())) && (expected.enabled() == null || expected.enabled() == current.enabled())
             && (expected.cooldownSeconds() == null || expected.cooldownSeconds() == current.cooldownSeconds())
@@ -43,7 +36,7 @@ final class StandingOrderMapping {
     }
 
     /** An unreadable order has no members to keep, so the caller must supply a complete definition. */
-    static @NotNull StandingOrderDefinition merge(@Nullable StandingOrderDefinition current,
+    public static @NotNull StandingOrderDefinition merge(@Nullable StandingOrderDefinition current,
         @NotNull StandingOrderJson.Changes changes) throws InvalidStandingOrderException {
         if (current == null) {
             return decode(
@@ -62,7 +55,7 @@ final class StandingOrderMapping {
             changes.cooldownSeconds() != null ? changes.cooldownSeconds() : current.cooldownSeconds());
     }
 
-    static @NotNull StandingOrderJson.Definition encode(@NotNull StandingOrderDefinition definition) {
+    public static @NotNull StandingOrderJson.Definition encode(@NotNull StandingOrderDefinition definition) {
         return new StandingOrderJson.Definition(
             definition.name(),
             definition.enabled(),

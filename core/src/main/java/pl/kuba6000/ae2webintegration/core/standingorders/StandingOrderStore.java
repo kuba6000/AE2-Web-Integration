@@ -19,22 +19,30 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 
 import pl.kuba6000.ae2webintegration.core.WebPrincipal;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.json.StrictJson;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
+import pl.kuba6000.ae2webintegration.core.utils.GSONUtils;
 
 /**
- * Standing orders of each grid. A definition is stored as its codec document plus references to the world's resource
- * catalogue; all values are detached and writes share the world transaction gate. Orders belong to their grid, so
- * every operation is scoped by grid key.
+ * Only the trigger and action are JSON. Resource links keep their catalogue entries alive and are
+ * checked against the definition before the engine can use it. All writes use the world transaction gate.
  */
 public final class StandingOrderStore {
+
+    private static final int DEFINITION_VERSION = 1;
+    private static final Gson GSON = GSONUtils.createStorageBuilder()
+        .create();
 
     public static final class OrderLimitReached extends IllegalArgumentException {
 
@@ -141,7 +149,10 @@ public final class StandingOrderStore {
         @NotNull StandingOrderDefinition definition, @NotNull Map<StableKey, ResourceDescriptor> descriptions)
         throws IOException, InvalidStandingOrderException {
         String owner = owner(creator);
-        StandingOrderCodec.Encoded encoded = encode(definition, descriptions);
+        StandingOrderValidator.validate(definition);
+        StandingOrderJson.Definition json = StandingOrderMapping.encode(definition);
+        String trigger = GSON.toJson(json.trigger());
+        String action = GSON.toJson(json.action());
         return database.write(db -> {
             Long gridId = gridId(db, grid);
             if (gridId == null) throw new IllegalArgumentException("Unknown grid");
@@ -158,21 +169,45 @@ public final class StandingOrderStore {
             }
             if (count >= maxOrdersPerGrid.getAsInt()) throw new OrderLimitReached();
             StableKey key = StableKey.random();
-            Map<Integer, Long> resources = reference(db, owner, gridId, descriptions, encoded.resources());
+            Set<Long> resources = reference(db, owner, gridId, descriptions, definition.resources());
             try (PreparedStatement insert = db.prepareStatement("""
-                INSERT INTO standing_orders (order_key, grid_id, ordinal, created_by, definition, definition_version)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO standing_orders (order_key, grid_id, ordinal, created_by, name, enabled,
+                    cooldown_seconds, trigger_json, action_json, definition_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
                 insert.setString(1, key.toString());
                 insert.setLong(2, gridId);
                 insert.setInt(3, ordinal);
                 insert.setString(4, owner);
-                insert.setString(5, encoded.json());
-                insert.setInt(6, encoded.version());
+                insert.setString(5, definition.name());
+                insert.setBoolean(6, definition.enabled());
+                insert.setLong(7, definition.cooldownSeconds());
+                insert.setString(8, trigger);
+                insert.setString(9, action);
+                insert.setInt(10, DEFINITION_VERSION);
                 insert.executeUpdate();
             }
             insertResources(db, key, resources);
             return new Valid(key, ordinal, owner, definition);
+        });
+    }
+
+    /** The editor has verified that the trigger and action are unchanged. */
+    boolean updateSettings(@NotNull StableKey grid, @NotNull StableKey order,
+        @NotNull StandingOrderDefinition definition) throws IOException, InvalidStandingOrderException {
+        StandingOrderValidator.validate(definition);
+        return database.write(db -> {
+            try (PreparedStatement update = db.prepareStatement("""
+                UPDATE standing_orders SET name = ?, enabled = ?, cooldown_seconds = ?
+                WHERE order_key = ? AND grid_id = (SELECT id FROM grids WHERE grid_key = ?)
+                """)) {
+                update.setString(1, definition.name());
+                update.setBoolean(2, definition.enabled());
+                update.setLong(3, definition.cooldownSeconds());
+                update.setString(4, order.toString());
+                update.setString(5, grid.toString());
+                return update.executeUpdate() == 1;
+            }
         });
     }
 
@@ -184,17 +219,26 @@ public final class StandingOrderStore {
     public boolean replace(@NotNull WebPrincipal principal, @NotNull StableKey grid, @NotNull StableKey order,
         @NotNull StandingOrderDefinition definition, @NotNull Map<StableKey, ResourceDescriptor> descriptions)
         throws IOException, InvalidStandingOrderException {
-        StandingOrderCodec.Encoded encoded = encode(definition, descriptions);
+        StandingOrderValidator.validate(definition);
+        StandingOrderJson.Definition json = StandingOrderMapping.encode(definition);
+        String trigger = GSON.toJson(json.trigger());
+        String action = GSON.toJson(json.action());
         return database.write(db -> {
             Long gridId = orderGridId(db, grid, order);
             if (gridId == null) return false;
-            Map<Integer, Long> previous = resourceIds(db, order);
-            Map<Integer, Long> resources = reference(db, owner(principal), gridId, descriptions, encoded.resources());
-            try (PreparedStatement update = db.prepareStatement(
-                "UPDATE standing_orders SET definition = ?, definition_version = ? WHERE order_key = ?")) {
-                update.setString(1, encoded.json());
-                update.setInt(2, encoded.version());
-                update.setString(3, order.toString());
+            Set<Long> previous = resourceIds(db, order);
+            Set<Long> resources = reference(db, owner(principal), gridId, descriptions, definition.resources());
+            try (PreparedStatement update = db.prepareStatement("""
+                UPDATE standing_orders SET name = ?, enabled = ?, cooldown_seconds = ?,
+                    trigger_json = ?, action_json = ?, definition_version = ? WHERE order_key = ?
+                """)) {
+                update.setString(1, definition.name());
+                update.setBoolean(2, definition.enabled());
+                update.setLong(3, definition.cooldownSeconds());
+                update.setString(4, trigger);
+                update.setString(5, action);
+                update.setInt(6, DEFINITION_VERSION);
+                update.setString(7, order.toString());
                 update.executeUpdate();
             }
             if (previous.equals(resources)) return true;
@@ -204,7 +248,8 @@ public final class StandingOrderStore {
                 delete.executeUpdate();
             }
             insertResources(db, order, resources);
-            ResourceCatalogue.removeUnreferenced(db, new HashSet<>(previous.values()));
+            previous.removeAll(resources);
+            ResourceCatalogue.removeUnreferenced(db, previous);
             return true;
         });
     }
@@ -213,12 +258,12 @@ public final class StandingOrderStore {
     public boolean delete(@NotNull StableKey grid, @NotNull StableKey order) throws IOException {
         return database.write(db -> {
             if (orderGridId(db, grid, order) == null) return false;
-            Map<Integer, Long> previous = resourceIds(db, order);
+            Set<Long> previous = resourceIds(db, order);
             try (PreparedStatement delete = db.prepareStatement("DELETE FROM standing_orders WHERE order_key = ?")) {
                 delete.setString(1, order.toString());
                 delete.executeUpdate();
             }
-            ResourceCatalogue.removeUnreferenced(db, new HashSet<>(previous.values()));
+            ResourceCatalogue.removeUnreferenced(db, previous);
             return true;
         });
     }
@@ -228,19 +273,6 @@ public final class StandingOrderStore {
         PlayerIdentity player = principal.getPlayerIdentity();
         if (player == null) throw new IllegalArgumentException("Standing orders require an authenticated account");
         return player.uuid.toString();
-    }
-
-    private static @NotNull StandingOrderCodec.Encoded encode(@NotNull StandingOrderDefinition definition,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions) throws InvalidStandingOrderException {
-        for (Map.Entry<StableKey, ResourceDescriptor> description : descriptions.entrySet()) {
-            if (!description.getKey()
-                .equals(
-                    description.getValue()
-                        .itemKey()))
-                throw new IllegalArgumentException("Mismatched resource identity");
-        }
-        StandingOrderValidator.validate(definition);
-        return StandingOrderCodec.encode(definition);
     }
 
     private static @Nullable Long gridId(@NotNull Connection db, @NotNull StableKey grid) throws SQLException {
@@ -266,47 +298,49 @@ public final class StandingOrderStore {
         }
     }
 
-    private static @NotNull Map<Integer, Long> resourceIds(@NotNull Connection db, @NotNull StableKey order)
+    private static @NotNull Set<Long> resourceIds(@NotNull Connection db, @NotNull StableKey order)
         throws SQLException {
-        Map<Integer, Long> ids = new HashMap<>();
+        Set<Long> ids = new HashSet<>();
         try (PreparedStatement query = db
-            .prepareStatement("SELECT slot, resource_id FROM standing_order_resources WHERE order_key = ?")) {
+            .prepareStatement("SELECT resource_id FROM standing_order_resources WHERE order_key = ?")) {
             query.setString(1, order.toString());
             try (ResultSet rows = query.executeQuery()) {
-                while (rows.next()) ids.put(rows.getInt(1), rows.getLong(2));
+                while (rows.next()) ids.add(rows.getLong(1));
             }
         }
         return ids;
     }
 
-    /** Stores the supplied descriptions of referenced resources and resolves every slot to its catalogue row. */
-    private static @NotNull Map<Integer, Long> reference(@NotNull Connection db, @NotNull String owner, long gridId,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull List<StableKey> resources)
+    /** Stores the supplied descriptions of referenced resources and resolves every key to its catalogue row. */
+    private static @NotNull Set<Long> reference(@NotNull Connection db, @NotNull String owner, long gridId,
+        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull Set<StableKey> resources)
         throws SQLException {
         Map<StableKey, ResourceDescriptor> supplied = new HashMap<>();
         for (StableKey resource : resources) {
             ResourceDescriptor description = descriptions.get(resource);
-            if (description != null) supplied.put(resource, description);
+            if (description == null) continue;
+            if (!resource.equals(description.itemKey()))
+                throw new IllegalArgumentException("Mismatched resource identity");
+            supplied.put(resource, description);
         }
         if (!supplied.isEmpty()) ResourceCatalogue.upsert(db, supplied, supplied.keySet());
-        Map<Integer, Long> ids = new HashMap<>();
+        Set<Long> ids = new HashSet<>();
         for (StableKey resource : resources) {
             Long id = ResourceCatalogue
                 .admissibleResource(db, owner, gridId, resource, supplied.containsKey(resource), true);
             if (id == null) throw new UnknownResource(resource);
-            ids.put(ids.size(), id);
+            ids.add(id);
         }
         return ids;
     }
 
-    private static void insertResources(@NotNull Connection db, @NotNull StableKey order,
-        @NotNull Map<Integer, Long> resources) throws SQLException {
+    private static void insertResources(@NotNull Connection db, @NotNull StableKey order, @NotNull Set<Long> resources)
+        throws SQLException {
         try (PreparedStatement insert = db
-            .prepareStatement("INSERT INTO standing_order_resources (order_key, slot, resource_id) VALUES (?, ?, ?)")) {
-            for (Map.Entry<Integer, Long> slot : resources.entrySet()) {
+            .prepareStatement("INSERT INTO standing_order_resources (order_key, resource_id) VALUES (?, ?)")) {
+            for (long resource : resources) {
                 insert.setString(1, order.toString());
-                insert.setInt(2, slot.getKey());
-                insert.setLong(3, slot.getValue());
+                insert.setLong(2, resource);
                 insert.addBatch();
             }
             if (!resources.isEmpty()) insert.executeBatch();
@@ -316,30 +350,27 @@ public final class StandingOrderStore {
     private static @NotNull List<Entry> load(@NotNull Connection db, @NotNull StableKey grid, @Nullable StableKey order)
         throws SQLException {
         String filter = order == null ? "" : " AND o.order_key = ?";
-        Map<String, List<StableKey>> tables = new HashMap<>();
-        Set<String> gapped = new HashSet<>();
+        Map<String, Set<StableKey>> links = new HashMap<>();
         try (PreparedStatement query = db.prepareStatement("""
-            SELECT r.order_key, r.slot, h.item_key
+            SELECT r.order_key, h.item_key
             FROM standing_order_resources r
             JOIN standing_orders o ON o.order_key = r.order_key
             JOIN grids g ON g.id = o.grid_id
             JOIN history_resources h ON h.id = r.resource_id
             WHERE g.grid_key = ?
-            """ + filter + " ORDER BY r.order_key, r.slot")) {
+            """ + filter)) {
             bind(query, grid, order);
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
-                    String key = rows.getString(1);
-                    List<StableKey> table = tables.computeIfAbsent(key, unused -> new ArrayList<>());
-                    // A stored slot table must run from 0 upwards without gaps; anything else cannot be decoded.
-                    if (rows.getInt(2) == table.size()) table.add(StableKey.parse(rows.getString(3)));
-                    else gapped.add(key);
+                    links.computeIfAbsent(rows.getString(1), unused -> new HashSet<>())
+                        .add(StableKey.parse(rows.getString(2)));
                 }
             }
         }
         List<Entry> entries = new ArrayList<>();
         try (PreparedStatement query = db.prepareStatement("""
-            SELECT o.order_key, o.ordinal, o.created_by, o.definition, o.definition_version
+            SELECT o.order_key, o.ordinal, o.created_by, o.name, o.enabled, o.cooldown_seconds,
+                o.trigger_json, o.action_json, o.definition_version
             FROM standing_orders o JOIN grids g ON g.id = o.grid_id
             WHERE g.grid_key = ?
             """ + filter + " ORDER BY o.ordinal, o.order_key")) {
@@ -350,24 +381,12 @@ public final class StandingOrderStore {
                     StableKey key = StableKey.parse(token);
                     int ordinal = rows.getInt(2);
                     String createdBy = rows.getString(3);
-                    if (gapped.contains(token)) {
-                        entries.add(
-                            new Invalid(
-                                key,
-                                ordinal,
-                                createdBy,
-                                new InvalidStandingOrderException(Reason.INVALID_RESOURCE_TABLE, "")));
-                        continue;
-                    }
                     try {
-                        List<StableKey> resources = tables.getOrDefault(token, Collections.emptyList());
-                        entries.add(
-                            new Valid(
-                                key,
-                                ordinal,
-                                createdBy,
-                                StandingOrderCodec.decode(
-                                    new StandingOrderCodec.Encoded(rows.getInt(5), rows.getString(4), resources))));
+                        StandingOrderDefinition definition = readDefinition(rows);
+                        if (!definition.resources()
+                            .equals(links.getOrDefault(token, Collections.emptySet())))
+                            throw new InvalidStandingOrderException(Reason.INVALID_RESOURCE_TABLE, "");
+                        entries.add(new Valid(key, ordinal, createdBy, definition));
                     } catch (InvalidStandingOrderException failure) {
                         entries.add(new Invalid(key, ordinal, createdBy, failure));
                     }
@@ -375,6 +394,33 @@ public final class StandingOrderStore {
             }
         }
         return entries;
+    }
+
+    private static StandingOrderDefinition readDefinition(ResultSet rows)
+        throws SQLException, InvalidStandingOrderException {
+        if (rows.getLong("definition_version") != DEFINITION_VERSION)
+            throw new InvalidStandingOrderException(Reason.UNSUPPORTED_VERSION, "");
+        StandingOrderJson.Condition trigger;
+        StandingOrderJson.Action action;
+        try {
+            JsonObject triggerJson = StrictJson.readObject(rows.getString("trigger_json"));
+            JsonObject actionJson = StrictJson.readObject(rows.getString("action_json"));
+            StandingOrderJson_Condition_JsonInput.validate(triggerJson);
+            StandingOrderJson_Action_JsonInput.validate(actionJson);
+            trigger = GSON.fromJson(triggerJson, StandingOrderJson.Condition.class);
+            action = GSON.fromJson(actionJson, StandingOrderJson.Action.class);
+        } catch (JsonParseException | IllegalArgumentException invalid) {
+            throw new InvalidStandingOrderException(Reason.MALFORMED_JSON, "");
+        }
+        StandingOrderDefinition definition = StandingOrderMapping.decode(
+            new StandingOrderJson.Definition(
+                rows.getString("name"),
+                rows.getBoolean("enabled"),
+                rows.getLong("cooldown_seconds"),
+                trigger,
+                action));
+        StandingOrderValidator.validate(definition);
+        return definition;
     }
 
     private static @NotNull Map<StableKey, ResourceDescriptor> describe(@NotNull Connection db, @NotNull StableKey grid)
