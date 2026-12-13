@@ -5,8 +5,10 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -31,12 +33,15 @@ public interface IAECraftingGrid {
     Future<IAECraftingJob> web$beginCraftingJob(IAEGrid grid, IAEKey key, long amount,
         @NotNull CraftingOptions options);
 
-    String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower, IAEGrid grid);
-
-    /** Submit using the chosen CPU's native machine source. Never fall back to automatic selection. */
-    default String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
-        throw new UnsupportedOperationException("Machine CPU selection is unavailable");
-    }
+    /**
+     * Player submissions may leave the target null for automatic selection. Machine submissions require
+     * a specific CPU and use its native action source.
+     *
+     * @return null on success, otherwise the submission error
+     */
+    @Nullable
+    String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target, @NotNull IAEGrid grid,
+        @NotNull CraftingSource source);
 
     Set<IAEKey> web$getCraftables(Function<IAEKey, Boolean> filter);
 

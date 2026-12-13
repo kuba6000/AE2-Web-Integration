@@ -30,6 +30,7 @@ import com.google.gson.JsonParser;
 
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.crafting.CreateCraftingPlan;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
@@ -786,7 +787,8 @@ class ItemIdentityRequestTest extends GridTestScope {
             return new CompletableFuture<>();
         }
 
-        public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean power, IAEGrid grid) {
+        public @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+            @NotNull IAEGrid grid, @NotNull CraftingSource source) {
             throw new AssertionError();
         }
 

@@ -7,6 +7,7 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 
 import com.google.common.collect.ImmutableSet;
@@ -17,6 +18,7 @@ import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.crafting.ICraftingLink;
+import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.storage.data.IAEStack;
 import appeng.me.cache.CraftingGridCache;
@@ -24,6 +26,7 @@ import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPUNameInde
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.ChatCapturingPlayerSource;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -85,26 +88,24 @@ public interface AECraftingGridMixin extends IAECraftingGrid {
     }
 
     @Override
-    default String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
-        ICraftingCPU cpu = (ICraftingCPU) target;
-        if (!target.web$acceptsMachineOrders() || !target.web$isValidForGrid(grid) || cpu.getActionSource() == null)
-            return "No suitable automation CPU.";
+    default @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+        @NotNull IAEGrid grid, @NotNull CraftingSource source) {
+        ChatCapturingPlayerSource player = null;
+        BaseActionSource actionSource;
+        if (source == CraftingSource.MACHINE) {
+            if (target == null || !target.web$acceptsMachineOrders() || !target.web$isValidForGrid(grid))
+                return "No suitable automation CPU.";
+            actionSource = ((ICraftingCPU) target).getActionSource();
+        } else {
+            player = (ChatCapturingPlayerSource) ((IGridPlayerSource) grid).web$getPlayerSource();
+            player.clearLastMessage();
+            actionSource = player;
+        }
         ICraftingLink link = ((ICraftingGrid) this)
-            .submitJob((ICraftingJob<?>) job, null, cpu, true, cpu.getActionSource());
-        return link == null ? "Submission failed" : null;
-    }
-
-    @Override
-    default String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower,
-        IAEGrid grid) {
-        ChatCapturingPlayerSource source = (ChatCapturingPlayerSource) ((IGridPlayerSource) grid).web$getPlayerSource();
-        source.clearLastMessage();
-        ICraftingLink link = ((ICraftingGrid) (Object) this)
-            .submitJob((ICraftingJob) job, null, (ICraftingCPU) target, prioritizePower, source);
-        String msg = source.takeLastMessage();
+            .submitJob((ICraftingJob<?>) job, null, (ICraftingCPU) target, true, actionSource);
+        String msg = player == null ? null : player.takeLastMessage();
         if (link != null) return null;
-        // A null return means "submitted" to the caller, so never report success when AE2 refused the
-        // job. It rejects a simulated plan (missing ingredients) without emitting any chat message.
+        // A simulated plan can be refused without a chat message.
         return msg == null ? "Submission failed" : msg;
     }
 

@@ -39,6 +39,7 @@ import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
@@ -171,8 +172,7 @@ class StandingOrderEngineTest extends GridTestScope {
         OrderGrid.Submission submission = grid.submissions.get(0);
         assertSame(calculation.future.getNow(null), submission.job);
         assertNull(submission.target);
-        assertTrue(submission.prioritizePower);
-        assertFalse(submission.machine);
+        assertEquals(CraftingSource.PLAYER, submission.source);
         assertEquals(CraftingRequester.Source.STANDING_ORDER, submission.requester.source());
         assertEquals(order, submission.requester.orderKey());
         assertEquals("Keep plastic", submission.requester.orderName());
@@ -407,7 +407,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(0).future.complete(plan);
         tick(1000);
         assertSame(machine, grid.submissions.get(0).target);
-        assertTrue(grid.submissions.get(0).machine);
+        assertEquals(CraftingSource.MACHINE, grid.submissions.get(0).source);
         assertEquals(CraftingRequester.Source.STANDING_ORDER, grid.submissions.get(0).requester.source());
         assertEquals(
             machine.web$getKey(),
@@ -445,7 +445,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(1000);
         assertSame(selected, grid.submissions.get(0).target);
-        assertFalse(grid.submissions.get(0).machine, "Selecting a specific CPU still uses the player source");
+        assertEquals(CraftingSource.PLAYER, grid.submissions.get(0).source);
     }
 
     // ----- Failures and backoff -----
@@ -498,7 +498,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(1).future.complete(plan);
         tick(0);
         assertSame(machine, grid.submissions.get(0).target);
-        assertTrue(grid.submissions.get(0).machine);
+        assertEquals(CraftingSource.MACHINE, grid.submissions.get(0).source);
     }
 
     @Test
@@ -2661,8 +2661,8 @@ class StandingOrderEngineTest extends GridTestScope {
         }
 
         @Desugar
-        private record Submission(IAECraftingJob job, @Nullable ICraftingCPUCluster target, boolean prioritizePower,
-            boolean machine, CraftingRequester requester) {}
+        private record Submission(IAECraftingJob job, @Nullable ICraftingCPUCluster target, CraftingSource source,
+            CraftingRequester requester) {}
 
         private final class Cpu implements ICraftingCPUCluster {
 
@@ -2847,20 +2847,9 @@ class StandingOrderEngineTest extends GridTestScope {
         }
 
         @Override
-        public String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
-            return submit(job, target, true, true);
-        }
-
-        @Override
-        public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower,
-            IAEGrid grid) {
-            return submit(job, target, prioritizePower, false);
-        }
-
-        private String submit(IAECraftingJob job, @Nullable ICraftingCPUCluster target, boolean prioritizePower,
-            boolean machine) {
-            submissions
-                .add(new Submission(job, target, prioritizePower, machine, CraftingRequesterContext.resolve(null)));
+        public @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+            @NotNull IAEGrid grid, @NotNull CraftingSource source) {
+            submissions.add(new Submission(job, target, source, CraftingRequesterContext.resolve(null)));
             if (submitError != null) return submitError;
             if (onSubmit != null) onSubmit.run();
             return null;

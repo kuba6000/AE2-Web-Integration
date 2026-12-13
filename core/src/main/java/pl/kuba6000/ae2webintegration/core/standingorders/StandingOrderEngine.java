@@ -36,6 +36,7 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridFilter;
@@ -981,10 +982,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         String error;
         try (CraftingRequesterContext ignored = CraftingRequesterContext
             .openStandingOrder(order.key, definition.name())) {
-            error = definition.action()
+            CraftingSource source = definition.action()
                 .cpu()
-                .machine() ? crafting.web$submitMachineJob(plan, Objects.requireNonNull(target), live)
-                    : crafting.web$submitJob(plan, target, true, live);
+                .machine() ? CraftingSource.MACHINE : CraftingSource.PLAYER;
+            error = crafting.web$submitJob(plan, target, live, source);
         } catch (RuntimeException failure) {
             LOG.warn("Submitting the job of standing order {} failed", order.key, failure);
             fail(order, StandingOrderStatus.SUBMIT_FAILED, Cause.of(StandingOrderReason.SUBMIT_ERROR), now);

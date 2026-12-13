@@ -9,6 +9,7 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -37,6 +38,7 @@ import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingRevision;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.ITargetedOrderCpu;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -137,8 +139,15 @@ public abstract class AECraftingGridMixin implements IAECraftingGrid, ICraftingM
     }
 
     @Override
-    public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower, IAEGrid grid) {
-        PlayerSource source = ((IGridPlayerSource) grid).web$getPlayerSource();
+    public @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+        @NotNull IAEGrid grid, @NotNull CraftingSource source) {
+        if (source == CraftingSource.MACHINE) {
+            if (!(target instanceof ITargetedOrderCpu cpu) || job.web$isSimulation()
+                || !target.web$acceptsMachineOrders()
+                || !target.web$isValidForGrid(grid)) return "No suitable automation CPU.";
+            return web$submissionError(cpu.web$submitToCluster((IGrid) grid, (ICraftingPlan) job, null));
+        }
+        PlayerSource player = ((IGridPlayerSource) grid).web$getPlayerSource();
         ICraftingCPU nativeTarget = (ICraftingCPU) target;
         // CraftingService treats a virtual CPU wrapper as a request for automatic selection.
         if (nativeTarget != null && !(nativeTarget instanceof CraftingCPUCluster)) {
@@ -146,19 +155,11 @@ public abstract class AECraftingGridMixin implements IAECraftingGrid, ICraftingM
             if (!(target instanceof ITargetedOrderCpu cpu) || !target.web$isValidForGrid(grid))
                 return web$submissionError(CraftingSubmitResult.CPU_OFFLINE);
             if (!target.web$acceptsPlayerJobs()) return "Selected CPU does not accept player jobs.";
-            return web$submissionError(cpu.web$submitToCluster((IGrid) grid, (ICraftingPlan) job, source));
+            return web$submissionError(cpu.web$submitToCluster((IGrid) grid, (ICraftingPlan) job, player));
         }
         ICraftingSubmitResult result = ((CraftingService) (Object) this)
-            .submitJob((ICraftingPlan) job, null, nativeTarget, prioritizePower, source);
+            .submitJob((ICraftingPlan) job, null, nativeTarget, true, player);
         return web$submissionError(result);
-    }
-
-    @Override
-    public String web$submitMachineJob(IAECraftingJob job, ICraftingCPUCluster target, IAEGrid grid) {
-        if (job.web$isSimulation() || !target.web$acceptsMachineOrders() || !target.web$isValidForGrid(grid))
-            return "No suitable automation CPU.";
-        return web$submissionError(
-            ((ITargetedOrderCpu) target).web$submitToCluster((IGrid) grid, (ICraftingPlan) job, null));
     }
 
     @Unique
