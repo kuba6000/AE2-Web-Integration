@@ -28,6 +28,7 @@ generates item icons from your modpack and resource packs.
 
 - Browse, sort and filter multiple AE2 networks, with live storage and selected-CPU updates
 - Submit crafting requests with automatic or manual CPU selection, and cancel running jobs
+- Keep resources stocked automatically with [standing orders](#standing-orders)
 - View completed and cancelled crafting jobs after a server restart
 - Track resource stock, input and output with interactive history charts
 - Use responsive desktop and mobile layouts, light/dark/system appearance, and Monocraft or Lato fonts
@@ -43,12 +44,6 @@ configurable charts and summaries, visible regardless of the currently selected 
 Pins belong to your web account. Each player can keep their own terminal pins and Home layout;
 Home can show resources from several networks together. Pinned resources retain access to recorded
 history when they are no longer present in storage.
-
-### Keep resources stocked
-
-Let a network keep resources stocked on its own: a standing order watches stock and orders crafting
-when its conditions hold. Choose **Keep stocked…** in a craftable resource's details, or open
-**Standing orders** for the network. See [Standing orders](#standing-orders).
 
 ### Crafting plan images
 
@@ -250,70 +245,18 @@ topology change, the terminal loads a fresh snapshot automatically.
 
 ## Standing orders
 
-A standing order crafts a resource automatically. **Keep stocked** crafts up to a target when stock falls
-below a threshold. You can require all or any of several conditions. Choose **Stock**, **Stock proportion**
-or a count of idle CPUs, then select **Below** or **At least**. Only **At least** includes the threshold.
-**Condition 0** always applies, even with **Any**: no busy CPU on the network may already have the
-ordered resource as its final output.
+Open a craftable resource’s details and choose **Keep stocked…**. For example, set the **Stock**
+condition to **Below** 64 and **Target stock** to 128. With 48 in stock, the order requests 80.
+Open **Standing orders** to manage orders, compare stock levels or add conditions based on idle CPUs.
 
-Opening the editor loads the network’s stored and craftable resources once. The resource chooser
-searches this list locally. Enter `#` followed by an item key to find a specific variant. Reopen the
-editor or use **Refresh** to see resources added since you opened it.
+Orders check stock every five minutes by default, even with stock history off. **Run now** requests
+a fresh check and skips cooldown and retry delays. The order’s conditions still apply.
 
-The editor keeps unsaved changes during a refresh. If another player changes the same part of an
-order before you save, the editor warns you and keeps your draft. Reopen the order to load their changes.
+**Crafting** means the order started the job. **Already being crafted** means another job is making
+the same resource. The order waits for that job to finish and checks stock again before ordering more.
 
-To keep Infinity level with Hypogen, choose **Stock proportion** and **Below**. Compare Infinity to
-Hypogen using a multiplier of 1, and fill up to that same ratio with a maximum batch. With 80 Infinity and
-120 Hypogen the shortfall is 40. A maximum batch of 24 orders 24. You can also choose a fixed batch
-independently of the condition. Enter a decimal (such as 0.5 or 0,5) or an exact fraction (1/3) in
-the multiplier field. Ratio targets round up to a whole unit. Lite mode and ignoring missing ingredients are
-offered where the server supports them.
-
-Orders share a storage sample at the network's sampling interval (five minutes by default, 60 seconds
-at the shortest). With storage history off, orders still get a sample without recording history. The
-engine keeps the quantities used by enabled orders in memory. An idle order can skip a check if stock
-alone ruled it out and none of its resources changed. Checks that depend on CPU availability still run.
-
-Enabling orders can trigger an early sample. **Run now** asks for an extra check using fresh stock.
-Run requests on the same network share a read, at least 30 seconds apart. A scheduled sample can
-satisfy the request first.
-
-An order waits while its resource is already the final output of a running crafting job, including
-jobs started by players, and does not order resources provided by a level emitter. Click **Crafting** to open the CPU
-when the order can identify it. Finishing or cancelling a job updates its status without waiting for the next stock sample. After a job
-finishes, the next order needs a storage sample taken afterwards, so one order runs at most about once
-per crafting time plus one sampling interval. An optional cooldown adds a further pause. Calculations
-that lack ingredients or fail are retried with a growing delay, from 30 seconds up to 10 minutes; the
-list shows the status, the reason and the largest missing ingredients.
-
-On GTNH, Forge 1.20.1 and NeoForge 1.21.1 new orders default to CPUs that accept machine jobs,
-including mixed CPUs. The order picks the smallest machine-only CPU that fits the plan, then
-tries mixed CPUs if needed. You can also use any CPU that accepts player jobs or select one by name.
-Forge 1.12.2 has no native CPU modes and defaults to automatic player selection. The separate
-player-only idle condition counts only free CPUs dedicated to players.
-
-When another job already makes the requested output, the order waits and checks fresh stock after
-it finishes. This also applies to jobs found after a restart. Only jobs submitted by this order
-start its cooldown and show the order as requester in the CPU view, crafting history and notifications.
-Editing, disabling or deleting an order leaves running jobs alone.
-
-Standing orders belong to the network, not to their creator: everyone with access to the network can
-view them, and create, edit, run and delete them unless the server restricts this to administrators.
-**Run standing orders on this network** in the network settings switches them off for one network.
-
-Administrators configure `standing_orders` in `config.toml`:
-
-- `enabled` (default `true`): when `false` nothing runs; orders can still be switched off or deleted.
-- `allow_players` (default `true`): when `false` only administrators can change or run orders or toggle them for the network; existing orders keep running.
-- `max_orders_per_grid` limits the number of saved orders on one network (default `128`).
-- `max_calculations_in_flight_per_grid` limits concurrent plan calculations for standing orders on one
-  network (default `5`). The next calculation can start while earlier jobs are still crafting.
-  Queued orders use the latest shared stock sample. A calculation still pending after five minutes
-  is cancelled and the order retries later.
-- `long_running_job_minutes` sets when the list marks an order's own crafting job as long-running
-  (default `60`). The job keeps running.
-- `tick_budget_millis` (default `1`): server thread time per tick for evaluating orders.
+Anyone with network access can manage orders by default. To restrict this to administrators, set
+`allow_players = false` under `[standing_orders]` in `config.toml`.
 
 ## Notification services integration
 
