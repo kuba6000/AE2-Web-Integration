@@ -25,10 +25,9 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * Changes an order, including its name and whether it is enabled. Omitted members keep their stored value; a present
  * trigger or action replaces that whole part. The merged definition is validated like a new one, and the order keeps
  * its identifier and position. An order whose stored definition cannot be read has no values to keep: it can only be
- * repaired by sending every member. Editing needs network access and, unless the account is an administrator, the
- * server allow_players setting. While standing orders are disabled on the server an order can still be edited and
- * switched off, but not switched on. An edit that makes the order refer to a resource it did not use, or enables it,
- * may make the server read the whole network once; such reads are spaced by the server and never refused.
+ * repaired by sending every member. Editing requires network access. While standing orders are disabled on the
+ * server an order can still be edited and switched off, but not switched on. Enabling an order or adding a
+ * resource to it can trigger an early stock check.
  *
  * <p>
  * To detect concurrent edits, include the original values of exactly the members being replaced in {@code expected}.
@@ -42,9 +41,9 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  *           definition violates the format, a limit or the server capabilities, or an unreadable order lacks a member
  *           (MISSING_FIELD); data names the reason and the member.
  * @response 401 {@link ErrorResponse} UNAUTHORIZED: authentication required. Includes WWW-Authenticate: Bearer.
- * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied, or only administrators may change
- *           standing orders. STANDING_ORDERS_DISABLED: the edit would switch on an order while standing orders are
- *           disabled on the server. CSRF_REJECTED: cookie or configured-local mutations require X-AE2-Request: true.
+ * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied.
+ *           STANDING_ORDERS_DISABLED: cannot enable orders while the server switch is off.
+ *           CSRF_REJECTED: cookie or configured-local mutations require X-AE2-Request: true.
  * @response 404 {@link ErrorResponse} GRID_NOT_FOUND: network not found. STANDING_ORDER_NOT_FOUND: the network has no
  *           such order. ITEM_NOT_FOUND: a resource is not known to the network.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method. Allow lists supported methods.
@@ -82,7 +81,7 @@ public final class PatchStandingOrder extends StandingOrderRequest {
     @Override
     public void handle() {
         StandingOrderEditor editor = editor();
-        if (editor == null || refusesChange()) return;
+        if (editor == null) return;
         if (!input.validExpectation()) {
             deny(ApiStatus.BAD_PARAM);
             return;

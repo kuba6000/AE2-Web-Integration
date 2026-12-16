@@ -54,7 +54,7 @@ Network `settings.current` contains confirmed values and `settings.draft` contai
 `settings.limits` supplies the server's `min`, `max` and `defaultValue` for stock and flow intervals
 and retention days, plus the read-only `historyMaxRowsPerGrid` cap. It is null until settings load.
 Use those limits for controls and validation; pass only editable fields to `settings.edit`.
-Enable the network-wide standing order switch only when `settings.canEditStandingOrders` is true.
+Use `settings.edit('standingOrdersEnabled', value)` to pause or resume orders on this network.
 
 Server configuration is available at `#/server-settings` only for `context.user.isAdmin`.
 Hide its navigation entry for players. `state.serverSettings` contains confirmed `current` values,
@@ -127,10 +127,9 @@ a job has already started. A disabled network cannot accept a run.
 
 `state.standingOrders` holds `orders`, each with a `definition` (or `invalid`, when the stored order cannot
 be read), the engine's latest `status` (null until the order was first evaluated), and the `resources` the
-orders refer to. `serverEnabled`, `gridEnabled` and `canEdit` say whether orders run at all, whether they
-run on this network and whether the current account may change them; hide or disable the controls when
-`canEdit` is false. While `serverEnabled` is false the server refuses creating, running and switching an
-order on, but still accepts edits, switching off and deleting. `checkIntervalSeconds` is the network's
+orders refer to. Anyone with network access can manage its orders. When `gridEnabled` is false, orders
+are paused and **Run now** is unavailable. When `serverEnabled` is false, users can still edit, disable
+and delete orders, but cannot create, enable or run them. `checkIntervalSeconds` is the network's
 stock sampling interval, which is how often orders are checked. Status values are described by
 `StandingOrderStatusName`. `status.reason` is a `StandingOrderReason` code explaining the status where the
 status alone does not, with its parameters in `status.resource` and `status.path`; `status.submitError` is

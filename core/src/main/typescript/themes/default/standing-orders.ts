@@ -229,24 +229,21 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
         }
         row.detail.textContent = facts.join(' · ');
         row.detail.hidden = !facts.length;
-        const editable = orders.canEdit && !orders.pending;
-        row.toggleLabel.hidden = !definition || !orders.canEdit;
+        row.toggleLabel.hidden = !definition;
         // While a change is in flight the box keeps what was clicked; the answer or a refusal then settles it.
         if (!orders.pending) row.toggle.checked = definition?.enabled ?? false;
         // With the server switch off an order can still be switched off, but not on.
-        row.toggle.disabled = !editable || (!orders.serverEnabled && !definition?.enabled);
+        row.toggle.disabled = orders.pending || (!orders.serverEnabled && !definition?.enabled);
         row.toggleText.textContent = t('standingOrderToggle');
         row.toggle.setAttribute('aria-label', `${t('standingOrderToggle')}: ${label}`);
-        row.run.hidden = !definition?.enabled || !orders.canEdit || !orders.serverEnabled;
-        row.run.disabled = !editable || !orders.gridEnabled;
+        row.run.hidden = !definition?.enabled || !orders.serverEnabled;
+        row.run.disabled = orders.pending || !orders.gridEnabled;
         row.run.textContent = t('standingOrderRun');
         row.run.setAttribute('aria-label', `${t('standingOrderRun')}: ${label}`);
-        row.edit.hidden = !orders.canEdit;
         row.edit.href = standingOrdersHref(state.route.gridKey, { order: order.orderKey, itemKey: null });
         row.edit.textContent = t(definition ? 'standingOrderEdit' : 'standingOrderRepair');
         row.edit.setAttribute('aria-label', `${row.edit.textContent}: ${label}`);
-        row.remove.hidden = !orders.canEdit;
-        row.remove.disabled = !editable;
+        row.remove.disabled = orders.pending;
         row.remove.textContent = t('standingOrderDelete');
         row.remove.setAttribute('aria-label', `${t('standingOrderDelete')}: ${label}`);
         row.toggle.onchange = () => void application.standingOrders.setEnabled(order.orderKey, row.toggle.checked);
@@ -295,8 +292,7 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
         if (orders.status !== 'ready') return;
         if (!orders.serverEnabled) notice(t('standingOrdersServerOff'), true);
         else if (!orders.gridEnabled) notice(t('standingOrdersGridOff'), true);
-        if (!orders.canEdit) notice(t('standingOrdersReadOnly'), false);
-        else if (orders.serverEnabled && orders.orders.length >= orders.maxOrders)
+        if (orders.serverEnabled && orders.orders.length >= orders.maxOrders)
             notice(t('standingOrdersLimit', { max: orders.maxOrders }), false);
     }
     return {
@@ -330,7 +326,6 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
             create.hidden =
                 editing ||
                 orders.status !== 'ready' ||
-                !orders.canEdit ||
                 !orders.serverEnabled ||
                 orders.orders.length >= orders.maxOrders;
             renderNotices(state, locale);

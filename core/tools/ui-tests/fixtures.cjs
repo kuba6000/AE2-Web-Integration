@@ -302,7 +302,6 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 isStorageTracked: false,
                 isFlowTracked: false,
                 standingOrdersEnabled: true,
-                canEditStandingOrders: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,
                 historyRetentionDays: 7,
@@ -320,7 +319,6 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 isStorageTracked: false,
                 isFlowTracked: false,
                 standingOrdersEnabled: true,
-                canEditStandingOrders: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,
                 historyRetentionDays: 7,
@@ -337,7 +335,6 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
         standingOrders: {
             serverEnabled: true,
             gridEnabled: true,
-            canEdit: true,
             maxOrders: 128,
             orders: [],
             resources: {}

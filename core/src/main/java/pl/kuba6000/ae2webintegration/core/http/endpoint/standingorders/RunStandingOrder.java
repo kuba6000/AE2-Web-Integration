@@ -28,17 +28,17 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
  * Queues a check that skips cooldown and retry delays but waits for fresh stock. Requests on the same network share a
  * read. The check can use a scheduled sample; extra reads are at least 30 seconds apart. It submits only if the network
  * is available, the trigger still holds, the output is not already being crafted and an eligible CPU is free. Poll the
- * order list for its status. The order, network switch and server feature must be enabled. Running requires network
- * access and either administrator rights or the server's allow_players setting.
+ * order list for its status. Running requires network access and all three switches (order, network and server)
+ * to be enabled.
  *
  * @pathParam gridKey Persistent network identifier.
  * @pathParam orderKey Standing order identifier.
  * @response 202 {@link Response} The check was queued.
  * @response 400 {@link ErrorResponse} BAD_PARAM: invalid request parameters or body.
  * @response 401 {@link ErrorResponse} UNAUTHORIZED: authentication required. Includes WWW-Authenticate: Bearer.
- * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied, or only administrators may run
- *           standing orders. STANDING_ORDERS_DISABLED: standing orders are disabled on the server. CSRF_REJECTED:
- *           cookie or configured-local mutations require X-AE2-Request: true.
+ * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied.
+ *           STANDING_ORDERS_DISABLED: standing orders are disabled on the server.
+ *           CSRF_REJECTED: cookie or configured-local mutations require X-AE2-Request: true.
  * @response 404 {@link ErrorResponse} GRID_NOT_FOUND: network not found. STANDING_ORDER_NOT_FOUND: the network has no
  *           such order.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method. Allow lists supported methods.

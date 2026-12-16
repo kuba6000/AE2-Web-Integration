@@ -459,7 +459,6 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         notice.textContent = '';
         if (ready && editor.invalid)
             notice.textContent = t('standingOrderRepairHelp', { reason: t(reasonMessageKey(editor.invalid.reason)) });
-        else if (ready && !orders.canEdit) notice.textContent = t('standingOrdersReadOnly');
         else if (ready && editor.order === null) notice.textContent = `${t('keepStocked')}: ${t('keepStockedHelp')}`;
         notice.hidden = !notice.textContent;
         for (const part of [nameField.wrap, enabledLabel, whenSet, craftSet, scheduleSet, actions])
@@ -474,7 +473,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         const nextRules = editor.baseline?.rules;
         if (savedRules !== nextRules && JSON.stringify(savedRules) !== JSON.stringify(nextRules)) resetPickers();
         savedRules = nextRules;
-        const editable = orders.canEdit && (orders.serverEnabled || editor.order !== null) && !editor.saving;
+        const editable = orders.status === 'ready' && (orders.serverEnabled || editor.order !== null) && !editor.saving;
         const draft = editor.draft;
         const rules = draft.rules;
         const flat = rules.locked === null;

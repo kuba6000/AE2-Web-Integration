@@ -54,7 +54,6 @@ export type StandingOrdersState = {
     error: string | null;
     serverEnabled: boolean;
     gridEnabled: boolean;
-    canEdit: boolean;
     maxOrders: number;
     orders: StandingOrder[];
     /** Descriptions of the resources the orders and the editor refer to. */
@@ -72,20 +71,14 @@ export type StandingOrdersState = {
 /** A change takes the engine about a tick to evaluate; one follow-up read shows its first status. */
 const settleMillis = 1500;
 const unconfirmed = ['NETWORK_ERROR', 'INVALID_RESPONSE', 'TIMEOUT', 'INTERNAL_ERROR'];
-const gridGone = ['UNAUTHORIZED', 'GRID_NOT_FOUND'];
+const gridGone = ['UNAUTHORIZED', 'NO_PERMISSIONS', 'GRID_NOT_FOUND'];
 /** Refusals that mean the list on screen is out of date, so it is read again. */
-const staleList = [
-    'STANDING_ORDER_CHANGED',
-    'STANDING_ORDER_NOT_FOUND',
-    'STANDING_ORDER_NOT_RUNNABLE',
-    'NO_PERMISSIONS'
-];
+const staleList = ['STANDING_ORDER_CHANGED', 'STANDING_ORDER_NOT_FOUND', 'STANDING_ORDER_NOT_RUNNABLE'];
 
 /** The message for a failed standing order request; unknown failures keep their own wire status as the key. */
 export function standingOrderErrorKey(status: string) {
     if (unconfirmed.includes(status)) return 'actionUnconfirmed';
     if (status === 'ITEM_NOT_FOUND') return 'standingOrderResourceUnknown';
-    if (status === 'NO_PERMISSIONS') return 'standingOrderNoPermission';
     return status;
 }
 
@@ -174,7 +167,6 @@ export function createStandingOrders(
         error: null,
         serverEnabled: true,
         gridEnabled: true,
-        canEdit: false,
         maxOrders: 0,
         orders: [],
         resources: {},
@@ -218,7 +210,6 @@ export function createStandingOrders(
             icons: null,
             checkIntervalSeconds: null,
             cpus: [],
-            canEdit: false,
             maxOrders: 0
         });
         chosen = {};
@@ -279,7 +270,6 @@ export function createStandingOrders(
             error: null,
             serverEnabled: data.serverEnabled,
             gridEnabled: data.gridEnabled,
-            canEdit: data.canEdit,
             maxOrders: data.maxOrders,
             orders: data.orders,
             resources: { ...chosen, ...data.resources },
@@ -291,7 +281,7 @@ export function createStandingOrders(
         clearTimeout(settle);
         cancel();
         clearListing();
-        if (error === 'NO_PERMISSIONS' || (error !== null && gridGone.includes(error))) {
+        if (error !== null && gridGone.includes(error)) {
             resetEditor();
             opened = null;
         }
@@ -397,9 +387,7 @@ export function createStandingOrders(
         } catch (caught) {
             const status = failed(caught, version);
             if (status === null) return null;
-            // A refused change may only revoke writing. Refresh the listing to establish read access.
-            if (status === 'NO_PERMISSIONS') state.canEdit = false;
-            else if (gridGone.includes(status)) block(status);
+            if (gridGone.includes(status)) block(status);
             return { ok: false as const, status, data: (caught as ApiFailure).data };
         } finally {
             if (version === generation) {
@@ -483,8 +471,7 @@ export function createStandingOrders(
         async save() {
             const editor = state.editor;
             const key = gridKey();
-            if (!editor || !key || editor.status !== 'ready' || editor.saving || state.pending || !state.canEdit)
-                return;
+            if (!editor || !key || editor.status !== 'ready' || editor.saving || state.pending) return;
             const order = editor.order;
             if (order === null && !state.serverEnabled) return;
             const refuse = (errors: FieldErrors) => {

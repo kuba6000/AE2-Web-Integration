@@ -47,7 +47,6 @@ const translations: Dictionaries = {
             'Standing orders are turned off on this server. Nothing runs, and orders cannot be created, enabled or run. You can still edit, disable or delete them.',
         standingOrdersGridOff:
             'Standing orders are switched off for this network. Orders are kept but do not run. Switch them on in the network settings.',
-        standingOrdersReadOnly: 'You can view standing orders but not change them.',
         standingOrdersLimit: 'This network has reached its limit of {max} standing orders.',
         standingOrderCheckCadence:
             'Orders are checked every {interval}, following the network’s stock sampling interval. Change it in the network settings.',
@@ -230,7 +229,6 @@ const translations: Dictionaries = {
         STANDING_ORDER_NOT_RUNNABLE: 'This order cannot run now. It is disabled, unreadable or switched off.',
         standingOrderResourceUnknown:
             'Refresh the resource list and try saving again. If a chosen resource is no longer listed, choose another.',
-        standingOrderNoPermission: 'You are not allowed to change standing orders here.',
         gridStandingOrders: 'Run standing orders on this network',
         gridStandingOrdersHelp:
             'Turning this off keeps the orders but stops them from running. Orders check stock at the sampling interval below.',
@@ -659,7 +657,6 @@ const translations: Dictionaries = {
             'Zlecenia stałe są wyłączone na tym serwerze. Nic nie działa, a zleceń nie można tworzyć, włączać ani uruchamiać. Nadal można je edytować, wyłączać i usuwać.',
         standingOrdersGridOff:
             'Zlecenia stałe są wyłączone dla tej sieci. Zlecenia są zachowane, ale nie działają. Włącz je w ustawieniach sieci.',
-        standingOrdersReadOnly: 'Możesz przeglądać zlecenia stałe, ale nie możesz ich zmieniać.',
         standingOrdersLimit: 'Ta sieć osiągnęła limit {max} zleceń stałych.',
         standingOrderCheckCadence:
             'Zlecenia są sprawdzane co {interval}, zgodnie z interwałem próbkowania zasobów sieci. Zmienisz go w ustawieniach sieci.',
@@ -851,7 +848,6 @@ const translations: Dictionaries = {
             'To zlecenie nie może teraz działać. Jest wyłączone, nieczytelne lub wyłączone w sieci.',
         standingOrderResourceUnknown:
             'Odśwież listę zasobów i spróbuj zapisać ponownie. Jeśli wybranego zasobu nie ma już na liście, wybierz inny.',
-        standingOrderNoPermission: 'Nie możesz tu zmieniać zleceń stałych.',
         gridStandingOrders: 'Uruchamiaj zlecenia stałe w tej sieci',
         gridStandingOrdersHelp:
             'Wyłączenie zachowuje zlecenia, ale przestają działać. Zlecenia sprawdzają zasoby w interwale próbkowania poniżej.',

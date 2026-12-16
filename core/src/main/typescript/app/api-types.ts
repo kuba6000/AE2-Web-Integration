@@ -131,7 +131,6 @@ export type SettingRange = { min: number; max: number; defaultValue: number };
 export type GridSettingsLimits = Record<ResourceHistorySetting, SettingRange> & { historyMaxRowsPerGrid: number };
 export type CraftingHistoryLimits = { historyRetentionDays: SettingRange; historyMaxJobsPerGrid: number };
 export type GridSettingsResponse = GridSettings & {
-    canEditStandingOrders: boolean;
     limits: GridSettingsLimits;
     craftingLimits: CraftingHistoryLimits;
 };
@@ -426,7 +425,6 @@ export type StandingOrder = {
 export type StandingOrdersListing = {
     serverEnabled: boolean;
     gridEnabled: boolean;
-    canEdit: boolean;
     maxOrders: number;
     orders: StandingOrder[];
     resources: Record<string, ResourceDescription>;

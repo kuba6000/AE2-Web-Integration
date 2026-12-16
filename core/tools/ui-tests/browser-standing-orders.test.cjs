@@ -164,22 +164,8 @@ test('a refused action explains itself and leaves the list as it was', async (t)
     await page.getByRole('heading', { name: 'Keep iron' }).waitFor();
 });
 
-test('without edit permission the list is read-only, and server or network switches are explained', async (t) => {
-    const { page, options } = await open(t, [listed('a', { name: 'Keep iron' })], { canEdit: false });
-    await page.getByText('You can view standing orders but not change them.').waitFor();
-    for (const control of [
-        page.getByRole('checkbox'),
-        page.getByRole('button', { name: /Run now|Delete/ }),
-        page.getByRole('link', { name: /Edit|New standing order/ })
-    ])
-        assert.equal(await control.count(), 0);
-    options.standingOrders.serverEnabled = false;
-    await page.reload();
-    await page.getByText('Standing orders are turned off on this server', { exact: false }).waitFor();
-    options.standingOrders.serverEnabled = true;
-    options.standingOrders.gridEnabled = false;
-    options.standingOrders.canEdit = true;
-    await page.reload();
+test('the network switch pauses runs without blocking changes to orders', async (t) => {
+    const { page, options } = await open(t, [listed('a', { name: 'Keep iron' })], { gridEnabled: false });
     await page.getByText('Standing orders are switched off for this network', { exact: false }).waitFor();
     await page.getByRole('link', { name: 'Network settings' }).waitFor();
     await page.getByRole('link', { name: 'New standing order' }).waitFor();
@@ -192,22 +178,13 @@ test('without edit permission the list is read-only, and server or network switc
     assert.equal(await runNow.isEnabled(), true);
 });
 
-test('a refused save preserves a readable draft; a denied read clears its fields and the old list', async (t) => {
+test('losing network access on save clears the draft and the old list', async (t) => {
     const { page, options } = await open(t, [listed('a', { name: 'Private order' })]);
     await page.getByRole('link', { name: /^Edit/ }).click();
     const name = page.getByRole('textbox', { name: 'Name', exact: true });
     await name.fill('Private draft');
     options.standingOrderFailure = { status: 'NO_PERMISSIONS', httpStatus: 403 };
-    options.standingOrders.canEdit = false;
     await page.getByRole('button', { name: 'Save' }).click();
-    await page.getByText('You can view standing orders but not change them.').first().waitFor();
-    assert.equal(await name.isDisabled(), true);
-    assert.equal(await name.inputValue(), 'Private draft');
-
-    await page.route('**/standing-orders{,?*}', (route) =>
-        route.fulfill({ status: 403, json: { status: 'NO_PERMISSIONS', data: null } })
-    );
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByText('You no longer have access to this network.').first().waitFor();
     assert.equal(await page.getByText('Private order', { exact: true }).count(), 0);
     assert.equal(
@@ -515,11 +492,6 @@ test('the network settings switch turns standing orders on or off for the networ
     await serverState(() => lastChange(options)?.body?.standingOrdersEnabled, false);
     assert.deepEqual(lastChange(options).body, { standingOrdersEnabled: false });
     assert.equal(options.settings[gridA].standingOrdersEnabled, false);
-    options.settings[gridA].canEditStandingOrders = false;
-    await page.reload();
-    await page.getByRole('button', { name: 'Save settings' }).waitFor();
-    await page.waitForFunction(() => !document.querySelector('#network-name')?.disabled);
-    assert.equal(await box.isEnabled(), false);
 });
 
 test('the Polish interface names the view, statuses and errors', async (t) => {
@@ -780,6 +752,7 @@ test('with the server switch off orders can be disabled, edited and deleted, but
         { serverEnabled: false }
     );
     const row = (name) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+    await page.getByText('Standing orders are turned off on this server', { exact: false }).waitFor();
     await row('Keep iron').waitFor();
     assert.equal(await page.getByRole('link', { name: 'New standing order' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: /^Run now/ }).count(), 0);

@@ -255,8 +255,7 @@ a fresh check and skips cooldown and retry delays. The order’s conditions stil
 **Crafting** means the order started the job. **Already being crafted** means another job is making
 the same resource. The order waits for that job to finish and checks stock again before ordering more.
 
-Anyone with network access can manage orders by default. To restrict this to administrators, set
-`allow_players = false` under `[standing_orders]` in `config.toml`.
+Anyone with network access can manage its orders. You can pause all orders in the network settings.
 
 ## Notification services integration
 

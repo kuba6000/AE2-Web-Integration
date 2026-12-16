@@ -8,13 +8,12 @@ import pl.kuba6000.ae2webintegration.core.http.contract.HttpMethod;
  * List standing orders.
  *
  * <p>
- * Returns the network's standing orders in display order with their latest runtime status, and whether the current
- * account may change them. Reading needs only network access, also while standing orders are disabled. A null status
- * means the server has not evaluated the order yet. Orders whose stored definition cannot be read are listed with the
- * reason instead of a definition.
+ * Returns the network's standing orders in display order with their latest runtime status. Anyone with network
+ * access can read them even when standing orders are disabled. A null status means the order has not been
+ * evaluated yet. Unreadable orders have a reason in place of their definition.
  *
  * @pathParam gridKey Persistent network identifier.
- * @response 200 {@link Response} Standing orders, their runtime status and the account's permissions.
+ * @response 200 {@link Response} Standing orders, their runtime status and the server and network switches.
  * @response 400 {@link ErrorResponse} BAD_PARAM: invalid request parameters or body.
  * @response 401 {@link ErrorResponse} UNAUTHORIZED: authentication required. Includes WWW-Authenticate: Bearer.
  * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied.

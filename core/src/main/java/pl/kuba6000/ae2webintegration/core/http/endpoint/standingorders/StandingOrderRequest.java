@@ -54,7 +54,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
 
     /**
      * @param status {@code OK} when the request succeeds
-     * @param data   the network's standing orders and what the current account may do with them
+     * @param data   the network's standing orders, switches and limits
      * @param icons  mappings for resource icon references, or null when not requested or unavailable
      */
     @Desugar
@@ -81,19 +81,16 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     public record Rejection(@NotNull InvalidStandingOrderException.Reason reason, @NotNull String path) {}
 
     /**
-     * @param serverEnabled whether standing orders run on the server. When false, accounts with edit permission
-     *                      may still edit, switch off or delete orders. Creating, switching on and running are
-     *                      disabled.
+     * @param serverEnabled whether standing orders run on the server. When false, orders can still be edited,
+     *                      switched off or deleted. Creating, switching on and running are disabled.
      * @param gridEnabled   whether standing orders are switched on for this network
-     * @param canEdit       whether the current account may change orders: it needs the server's allow_players setting
-     *                      unless it is an administrator. Does not account for serverEnabled.
      * @param maxOrders     orders this network may hold
      * @param orders        the network's orders in display order
      * @param resources     descriptions of the resources the orders refer to, by resource identifier
      */
     @Desugar
-    public record Listing(boolean serverEnabled, boolean gridEnabled, boolean canEdit, int maxOrders,
-        @NotNull List<Order> orders, @NotNull Map<StableKey, ResourceDescription> resources) {}
+    public record Listing(boolean serverEnabled, boolean gridEnabled, int maxOrders, @NotNull List<Order> orders,
+        @NotNull Map<StableKey, ResourceDescription> resources) {}
 
     /**
      * One standing order. Exactly one of definition and invalid is set.
@@ -185,25 +182,8 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
         return editor;
     }
 
-    /**
-     * Changing orders needs grid access, checked on init, and the server's players permission; answers and returns
-     * true when the change is not allowed. Deleting and switching orders off stay possible while standing orders are
-     * disabled, so that they can be cleaned up.
-     */
-    protected final boolean refusesChange() {
-        if (!Config.INSTANCE.standingOrders.canEdit(context.getPrincipal())) {
-            deny(ApiStatus.NO_PERMISSIONS);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Creating and running orders additionally need standing orders enabled on the server; answers and returns true
-     * when the change is not allowed.
-     */
+    /** The server switch blocks creating and running orders. Existing orders can still be edited or deleted. */
     protected final boolean refusesNewWork() {
-        if (refusesChange()) return true;
         if (!Config.INSTANCE.standingOrders.enabled) {
             deny(ApiStatus.STANDING_ORDERS_DISABLED);
             return true;
@@ -316,7 +296,6 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
             resources.put(resource.getKey(), new OrderResource(resource.getValue(), mappings));
         }
         ConfigSettings.StandingOrders settings = Config.INSTANCE.standingOrders;
-        boolean canEdit = settings.canEdit(context.getPrincipal());
         respondDetached(
             HTTP_OK,
             new Response(
@@ -325,7 +304,6 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
                     settings.enabled,
                     data.getSettings()
                         .isStandingOrdersEnabled(),
-                    canEdit,
                     settings.maxOrdersPerGrid,
                     orders,
                     resources),

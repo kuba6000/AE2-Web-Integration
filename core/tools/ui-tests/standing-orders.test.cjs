@@ -22,7 +22,7 @@ const order = (orderKey, enabled = true) => ({
     }
 });
 const listing = (orders) => ({
-    data: { serverEnabled: true, gridEnabled: true, canEdit: true, maxOrders: 10, orders, resources: {} },
+    data: { serverEnabled: true, gridEnabled: true, maxOrders: 10, orders, resources: {} },
     icons: null
 });
 

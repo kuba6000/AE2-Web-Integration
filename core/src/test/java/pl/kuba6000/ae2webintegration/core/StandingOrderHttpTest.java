@@ -365,16 +365,13 @@ class StandingOrderHttpTest {
     // ----- Listing and the created order -----
 
     @Test
-    void aNewNetworkListsNoOrdersAndTellsWhatTheAccountMayDo() throws Exception {
+    void aNewNetworkListsNoOrdersAndReportsBothSwitchesAndTheLimit() throws Exception {
         JsonObject listing = list(OWNER);
         assertTrue(
             listing.get("serverEnabled")
                 .getAsBoolean());
         assertTrue(
             listing.get("gridEnabled")
-                .getAsBoolean());
-        assertTrue(
-            listing.get("canEdit")
                 .getAsBoolean());
         assertEquals(
             128,
@@ -1369,32 +1366,16 @@ class StandingOrderHttpTest {
     // ----- Authorization -----
 
     @Test
-    void readingNeedsNetworkAccessButNeitherThePlayersSettingNorTheSwitches() throws Exception {
+    void readingRequiresNetworkAccessButWorksWithEitherSwitchOff() throws Exception {
         seed("Seeded", true, plate.web$getKey());
         assertRejected(request("GET", orders, STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         assertRejected(request("GET", orders, "", ""), HTTP_UNAUTHORIZED, "UNAUTHORIZED", null, null);
-        Config.INSTANCE.standingOrders.allowPlayers = false;
-        JsonObject asOwner = list(OWNER);
-        assertFalse(
-            asOwner.get("canEdit")
-                .getAsBoolean());
-        assertTrue(
-            asOwner.get("serverEnabled")
-                .getAsBoolean());
-        assertTrue(
-            list(ADMIN).get("canEdit")
-                .getAsBoolean());
         Config.INSTANCE.standingOrders.enabled = false;
         for (String headers : new String[] { OWNER, ADMIN }) {
             JsonObject listing = list(headers);
             assertFalse(
                 listing.get("serverEnabled")
                     .getAsBoolean());
-            assertEquals(
-                headers.equals(ADMIN),
-                listing.get("canEdit")
-                    .getAsBoolean(),
-                "canEdit is the account's permission; serverEnabled tells what the server accepts");
             assertEquals(
                 1,
                 listing.getAsJsonArray("orders")
@@ -1408,7 +1389,7 @@ class StandingOrderHttpTest {
     }
 
     @Test
-    void changingNeedsNetworkAccessAndThePlayersSettingUnlessTheAccountIsAnAdministrator() throws Exception {
+    void changingOrRunningOrdersRequiresNetworkAccess() throws Exception {
         StandingOrderStore.Valid seeded = seed("Seeded", true, plate.web$getKey());
         String order = orders + "/" + seeded.key();
         String valid = platesBelow(definition -> {}).toString();
@@ -1416,13 +1397,6 @@ class StandingOrderHttpTest {
         assertRejected(request("PATCH", order, STRANGER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         assertRejected(request("DELETE", order, STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         assertRejected(request("POST", order + "/run", STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        Config.INSTANCE.standingOrders.allowPlayers = false;
-        String invalid = platesBelow(definition -> definition.addProperty("name", "")).toString();
-        assertRejected(request("POST", orders, OWNER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        assertRejected(request("POST", orders, OWNER, invalid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        assertRejected(request("PATCH", order, OWNER, valid), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        assertRejected(request("DELETE", order, OWNER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        assertRejected(request("POST", order + "/run", OWNER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         assertEquals(
             Collections.singletonList(seeded),
             CoreEngine.getStandingOrderStore()
@@ -1433,12 +1407,17 @@ class StandingOrderHttpTest {
     }
 
     @Test
-    void anAdministratorMayCreateOrdersWhenPlayersMayNot() throws Exception {
-        Config.INSTANCE.standingOrders.allowPlayers = false;
-        assertRejected(post(OWNER, platesBelow(definition -> {})), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
+    void playersCanManageOrdersCreatedByTheAdministratorOnTheirNetwork() throws Exception {
+        String key = orderKey(data(post(ADMIN, platesBelow(definition -> {}))));
         assertEquals(
-            1,
-            data(post(ADMIN, platesBelow(definition -> {}))).getAsJsonArray("orders")
+            "Renamed",
+            patched(key, "{\"name\":\"Renamed\"}").get("name")
+                .getAsString());
+        String path = orders + "/" + key;
+        assertEquals(HTTP_ACCEPTED, request("POST", path + "/run", OWNER, "").status());
+        assertEquals(
+            0,
+            data(request("DELETE", path, OWNER, "")).getAsJsonArray("orders")
                 .size());
     }
 
@@ -1493,21 +1472,6 @@ class StandingOrderHttpTest {
 
         Config.INSTANCE.standingOrders.enabled = true;
         assertEquals(HTTP_OK, post(OWNER, platesBelow(definition -> {})).status());
-    }
-
-    @Test
-    void aDisabledServerFeatureStillHonoursThePlayersSettingForCleaningUp() throws Exception {
-        StandingOrderStore.Valid seeded = seed("Seeded", true, plate.web$getKey());
-        Config.INSTANCE.standingOrders.enabled = false;
-        Config.INSTANCE.standingOrders.allowPlayers = false;
-        assertRejected(request("DELETE", order(seeded), OWNER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
-        assertRejected(
-            request("PATCH", order(seeded), OWNER, "{\"enabled\":false}"),
-            HTTP_FORBIDDEN,
-            "NO_PERMISSIONS",
-            null,
-            null);
-        assertEquals(HTTP_OK, request("DELETE", order(seeded), ADMIN, "").status());
     }
 
     @Test

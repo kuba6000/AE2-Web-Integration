@@ -330,13 +330,12 @@ class ConfigFileTest {
         CommentedConfig document = new TomlParser().parse(new String(Files.readAllBytes(file), UTF_8));
 
         assertEquals(true, document.get("standing_orders.enabled"));
-        assertEquals(true, document.get("standing_orders.allow_players"));
         assertEquals(5, (Integer) document.get("standing_orders.max_calculations_in_flight_per_grid"));
         assertEquals(128, (Integer) document.get("standing_orders.max_orders_per_grid"));
         assertEquals(1, (Integer) document.get("standing_orders.tick_budget_millis"));
         assertEquals(60, (Integer) document.get("standing_orders.long_running_job_minutes"));
-        for (String key : new String[] { "enabled", "allow_players", "max_calculations_in_flight_per_grid",
-            "max_orders_per_grid", "tick_budget_millis", "long_running_job_minutes" }) {
+        for (String key : new String[] { "enabled", "max_calculations_in_flight_per_grid", "max_orders_per_grid",
+            "tick_budget_millis", "long_running_job_minutes" }) {
             String comment = document.getComment("standing_orders." + key);
             assertTrue(
                 comment != null && !comment.trim()
@@ -353,7 +352,6 @@ class ConfigFileTest {
         Path file = root.resolve("ae2webintegration/config.toml");
         CommentedConfig document = new TomlParser().parse(new String(Files.readAllBytes(file), UTF_8));
         document.set("standing_orders.enabled", false);
-        document.set("standing_orders.allow_players", false);
         document.set("standing_orders.max_calculations_in_flight_per_grid", 3);
         document.set("standing_orders.max_orders_per_grid", 16);
         document.set("standing_orders.tick_budget_millis", 5);
@@ -367,7 +365,6 @@ class ConfigFileTest {
 
         ConfigSettings.StandingOrders loaded = Config.INSTANCE.standingOrders;
         assertFalse(loaded.enabled);
-        assertFalse(loaded.allowPlayers);
         assertEquals(3, loaded.maxCalculationsInFlightPerGrid);
         assertEquals(16, loaded.maxOrdersPerGrid);
         assertEquals(5, loaded.tickBudgetMillis);

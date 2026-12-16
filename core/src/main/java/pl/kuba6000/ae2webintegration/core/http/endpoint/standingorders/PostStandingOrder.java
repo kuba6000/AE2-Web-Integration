@@ -22,20 +22,17 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
  * <p>
  * Adds an order after the network's others. Orders belong to the network. The network's web player calculates
  * plans. Machine orders submit using the selected CPU's native machine source.
- * Creating needs network access and, unless the account is an administrator, the server's
- * allow_players setting. Every resource must be known to the network: read its item catalogue before choosing a
- * resource
- * that was never stored. Creating an order may make the server read the whole network once; such reads are spaced
- * by the server and never refused.
+ * Creating an order requires network access. Every resource must be known to the network. Read its item list
+ * before choosing a resource that was never stored. Creating an order can trigger an early stock check.
  *
  * @pathParam gridKey Persistent network identifier.
  * @response 200 {@link Response} The network's standing orders including the new one.
  * @response 400 {@link Rejected} BAD_PARAM: invalid request parameters or body. INVALID_STANDING_ORDER: the definition
  *           violates the format, a limit or the server's capabilities; data names the reason and the member.
  * @response 401 {@link ErrorResponse} UNAUTHORIZED: authentication required. Includes WWW-Authenticate: Bearer.
- * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied, or only administrators may create
- *           standing orders. STANDING_ORDERS_DISABLED: standing orders are disabled on the server. CSRF_REJECTED:
- *           cookie or configured-local mutations require X-AE2-Request: true.
+ * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied.
+ *           STANDING_ORDERS_DISABLED: standing orders are disabled on the server.
+ *           CSRF_REJECTED: cookie or configured-local mutations require X-AE2-Request: true.
  * @response 404 {@link ErrorResponse} GRID_NOT_FOUND: network not found. ITEM_NOT_FOUND: a resource is not known to
  *           the network.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method. Allow lists supported methods.
