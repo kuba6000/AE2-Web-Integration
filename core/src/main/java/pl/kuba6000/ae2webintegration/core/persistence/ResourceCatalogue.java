@@ -80,7 +80,14 @@ public final class ResourceCatalogue {
      */
     public static @Nullable Long admissibleResource(@NotNull Connection db, @NotNull String owner, long gridId,
         @NotNull StableKey item, boolean current, boolean includeOrders) throws SQLException {
-        try (PreparedStatement query = db.prepareStatement(
+        try (PreparedStatement query = prepareAdmission(db)) {
+            return admissibleResource(query, owner, gridId, item, current, includeOrders);
+        }
+    }
+
+    /** Reuse one statement for all resources in the same write transaction. */
+    public static @NotNull PreparedStatement prepareAdmission(@NotNull Connection db) throws SQLException {
+        return db.prepareStatement(
             """
                 SELECT r.id
                 FROM history_resources r
@@ -93,18 +100,21 @@ public final class ResourceCatalogue {
                       OR (? AND EXISTS (SELECT 1 FROM standing_order_resources s JOIN standing_orders o ON o.order_key = s.order_key
                                         WHERE o.grid_id = ? AND s.resource_id = r.id))
                 )
-                """)) {
-            query.setString(1, item.toString());
-            query.setBoolean(2, current);
-            query.setLong(3, gridId);
-            query.setLong(4, gridId);
-            query.setString(5, owner);
-            query.setLong(6, gridId);
-            query.setBoolean(7, includeOrders);
-            query.setLong(8, gridId);
-            try (ResultSet rows = query.executeQuery()) {
-                return rows.next() ? rows.getLong(1) : null;
-            }
+                """);
+    }
+
+    public static @Nullable Long admissibleResource(@NotNull PreparedStatement query, @NotNull String owner,
+        long gridId, @NotNull StableKey item, boolean current, boolean includeOrders) throws SQLException {
+        query.setString(1, item.toString());
+        query.setBoolean(2, current);
+        query.setLong(3, gridId);
+        query.setLong(4, gridId);
+        query.setString(5, owner);
+        query.setLong(6, gridId);
+        query.setBoolean(7, includeOrders);
+        query.setLong(8, gridId);
+        try (ResultSet rows = query.executeQuery()) {
+            return rows.next() ? rows.getLong(1) : null;
         }
     }
 

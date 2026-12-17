@@ -156,7 +156,7 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
         const definition = order.definition;
         const runtime = order.status;
         const label = definition?.name ?? t('standingOrderUnreadableName');
-        row.name.textContent = definition ? definition.name : t('standingOrderUnreadableName');
+        row.name.textContent = label;
         const statusName = runtime?.status;
         const tone = definition ? (statusName ? (tones[statusName] ?? 'waiting') : 'waiting') : 'problem';
         row.chip.dataset.tone = tone;

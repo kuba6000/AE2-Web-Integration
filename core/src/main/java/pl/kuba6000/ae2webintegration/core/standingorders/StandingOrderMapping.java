@@ -17,12 +17,14 @@ public final class StandingOrderMapping {
 
     public static @NotNull StandingOrderDefinition decode(@NotNull StandingOrderData.Definition body)
         throws InvalidStandingOrderException {
-        return new StandingOrderDefinition(
+        StandingOrderDefinition definition = new StandingOrderDefinition(
             body.name(),
             body.enabled(),
             condition(body.trigger(), "trigger"),
             action(body.action(), "action"),
             body.cooldownSeconds());
+        StandingOrderValidator.validate(definition);
+        return definition;
     }
 
     public static boolean matches(@NotNull StandingOrderDefinition current,
@@ -47,12 +49,15 @@ public final class StandingOrderMapping {
                     required(changes.trigger(), "trigger"),
                     required(changes.action(), "action")));
         }
-        return new StandingOrderDefinition(
+        StandingOrderDefinition definition = new StandingOrderDefinition(
             changes.name() != null ? changes.name() : current.name(),
             changes.enabled() != null ? changes.enabled() : current.enabled(),
             changes.trigger() != null ? condition(changes.trigger(), "trigger") : current.trigger(),
             changes.action() != null ? action(changes.action(), "action") : current.action(),
             changes.cooldownSeconds() != null ? changes.cooldownSeconds() : current.cooldownSeconds());
+        if (changes.trigger() == null && changes.action() == null) StandingOrderValidator.validateSettings(definition);
+        else StandingOrderValidator.validate(definition);
+        return definition;
     }
 
     public static @NotNull StandingOrderData.Definition encode(@NotNull StandingOrderDefinition definition) {
@@ -114,7 +119,7 @@ public final class StandingOrderMapping {
         StandingOrderData.Cpu cpu = required(input.cpu(), path + ".cpu");
         CpuTarget target = switch (required(cpu.type(), path + ".cpu.type")) {
             case "any" -> CpuTarget.any();
-            case "machine", "machineOnly" -> CpuTarget.machines();
+            case "machine" -> CpuTarget.machines();
             case "specific" -> CpuTarget.specific(required(cpu.key(), path + ".cpu.key"));
             default -> throw new InvalidStandingOrderException(Reason.UNKNOWN_KIND, path + ".cpu.type");
         };

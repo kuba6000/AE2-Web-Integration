@@ -57,15 +57,14 @@ public final class StandingOrderEditor {
     }
 
     /**
-     * Appends a new order to the network.
+     * Appends a validated order to the network.
      *
-     * @throws InvalidStandingOrderException        the definition violates the format or a limit
      * @throws StandingOrderStore.OrderLimitReached the network already holds the configured maximum
      * @throws StandingOrderStore.UnknownResource   a referenced resource is not known to the account on this grid
      */
     public synchronized @NotNull StandingOrderStore.Valid create(@NotNull StableKey grid, @NotNull WebPrincipal creator,
         @NotNull StandingOrderDefinition definition, @NotNull Map<StableKey, ResourceDescriptor> descriptions)
-        throws IOException, InvalidStandingOrderException {
+        throws IOException {
         StandingOrderStore.Valid created = store.create(grid, creator, definition, descriptions);
         engine.post(grid, created);
         return created;
@@ -75,7 +74,7 @@ public final class StandingOrderEditor {
     @FunctionalInterface
     public interface Edit {
 
-        /** Returns null on a conflict with another edit. */
+        /** Returns the validated definition, or null on a conflict with another edit. */
         @Nullable
         StandingOrderDefinition apply(@NotNull StandingOrderStore.Entry current) throws InvalidStandingOrderException;
     }

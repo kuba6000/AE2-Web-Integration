@@ -436,9 +436,9 @@ test('an order with nested conditions stays read-only for its rules but can stil
 
 test('an unreadable stored order is listed with its reason and can be repaired with a complete definition', async (t) => {
     const { page, options } = await open(t, [
-        { orderKey: 'broken', definition: null, invalid: { reason: 'UNSUPPORTED_VERSION', path: '' }, status: null }
+        { orderKey: 'broken', definition: null, invalid: { reason: 'MALFORMED_JSON', path: '' }, status: null }
     ]);
-    await page.getByText('It was stored by a newer or unknown version.', { exact: false }).waitFor();
+    await page.getByText('The stored order is not readable.', { exact: false }).waitFor();
     assert.equal(await page.getByRole('checkbox').count(), 0, 'it cannot be switched');
     page.removeAllListeners('dialog');
     const confirmation = page.waitForEvent('dialog');

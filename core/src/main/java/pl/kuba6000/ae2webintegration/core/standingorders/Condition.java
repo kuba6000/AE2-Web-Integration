@@ -2,7 +2,6 @@ package pl.kuba6000.ae2webintegration.core.standingorders;
 
 import java.math.BigInteger;
 import java.util.List;
-import java.util.OptionalLong;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -16,18 +15,15 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
  */
 public interface Condition {
 
-    /** Pure evaluation; a group is UNKNOWN only when no child decides the result. */
-    @NotNull
-    Truth evaluate(@NotNull ConditionInput input);
+    boolean evaluate(@NotNull ConditionInput input);
 
     /** Stored amount of the resource is at least {@code amount}. */
     @Desugar
     record StockAtLeast(@NotNull StableKey resource, long amount) implements Condition {
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            OptionalLong stored = input.storedAmount(resource);
-            return stored.isPresent() ? Truth.of(stored.getAsLong() >= amount) : Truth.UNKNOWN;
+        public boolean evaluate(@NotNull ConditionInput input) {
+            return input.storedAmount(resource) >= amount;
         }
     }
 
@@ -36,13 +32,9 @@ public interface Condition {
     record StockRatioAtLeast(@NotNull StableKey resource, @NotNull StockRatio ratio) implements Condition {
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            OptionalLong actual = input.storedAmount(resource);
-            OptionalLong reference = input.storedAmount(ratio.reference());
-            if (!actual.isPresent() || !reference.isPresent()) return Truth.UNKNOWN;
-            return Truth.of(
-                BigInteger.valueOf(actual.getAsLong())
-                    .compareTo(ratio.target(reference.getAsLong())) >= 0);
+        public boolean evaluate(@NotNull ConditionInput input) {
+            return BigInteger.valueOf(input.storedAmount(resource))
+                .compareTo(ratio.target(input.storedAmount(ratio.reference()))) >= 0;
         }
     }
 
@@ -55,8 +47,8 @@ public interface Condition {
         }
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            return Truth.of(input.eligibleIdleCpus(playerOnly) >= count);
+        public boolean evaluate(@NotNull ConditionInput input) {
+            return input.eligibleIdleCpus(playerOnly) >= count;
         }
     }
 
@@ -69,14 +61,11 @@ public interface Condition {
         }
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            boolean unknown = false;
+        public boolean evaluate(@NotNull ConditionInput input) {
             for (Condition child : children) {
-                Truth result = child.evaluate(input);
-                if (result == Truth.FALSE) return Truth.FALSE;
-                if (result == Truth.UNKNOWN) unknown = true;
+                if (!child.evaluate(input)) return false;
             }
-            return unknown ? Truth.UNKNOWN : Truth.TRUE;
+            return true;
         }
     }
 
@@ -89,25 +78,21 @@ public interface Condition {
         }
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            boolean unknown = false;
+        public boolean evaluate(@NotNull ConditionInput input) {
             for (Condition child : children) {
-                Truth result = child.evaluate(input);
-                if (result == Truth.TRUE) return Truth.TRUE;
-                if (result == Truth.UNKNOWN) unknown = true;
+                if (child.evaluate(input)) return true;
             }
-            return unknown ? Truth.UNKNOWN : Truth.FALSE;
+            return false;
         }
     }
 
-    /** The child does not hold; an unknown child stays unknown. */
+    /** The child does not hold. */
     @Desugar
     record Not(@NotNull Condition child) implements Condition {
 
         @Override
-        public @NotNull Truth evaluate(@NotNull ConditionInput input) {
-            return child.evaluate(input)
-                .negate();
+        public boolean evaluate(@NotNull ConditionInput input) {
+            return !child.evaluate(input);
         }
     }
 }

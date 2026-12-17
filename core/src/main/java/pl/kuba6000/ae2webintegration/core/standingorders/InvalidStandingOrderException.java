@@ -13,7 +13,6 @@ public final class InvalidStandingOrderException extends Exception {
 
     public enum Reason {
         MALFORMED_JSON,
-        UNSUPPORTED_VERSION,
         MISSING_FIELD,
         UNKNOWN_FIELD,
         UNKNOWN_KIND,

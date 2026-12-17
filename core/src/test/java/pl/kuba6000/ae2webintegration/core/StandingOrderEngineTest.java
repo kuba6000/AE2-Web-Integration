@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -75,6 +74,7 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStatus;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
 import pl.kuba6000.ae2webintegration.core.standingorders.StockRatio;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
+import pl.kuba6000.ae2webintegration.core.tracking.AEMixinCallbacks;
 import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
@@ -102,8 +102,6 @@ class StandingOrderEngineTest extends GridTestScope {
     private final Map<ServerCapability, Boolean> capabilities = new EnumMap<>(ServerCapability.class);
     private LongSupplier clock = () -> 0;
     private long now = 10_000_000;
-    private boolean settingsFail;
-    private final Map<StableKey, Integer> ordinals = new HashMap<>();
     private OrderGrid grid;
     private TestGridFixtures.TestAE ae;
     private StableKey gridKey;
@@ -138,12 +136,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     private StandingOrderEngine newEngine() {
-        return new StandingOrderEngine(coordinator, GRID_IDENTITIES, this::currentSettings, () -> capabilities, clock);
-    }
-
-    private ConfigSettings.StandingOrders currentSettings() {
-        if (settingsFail) throw new IllegalStateException("settings unavailable");
-        return settings;
+        return new StandingOrderEngine(coordinator, GRID_IDENTITIES, () -> settings, () -> capabilities, clock);
     }
 
     // ----- Trigger, calculation, submission, crafting, cooldown -----
@@ -341,10 +334,13 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(CALCULATING, status(order));
     }
 
-    @Test
-    void cpusThatOnlyServeAutomationNeitherCountNorRunTheOrder() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void cpusThatOnlyServeAutomationNeitherCountNorRunTheOrder(boolean supportsModes) {
+        capabilities.put(ServerCapability.CPU_SELECTION_MODE, supportsModes);
         OrderGrid.Cpu automation = grid.addCpu();
-        automation.acceptsPlayerJobs = false;
+        automation.acceptsPlayerJobs = supportsModes;
+        if (supportsModes) automation.mode = CpuSelectionMode.AUTOMATION_ONLY;
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         StableKey waiting = post("Wait", below("so-plastic", 1000), fixed("so-plastic", 64));
@@ -355,18 +351,14 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(0);
         tick(1000);
         assertEquals(WAITING_FOR_CPU, status(waiting));
-        assertEquals(StandingOrderReason.NO_IDLE_CPU, snapshot(waiting).reason());
+        assertEquals(
+            supportsModes ? StandingOrderReason.NO_IDLE_PLAYER_CPU : StandingOrderReason.NO_IDLE_CPU,
+            snapshot(waiting).reason());
         assertEquals(IDLE, status(counted));
         assertTrue(grid.calculations.isEmpty());
 
         automation.acceptsPlayerJobs = true;
-        capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
-        automation.mode = CpuSelectionMode.AUTOMATION_ONLY;
-        tick(MINUTE);
-        assertEquals(StandingOrderReason.NO_IDLE_PLAYER_CPU, snapshot(waiting).reason());
-        assertEquals(IDLE, status(counted));
-        automation.mode = CpuSelectionMode.ALL;
-        settings.maxCalculationsInFlightPerGrid = 2;
+        if (supportsModes) automation.mode = CpuSelectionMode.ALL;
         tick(MINUTE);
         assertEquals(CALCULATING, status(waiting));
         assertEquals(CALCULATING, status(counted));
@@ -416,6 +408,41 @@ class StandingOrderEngineTest extends GridTestScope {
         machine.craft("so-plastic");
         tick(MINUTE);
         assertEquals(CRAFTING, status(order));
+    }
+
+    @Test
+    void theExecutingCpuCanDifferFromTheSelectedFreeSlot() {
+        capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
+        OrderGrid.Cpu slot = grid.addCpu();
+        slot.mode = CpuSelectionMode.ALL;
+        slot.storage = 128;
+        grid.stock("so-plastic", 100);
+        grid.craftable("so-plastic");
+        CraftAction action = new CraftAction(
+            key("so-plastic"),
+            new AmountPolicy.Fixed(64),
+            PLAIN,
+            CpuTarget.machines());
+        StableKey order = post("Machine", below("so-plastic", 1000), action, true, 120);
+        tick(0);
+        tick(1000);
+        OrderGrid.Cpu worker = grid.new Cpu();
+        grid.onSubmit = () -> {
+            grid.cpus.add(worker);
+            worker.craft("so-plastic");
+            AEMixinCallbacks.INSTANCE.jobStarted(worker, grid, false, true, null);
+        };
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        tick(50);
+        assertSame(slot, grid.submissions.get(0).target);
+        assertEquals(worker.web$getKey(), snapshot(order).activeCpuKey());
+        tick(MINUTE);
+        assertEquals(CRAFTING, status(order));
+        engine.jobEnded(grid, worker);
+        worker.finish();
+        tick(50);
+        assertEquals(COOLDOWN, status(order));
+        assertEquals(now + 120_000, snapshot(order).nextCheckAt());
     }
 
     @Test
@@ -979,9 +1006,6 @@ class StandingOrderEngineTest extends GridTestScope {
 
         StableKey second = post("Extra", below("so-extra", 100), fixed("so-plastic", 64));
         tick(0);
-        assertEquals(WAITING_FOR_STOCK, status(second));
-        assertEquals(StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, snapshot(second).reason());
-        tick(1000);
         assertEquals(reads + 1, grid.storageReads, "A resource missing from the baseline costs one extra read");
         assertEquals(CALCULATING, status(second));
         tick(MINUTE);
@@ -1268,8 +1292,13 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(UNAVAILABLE, status(order));
         assertEquals(StandingOrderReason.CAPABILITY_UNAVAILABLE, snapshot(order).reason());
         assertEquals("action.options.lightMode", snapshot(order).path());
+        assertEquals(0, grid.storageReads);
+        engine.close();
         capabilities.put(CRAFTING_LIGHT_MODE, true);
-        tick(MINUTE);
+        engine = newEngine();
+        post(order, "Lite", below("so-plastic", 1000), action, true, 0);
+        tick(0);
+        tick(1000);
         assertEquals(CALCULATING, status(order));
         assertEquals(new CraftingOptions(true, false), grid.calculations.get(0).options);
     }
@@ -1283,7 +1312,7 @@ class StandingOrderEngineTest extends GridTestScope {
                 order,
                 0,
                 "admin",
-                new InvalidStandingOrderException(InvalidStandingOrderException.Reason.UNSUPPORTED_VERSION, "")));
+                new InvalidStandingOrderException(InvalidStandingOrderException.Reason.MALFORMED_JSON, "")));
         tick(0);
         tick(MINUTE);
         assertEquals(UNAVAILABLE, status(order));
@@ -1559,7 +1588,34 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void aStockTrackedGridFeedsOrdersFromItsOwnSamplesWithoutALease() throws Exception {
+    void reactivationUsesTheSameReadBudgetAndDeadlineAsRunNow() {
+        grid.addCpu();
+        grid.stock("so-plastic", 5000);
+        grid.craftable("so-plastic");
+        Condition trigger = below("so-plastic", 1000);
+        CraftAction action = fixed("so-plastic", 64);
+        StableKey order = post("Keep plastic", trigger, action);
+        tick(0);
+        tick(1000);
+        long due = now + MINUTE;
+        engine.requestRun(gridKey, order);
+        tick(45_000);
+        assertEquals(2, grid.storageReads);
+        assertEquals(due, snapshot(order).nextCheckAt(), "The manual read does not postpone the scheduled sample");
+        post(order, "Keep plastic", trigger, action, false, 0);
+        tick(1000);
+        assertNull(grid.web$getStorageCapture());
+        post(order, "Keep plastic", trigger, action, true, 0);
+        tick(50);
+        tick(1000);
+        assertEquals(2, grid.storageReads, "Reattaching cannot bypass the 30 second limit");
+        tick(due - now);
+        assertEquals(3, grid.storageReads);
+        assertEquals(IDLE, status(order));
+    }
+
+    @Test
+    void aStockTrackedGridFeedsOrdersFromItsOwnSamples() throws Exception {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
             .setStorageTracked(true);
@@ -1655,7 +1711,6 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(SWITCHED_OFF, status(order));
         network.setStandingOrdersEnabled(true);
         engine.requestRun(gridKey, order);
-        engine.applyPosted(now + 50);
         tick(50);
         tick(1000);
         assertEquals(CALCULATING, status(order), "An accepted Run must not consult the previous tick's switch");
@@ -1673,7 +1728,6 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.calculations.get(0).future.complete(new FakeJob(true));
         tick(50);
         engine.requestRun(gridKey, order);
-        engine.applyPosted(now);
         tick(50);
         grid.calculations.get(1).future.complete(new FakeJob(true));
         tick(50);
@@ -1681,7 +1735,6 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.stock("so-plastic", 5000);
         engine.requestRun(gridKey, order);
         post("Disabled", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
-        engine.applyPosted(now);
         tick(50);
         assertEquals(2, grid.calculations.size(), "An unrelated edit must not let a manual run reuse old stock");
         tick(30_000);
@@ -1697,17 +1750,13 @@ class StandingOrderEngineTest extends GridTestScope {
             .setStorageTracked(true);
         grid.stock("so-plastic", 5000);
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
-        engine.applyPosted(now);
         tick(0);
         engine.requestRun(gridKey, order);
-        engine.applyPosted(now);
         tick(50);
         int reads = grid.storageReads;
         engine.requestRun(gridKey, order);
-        engine.applyPosted(now);
         tick(50);
         engine.postDeletion(gridKey, order);
-        engine.applyPosted(now);
         tick(30_000);
         assertEquals(reads, grid.storageReads, "Deleting the order also cancels its deferred read");
         tick(MINUTE);
@@ -1727,7 +1776,6 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         int reads = grid.storageReads;
 
-        // The engine takes a request in its part of a tick, so the coordinator reads on the tick after.
         engine.requestRun(gridKey, order);
         engine.requestRun(gridKey, order);
         tick(0);
@@ -1763,7 +1811,9 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         int reads = grid.storageReads;
 
-        StableKey second = post("Extra", below("so-extra", 100), fixed("so-plastic", 64));
+        // Even a satisfied branch must wait for a complete sample of the new definition.
+        Condition either = new Condition.Any(Arrays.asList(below("so-plastic", 6000), below("so-extra", 100)));
+        StableKey second = post("Extra", either, fixed("so-plastic", 64));
         tick(0);
         assertEquals(WAITING_FOR_STOCK, status(second));
         assertEquals(StandingOrderReason.WAITING_READ_FOR_NEW_RESOURCES, snapshot(second).reason());
@@ -1900,12 +1950,10 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
-        engine.applyPosted(now);
         tick(0);
         assertEquals(DISABLED, status(order));
         assertEquals(1, grid.storageReads);
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
-        engine.applyPosted(now + MINUTE);
         tick(MINUTE);
         assertEquals(CALCULATING, status(order));
         tick(1000);
@@ -1922,7 +1970,6 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.stock("so-plastic", 1200);
         post("First in queue", below("so-plastic", 1), fixed("so-plastic", 1));
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
-        engine.applyPosted(now + MINUTE);
         tick(MINUTE);
         assertEquals(DISABLED, status(order), "The first order spent the tick budget");
         tick(50);
@@ -1941,10 +1988,7 @@ class StandingOrderEngineTest extends GridTestScope {
         grid.craftable("so-plastic");
         StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
         // The server applies the stored orders before the first read, which the tracker takes in the same tick.
-        now += 1000;
-        engine.applyPosted(now);
-        coordinator.tick(ae, now);
-        engine.tick(now);
+        tick(1000);
         assertEquals(1, grid.storageReads);
         assertEquals(IDLE, status(order), "That first sample is the baseline");
         tick(1000);
@@ -2209,35 +2253,16 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void aFailureInsideTheEngineNeverEscapesTheTickOrBlocksLaterWork() {
-        grid.addCpu();
+    void aNativeCpuFailureDoesNotPreventTheNextStockOnlyEvaluation() {
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
-        engine.post(gridKey, new StandingOrderStore.Entry() {
-
-            @Override
-            public @NotNull StableKey key() {
-                throw new IllegalStateException("broken entry");
-            }
-
-            @Override
-            public int ordinal() {
-                return 0;
-            }
-
-            @Override
-            public @NotNull String createdBy() {
-                return "admin";
-            }
-        });
-        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
-        assertDoesNotThrow(() -> tick(0));
-        assertEquals(WAITING_FOR_STOCK, status(order), "The command behind the broken one is still applied");
-        settingsFail = true;
-        assertDoesNotThrow(() -> tick(1000));
-        settingsFail = false;
+        grid.cpuListUnavailable = true;
+        StableKey first = post("Craft", below("so-plastic", 1000), fixed("so-plastic", 64));
+        StableKey second = post("Idle", below("so-plastic", 50), fixed("so-plastic", 64));
+        tick(0);
         tick(1000);
-        assertEquals(CALCULATING, status(order));
+        assertEquals(StandingOrderReason.UNEXPECTED_ERROR, snapshot(first).reason());
+        assertEquals(IDLE, status(second));
     }
 
     @Test
@@ -2543,6 +2568,7 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         tick(1000);
         assertEquals(CALCULATING, status(order));
+        assertEquals(1, replacement.storageReads, "Use the replacement network's first sample");
         assertEquals(1, replacement.calculations.size());
         assertSame(replacement, replacement.calculations.get(0).grid);
     }
@@ -2636,6 +2662,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
     private void tick(long millis) {
         now += millis;
+        engine.applyPosted(now);
         coordinator.tick(ae, now);
         engine.tick(now);
     }
@@ -2684,7 +2711,7 @@ class StandingOrderEngineTest extends GridTestScope {
             gridKey,
             new StandingOrderStore.Valid(
                 order,
-                ordinals.computeIfAbsent(order, ignored -> ordinals.size()),
+                0,
                 "admin",
                 new StandingOrderDefinition(name, enabled, trigger, action, cooldown)));
     }

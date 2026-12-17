@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
@@ -34,14 +35,18 @@ public final class StandingOrderValidator {
      * stored definition stays valid when the server's capabilities change; see {@link #validateCapabilities}.
      */
     public static void validate(@NotNull StandingOrderDefinition definition) throws InvalidStandingOrderException {
-        validateName(definition.name());
-        if (definition.cooldownSeconds() < 0 || definition.cooldownSeconds() > MAX_COOLDOWN_SECONDS) {
-            throw new InvalidStandingOrderException(Reason.COOLDOWN_OUT_OF_RANGE, "cooldownSeconds");
-        }
+        validateSettings(definition);
         validateCondition(definition.trigger(), "trigger", 1, 0);
         validateAmount(
             definition.action()
                 .amount());
+    }
+
+    static void validateSettings(StandingOrderDefinition definition) throws InvalidStandingOrderException {
+        validateName(definition.name());
+        if (definition.cooldownSeconds() < 0 || definition.cooldownSeconds() > MAX_COOLDOWN_SECONDS) {
+            throw new InvalidStandingOrderException(Reason.COOLDOWN_OUT_OF_RANGE, "cooldownSeconds");
+        }
     }
 
     /**
@@ -52,34 +57,18 @@ public final class StandingOrderValidator {
      */
     public static void validateCapabilities(@NotNull StandingOrderDefinition definition,
         @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
+        validateCapabilities(definition.trigger(), definition.action(), capabilities);
+    }
+
+    /** Partial edits check only the supplied trigger and action, in the same order as full definitions. */
+    public static void validateCapabilities(@Nullable Condition trigger, @Nullable CraftAction action,
+        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
         if (!Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
-            if (definition.action()
-                .cpu()
+            if (action != null && action.cpu()
                 .machine()) throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
-            requireUnfilteredCpuCounts(definition.trigger(), "trigger");
+            if (trigger != null) requireUnfilteredCpuCounts(trigger, "trigger");
         }
-        validateCraftingOptions(
-            definition.action()
-                .options(),
-            capabilities);
-    }
-
-    /** Checks server support for an action supplied by a partial edit. */
-    public static void validateActionCapabilities(@NotNull CraftAction action,
-        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
-        if (action.cpu()
-            .machine() && !Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
-            throw new InvalidStandingOrderException(Reason.CAPABILITY_UNAVAILABLE, "action.cpu.type");
-        }
-        validateCraftingOptions(action.options(), capabilities);
-    }
-
-    /** Checks server support for a trigger supplied by a partial edit. */
-    public static void validateTriggerCapabilities(@NotNull Condition trigger,
-        @NotNull Map<ServerCapability, Boolean> capabilities) throws InvalidStandingOrderException {
-        if (!Boolean.TRUE.equals(capabilities.get(ServerCapability.CPU_SELECTION_MODE))) {
-            requireUnfilteredCpuCounts(trigger, "trigger");
-        }
+        if (action != null) validateCraftingOptions(action.options(), capabilities);
     }
 
     private static void validateCraftingOptions(@NotNull CraftingOptions options,

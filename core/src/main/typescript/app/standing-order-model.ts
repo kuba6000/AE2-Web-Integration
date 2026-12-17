@@ -361,7 +361,6 @@ function triggerInput(rules: FlatRules, errors: FieldErrors): StandingOrderCondi
 }
 
 function actionInput(rules: FlatRules, errors: FieldErrors): StandingOrderActionInput | null {
-    const start = Object.keys(errors).length;
     if (rules.resource === null) errors['action.resource'] = resourceError;
     let amount: StandingOrderActionInput['amount'] | null = null;
     if (rules.amount.type === 'fixed') {
@@ -381,7 +380,7 @@ function actionInput(rules: FlatRules, errors: FieldErrors): StandingOrderAction
         if (typedLargest && largest === null) errors['action.amount.maxBatch'] = quantityError;
         if (target !== null && largest !== null) amount = { type: 'fillTo', target, maxBatch: largest };
     }
-    if (Object.keys(errors).length > start || rules.resource === null || amount === null) return null;
+    if (rules.resource === null || amount === null) return null;
     return {
         resource: rules.resource,
         amount,
@@ -482,7 +481,6 @@ export function fieldForPath(path: string, draft: OrderDraft): FieldId | null {
 
 const reasons = new Set([
     'MALFORMED_JSON',
-    'UNSUPPORTED_VERSION',
     'MISSING_FIELD',
     'UNKNOWN_FIELD',
     'UNKNOWN_KIND',

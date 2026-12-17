@@ -545,7 +545,7 @@ class StandingOrderHttpTest {
             world.open();
             world.write(db -> {
                 try (Statement sql = db.createStatement()) {
-                    sql.execute("UPDATE standing_orders SET definition_version = 99 WHERE order_key = '" + key + "'");
+                    sql.execute("UPDATE standing_orders SET action_json = '{' WHERE order_key = '" + key + "'");
                 }
                 return null;
             });
@@ -561,7 +561,7 @@ class StandingOrderHttpTest {
             order.get("definition")
                 .isJsonNull());
         assertEquals(
-            "UNSUPPORTED_VERSION",
+            "MALFORMED_JSON",
             order.getAsJsonObject("invalid")
                 .get("reason")
                 .getAsString());
@@ -1010,8 +1010,10 @@ class StandingOrderHttpTest {
     private record InvalidDefinition(String reason, String path, Consumer<JsonObject> change) {}
 
     private Stream<InvalidDefinition> invalidDefinitions() {
-        return Stream.of(
-            new InvalidDefinition("NAME_LENGTH", "name", def -> def.addProperty("name", "")),
+        return Stream.of(new InvalidDefinition("NAME_LENGTH", "name", def -> {
+            def.addProperty("name", "");
+            object(def, "action", "options").addProperty("lightMode", true);
+        }),
             new InvalidDefinition("NAME_NOT_TRIMMED", "name", def -> def.addProperty("name", " padded")),
             new InvalidDefinition("NAME_INVALID_CHARACTER", "name", def -> def.addProperty("name", "tab\there")),
             new InvalidDefinition(
@@ -1136,16 +1138,20 @@ class StandingOrderHttpTest {
         JsonObject legacy = new JsonParser().parse(body.toString())
             .getAsJsonObject();
         object(object(legacy, "action"), "cpu").addProperty("type", "machineOnly");
-        data(post(OWNER, legacy));
+        assertRejected(
+            post(OWNER, legacy),
+            HTTP_BAD_REQUEST,
+            "INVALID_STANDING_ORDER",
+            "UNKNOWN_KIND",
+            "action.cpu.type");
         JsonArray orders = list(OWNER).getAsJsonArray("orders");
-        assertEquals(2, orders.size());
-        for (JsonElement order : orders) {
-            assertEquals(
-                body,
-                withoutNulls(
-                    order.getAsJsonObject()
-                        .get("definition")));
-        }
+        assertEquals(1, orders.size());
+        assertEquals(
+            body,
+            withoutNulls(
+                orders.get(0)
+                    .getAsJsonObject()
+                    .get("definition")));
     }
 
     @Test
@@ -1214,7 +1220,8 @@ class StandingOrderHttpTest {
         assertEquals(
             Collections.singletonList(seeded),
             CoreEngine.getStandingOrderStore()
-                .list(gridKey));
+                .snapshot(gridKey)
+                .orders());
         describeResources(plate, ingot, dust);
         assertEquals(
             2,
@@ -1353,7 +1360,8 @@ class StandingOrderHttpTest {
         assertEquals(
             Collections.singletonList(seeded),
             CoreEngine.getStandingOrderStore()
-                .list(gridKey));
+                .snapshot(gridKey)
+                .orders());
         assertEquals(
             HTTP_OK,
             request(
@@ -1400,7 +1408,8 @@ class StandingOrderHttpTest {
         assertEquals(
             Collections.singletonList(seeded),
             CoreEngine.getStandingOrderStore()
-                .list(gridKey));
+                .snapshot(gridKey)
+                .orders());
         assertEquals(HTTP_OK, request("PATCH", order, ADMIN, valid).status());
         assertEquals(HTTP_ACCEPTED, request("POST", order + "/run", ADMIN, "").status());
         assertEquals(HTTP_OK, request("DELETE", order, ADMIN, "").status());
@@ -1455,7 +1464,8 @@ class StandingOrderHttpTest {
         assertEquals(
             2,
             CoreEngine.getStandingOrderStore()
-                .list(gridKey)
+                .snapshot(gridKey)
+                .orders()
                 .size());
 
         assertEquals(HTTP_OK, request("PATCH", order(on), OWNER, "{\"name\":\"Renamed\"}").status());
@@ -1466,7 +1476,8 @@ class StandingOrderHttpTest {
         assertEquals(HTTP_OK, request("DELETE", order(off), ADMIN, "").status());
         assertTrue(
             CoreEngine.getStandingOrderStore()
-                .list(gridKey)
+                .snapshot(gridKey)
+                .orders()
                 .isEmpty());
         assertRejected(request("DELETE", order(on), OWNER, ""), HTTP_NOT_FOUND, "STANDING_ORDER_NOT_FOUND", null, null);
 
@@ -1487,7 +1498,8 @@ class StandingOrderHttpTest {
         assertEquals(
             Collections.singletonList(seeded),
             CoreEngine.getStandingOrderStore()
-                .list(gridKey));
+                .snapshot(gridKey)
+                .orders());
         assertEquals(HTTP_OK, request("GET", orders, cookie, "").status());
         assertEquals(HTTP_OK, request("PATCH", order, cookie + "X-AE2-Request: true\r\n", valid).status());
     }

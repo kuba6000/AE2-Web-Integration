@@ -149,17 +149,15 @@ public final class SqliteCraftingHistoryStore {
     private static void validate(CompletedCrafting job) throws RejectedCraftingException {
         validate(job.finalOutput());
         Set<UUID> players = new HashSet<>();
-        Set<StableKey> orders = new HashSet<>();
         Set<CraftingRequester.Source> sources = new HashSet<>();
         for (CraftingRequester requester : job.requesters()) {
             PlayerIdentity player = requester.player();
             if (player != null) {
                 if (!players.add(player.uuid)) throw new RejectedCraftingException("Duplicate requester UUID");
                 validateLength(player.name, 1048576, "requester name");
-            } else if (requester.orderKey() != null) {
-                if (!orders.add(requester.orderKey())) throw new RejectedCraftingException("Duplicate requester order");
-            } else
-                if (!sources.add(requester.source())) throw new RejectedCraftingException("Duplicate requester source");
+            } else if (!sources.add(requester.source())) {
+                throw new RejectedCraftingException("Duplicate requester source");
+            }
         }
         Set<String> providers = new HashSet<>();
         for (CompletedCrafting.Provider provider : job.providers()) {

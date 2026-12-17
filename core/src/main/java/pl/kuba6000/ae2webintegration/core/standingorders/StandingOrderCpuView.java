@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import pl.kuba6000.ae2webintegration.core.api.CpuSelectionMode;
@@ -93,19 +92,14 @@ final class StandingOrderCpuView {
 
     @Nullable
     ActiveCraft existingCraft(StableKey resource) {
-        return finalOutputs.containsKey(resource) ? activeCraft(finalOutputs.get(resource), 0) : null;
+        if (!finalOutputs.containsKey(resource)) return null;
+        ICraftingCPUCluster cpu = finalOutputs.get(resource);
+        return new ActiveCraft(cpu, cpu == null ? null : cpu.web$getKey(), 0);
     }
 
-    /** A targeted submission identifies its CPU even before AE2 exposes the output. */
-    @NotNull
-    ActiveCraft submittedCraft(StableKey resource, @Nullable ICraftingCPUCluster target, long now) {
-        return activeCraft(target == null ? finalOutputs.get(resource) : target, now);
-    }
-
-    private ActiveCraft activeCraft(@Nullable ICraftingCPUCluster cpu, long submittedAt) {
-        StableKey cpuKey = cpu == null ? null : cpu.web$getKey();
-        StableKey link = cpuKey != null && byKey.get(cpuKey) == cpu ? cpuKey : null;
-        return new ActiveCraft(cpu, link, submittedAt);
+    @Nullable
+    ICraftingCPUCluster executor(StableKey resource) {
+        return finalOutputs.get(resource);
     }
 
     private static boolean acceptsPlayerOrder(ICraftingCPUCluster cpu, @Nullable CpuSelectionMode mode) {

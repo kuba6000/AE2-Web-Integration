@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
 
 /** Overrides the synthetic native actor only during a synchronous web submission. */
 public final class CraftingRequesterContext implements AutoCloseable {
@@ -13,6 +14,7 @@ public final class CraftingRequesterContext implements AutoCloseable {
     private static final ThreadLocal<CraftingRequesterContext> CURRENT = new ThreadLocal<>();
     private final @Nullable CraftingRequesterContext previous;
     private final @NotNull CraftingRequester requester;
+    private @Nullable ICraftingCPUCluster executor;
 
     private CraftingRequesterContext(@NotNull CraftingRequester requester) {
         previous = CURRENT.get();
@@ -31,6 +33,16 @@ public final class CraftingRequesterContext implements AutoCloseable {
     public static @NotNull CraftingRequesterContext openStandingOrder(@NotNull StableKey orderKey,
         @NotNull String orderName) {
         return new CraftingRequesterContext(CraftingRequester.standingOrder(orderKey, orderName));
+    }
+
+    /** A cluster may accept a free slot and start the job on a new CPU. */
+    static void jobStarted(@NotNull ICraftingCPUCluster cpu) {
+        CraftingRequesterContext current = CURRENT.get();
+        if (current != null) current.executor = cpu;
+    }
+
+    public @Nullable ICraftingCPUCluster executor() {
+        return executor;
     }
 
     public static @NotNull CraftingRequester resolve(@Nullable PlayerIdentity nativeRequester) {

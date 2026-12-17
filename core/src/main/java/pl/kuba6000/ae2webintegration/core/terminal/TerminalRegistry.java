@@ -2,6 +2,8 @@ package pl.kuba6000.ae2webintegration.core.terminal;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -102,17 +104,30 @@ public final class TerminalRegistry {
     /** Pins and standing orders can use a selection after the live view closes. */
     public @Nullable ResourceDescriptor description(@NotNull StableKey key, @Nullable IAEGrid grid,
         @NotNull StableKey item) {
-        if (grid == null) return null;
+        return descriptions(key, grid, Collections.singleton(item)).get(item);
+    }
+
+    /** Prefer the live view and fill missing descriptions from this grid's last completed inventory. */
+    public @NotNull Map<StableKey, ResourceDescriptor> descriptions(@NotNull StableKey key, @Nullable IAEGrid grid,
+        @NotNull Set<StableKey> items) {
+        if (grid == null) return Collections.emptyMap();
+        Map<StableKey, ResourceDescriptor> result = new HashMap<>();
         synchronized (hub) {
             hub.expire(System.currentTimeMillis());
             StorageTopic topic = topic(key);
             if (topic != null && topic.initialized()) {
-                ResourceDescriptor current = topic.description(grid, item);
-                if (current != null) return current;
+                for (StableKey item : items) {
+                    ResourceDescriptor current = topic.description(grid, item);
+                    if (current != null) result.put(item, current);
+                }
             }
         }
-        ResourceDescriptor listed = AE2Controller.itemIdentities.getDescription(grid, item);
-        return listed != null && CoreEngine.GRID_IDENTITIES.getGrid(key) == grid ? listed : null;
+        for (StableKey item : items) {
+            if (result.containsKey(item)) continue;
+            ResourceDescriptor listed = AE2Controller.itemIdentities.getDescription(grid, item);
+            if (listed != null) result.put(item, listed);
+        }
+        return CoreEngine.GRID_IDENTITIES.getGrid(key) == grid ? result : Collections.emptyMap();
     }
 
     public @Nullable StorageSnapshot snapshot(@NotNull StableKey key) {

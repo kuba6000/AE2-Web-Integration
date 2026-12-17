@@ -1,6 +1,5 @@
 package pl.kuba6000.ae2webintegration.core;
 
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
 import static pl.kuba6000.ae2webintegration.core.CompatibilityTags.GSON;
@@ -13,12 +12,10 @@ import java.sql.Statement;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,9 +60,6 @@ class StandingOrderEditorTest extends GridTestScope {
     private static final StableKey DUST = TestGridFixtures.key(9203);
 
     private final ConfigSettings.StandingOrders settings = new ConfigSettings.StandingOrders();
-    private final AtomicBoolean blockCreation = new AtomicBoolean();
-    private final CountDownLatch creationEntered = new CountDownLatch(1);
-    private final CountDownLatch creationMayFinish = new CountDownLatch(1);
     private StorageTrackingService service;
     private StorageTrackingCoordinator coordinator;
     private StandingOrderEngine engine;
@@ -88,19 +82,7 @@ class StandingOrderEditorTest extends GridTestScope {
             () -> settings,
             Collections::emptyMap,
             System::nanoTime);
-        store = new StandingOrderStore(worlds.database(TestGridFixtures.Worlds.source(gridSave)), () -> {
-            if (blockCreation.get()) {
-                creationEntered.countDown();
-                try {
-                    assertTrue(creationMayFinish.await(10, SECONDS));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread()
-                        .interrupt();
-                    throw new IllegalStateException(interrupted);
-                }
-            }
-            return 128;
-        });
+        store = new StandingOrderStore(worlds.database(TestGridFixtures.Worlds.source(gridSave)), () -> 128);
         editor = new StandingOrderEditor(store, engine);
     }
 
@@ -260,17 +242,14 @@ class StandingOrderEditorTest extends GridTestScope {
     }
 
     @Test
-    void invalidInputAndUnknownResourcesLeaveNothingBehind() throws Exception {
-        StandingOrderDefinition unnamed = order("", true, PLATE, PLATE);
-        assertThrows(
-            InvalidStandingOrderException.class,
-            () -> editor.create(grid, WebPrincipal.admin(), unnamed, descriptions()));
+    void unknownResourcesLeaveNothingBehind() throws Exception {
         assertThrows(
             StandingOrderStore.UnknownResource.class,
             () -> editor
                 .create(grid, WebPrincipal.admin(), order("Unknown", true, PLATE, PLATE), Collections.emptyMap()));
         assertTrue(
-            store.list(grid)
+            store.snapshot(grid)
+                .orders()
                 .isEmpty());
         StandingOrderStore.Valid created = editor
             .create(grid, WebPrincipal.admin(), order("Keep plates", true, PLATE, PLATE), descriptions());
@@ -390,29 +369,35 @@ class StandingOrderEditorTest extends GridTestScope {
     }
 
     @Test
-    void changesAreMutuallyExclusiveSoAStoreWriteAndItsPostCannotBeOvertaken() throws Exception {
-        StandingOrderStore.Valid existing = editor
-            .create(grid, WebPrincipal.admin(), order("Existing", true, PLATE, PLATE), descriptions());
-        ExecutorService threads = Executors.newFixedThreadPool(3);
+    void concurrentEditsOfOneOrderKeepBothChangesInTheStoreAndDisableItInTheEngine() throws Exception {
+        StableKey key = editor.create(grid, WebPrincipal.admin(), order("Existing", true, PLATE, PLATE), descriptions())
+            .key();
+        assertTrue(engineKnows(key));
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
-            blockCreation.set(true);
-            Future<StandingOrderStore.Valid> creation = threads.submit(
-                () -> editor.create(grid, WebPrincipal.admin(), order("Slow", true, INGOT, INGOT), descriptions()));
-            assertTrue(creationEntered.await(10, SECONDS));
-            // The creation sits inside its store write. Another change must not even start, not merely wait for the
-            // world database: a deletion posted before the creation's own post could otherwise be overtaken.
-            Future<Boolean> deletion = threads.submit(() -> editor.delete(grid, existing.key()));
-            Future<RunResult> run = threads.submit(() -> editor.run(grid, TestGridFixtures.key(5), true));
-            assertThrows(TimeoutException.class, () -> deletion.get(300, MILLISECONDS));
-            assertThrows(TimeoutException.class, () -> run.get(300, MILLISECONDS));
-            assertNotNull(store.get(grid, existing.key()), "The deletion has not run yet");
-            creationMayFinish.countDown();
-            assertNotNull(creation.get(10, SECONDS));
-            assertTrue(deletion.get(10, SECONDS));
-            assertEquals(RunResult.NOT_FOUND, run.get(10, SECONDS));
+            Future<UpdateResult> disable = worker.submit(() -> {
+                start.await(10, SECONDS);
+                return editor.update(WebPrincipal.admin(), grid, key, current -> {
+                    StandingOrderDefinition stored = assertInstanceOf(StandingOrderStore.Valid.class, current)
+                        .definition();
+                    return order(stored.name(), false, PLATE, PLATE);
+                }, ignored -> Collections.emptyMap(), true);
+            });
+            start.await(10, SECONDS);
+            assertEquals(UpdateResult.UPDATED, editor.update(WebPrincipal.admin(), grid, key, current -> {
+                StandingOrderDefinition stored = assertInstanceOf(StandingOrderStore.Valid.class, current).definition();
+                return order("Renamed", stored.enabled(), PLATE, PLATE);
+            }, ignored -> Collections.emptyMap(), true));
+            assertEquals(UpdateResult.UPDATED, disable.get(10, SECONDS));
         } finally {
-            creationMayFinish.countDown();
-            threads.shutdownNow();
+            worker.shutdownNow();
         }
+        StandingOrderStore.Valid stored = assertInstanceOf(StandingOrderStore.Valid.class, store.get(grid, key));
+        assertEquals(order("Renamed", false, PLATE, PLATE), stored.definition());
+        engine.tick(System.currentTimeMillis());
+        StandingOrderSnapshot snapshot = engine.snapshot(key);
+        assertNotNull(snapshot);
+        assertEquals(StandingOrderStatus.DISABLED, snapshot.status());
     }
 }

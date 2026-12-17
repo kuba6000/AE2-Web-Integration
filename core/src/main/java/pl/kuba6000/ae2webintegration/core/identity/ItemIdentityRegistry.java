@@ -116,6 +116,11 @@ public final class ItemIdentityRegistry {
         return entry.description;
     }
 
+    /** True when different native identities have collided on this key. */
+    public boolean isAmbiguous(@NotNull StableKey key) {
+        return ambiguous.contains(key);
+    }
+
     public @Nullable IAEKey resolve(@NotNull StableKey key) {
         if (ambiguous.contains(key)) throw new Ambiguous();
         Entry entry = entries.getIfPresent(key);

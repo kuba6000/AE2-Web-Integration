@@ -129,14 +129,11 @@ class WorldSchemaMigrationTest {
                 "INSERT INTO crafting_jobs (id, grid_id, time_started, time_done, cancelled) VALUES (50, 50, 1, 2, 0)");
             execute(
                 database,
-                requester(0, "'STANDING_ORDER'", "NULL", "NULL", "'AAAAAAAAAAAAAAAAAAAAAA'", "'Keep plates'"),
-                requester(1, "'STANDING_ORDER'", "NULL", "NULL", "'AQEBAQEBAQEBAQEBAQEBAQ'", "'Keep ingots'"),
+                requester(1, "'PLAYER'", "'22222222-2222-3333-4444-555555555555'", "'Other'", "NULL", "NULL"),
                 requester(2, "'WEB'", "NULL", "NULL", "NULL", "NULL"),
                 requester(3, "'AUTOMATION'", "NULL", "NULL", "NULL", "NULL"),
                 requester(4, "'PLAYER'", "'11111111-2222-3333-4444-555555555555'", "'Player'", "NULL", "NULL"));
-            String[] rejected = {
-                requester(5, "'STANDING_ORDER'", "NULL", "NULL", "'AAAAAAAAAAAAAAAAAAAAAA'", "'Same order again'"),
-                requester(5, "'WEB'", "NULL", "NULL", "NULL", "NULL"),
+            String[] rejected = { requester(5, "'WEB'", "NULL", "NULL", "NULL", "NULL"),
                 requester(5, "'AUTOMATION'", "NULL", "NULL", "NULL", "NULL"),
                 requester(5, "'PLAYER'", "'11111111-2222-3333-4444-555555555555'", "'Player'", "NULL", "NULL"),
                 requester(5, "'STANDING_ORDER'", "NULL", "NULL", "NULL", "'No key'"),
@@ -166,6 +163,14 @@ class WorldSchemaMigrationTest {
                     "NULL"),
                 requester(5, "'OTHER'", "NULL", "NULL", "NULL", "NULL") };
             for (String statement : rejected) assertThrows(IOException.class, () -> execute(database, statement));
+            execute(
+                database,
+                requester(0, "'STANDING_ORDER'", "NULL", "NULL", "'AAAAAAAAAAAAAAAAAAAAAA'", "'Keep plates'"));
+            assertThrows(
+                IOException.class,
+                () -> execute(
+                    database,
+                    requester(5, "'STANDING_ORDER'", "NULL", "NULL", "'AQEBAQEBAQEBAQEBAQEBAQ'", "'Keep ingots'")));
             database.read(db -> {
                 assertScalar(db, "SELECT count(*) FROM crafting_requesters WHERE job_id = 50", "5");
                 return null;

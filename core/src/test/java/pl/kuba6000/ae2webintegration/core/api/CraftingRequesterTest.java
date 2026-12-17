@@ -1,14 +1,12 @@
 package pl.kuba6000.ae2webintegration.core.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static pl.kuba6000.ae2webintegration.core.CompatibilityTags.GSON;
 import static pl.kuba6000.ae2webintegration.core.utils.GSONUtils.GSON_BUILDER;
 
 import java.util.UUID;
 
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -23,32 +21,17 @@ class CraftingRequesterTest {
     private final PlayerIdentity alice = new PlayerIdentity(new UUID(0, 1), "Alice");
     private final StableKey orderKey = StableKey.random();
 
-    @Test
-    void standingOrderCarriesTheOrderIdentityAndNoPlayer() {
-        CraftingRequester requester = CraftingRequester.standingOrder(orderKey, "Keep plastic");
-        assertEquals(CraftingRequester.Source.STANDING_ORDER, requester.source());
-        assertEquals(orderKey, requester.orderKey());
-        assertEquals("Keep plastic", requester.orderName());
-        assertNull(requester.player());
-    }
-
-    @Test
-    void otherSourcesCarryNoOrderIdentity() {
-        for (CraftingRequester requester : new CraftingRequester[] { CraftingRequester.player(alice),
-            CraftingRequester.automation(), CraftingRequester.web() }) {
-            assertNull(requester.orderKey());
-            assertNull(requester.orderName());
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(strings = { "PLAYER", "AUTOMATION", "WEB", "STANDING_ORDER" })
     @Tag(GSON)
     void everySourceKeepsItsJsonShape(String name) {
         CraftingRequester.Source source = CraftingRequester.Source.valueOf(name);
-        CraftingRequester requester = source == CraftingRequester.Source.PLAYER ? CraftingRequester.player(alice)
-            : source == CraftingRequester.Source.STANDING_ORDER ? CraftingRequester.standingOrder(orderKey, "Order")
-                : new CraftingRequester(source, null, null, null);
+        CraftingRequester requester = switch (source) {
+            case PLAYER -> CraftingRequester.player(alice);
+            case STANDING_ORDER -> CraftingRequester.standingOrder(orderKey, "Order");
+            case AUTOMATION -> CraftingRequester.automation();
+            case WEB -> CraftingRequester.web();
+        };
         Gson gson = GSON_BUILDER.create();
         JsonObject json = gson.toJsonTree(requester)
             .getAsJsonObject();

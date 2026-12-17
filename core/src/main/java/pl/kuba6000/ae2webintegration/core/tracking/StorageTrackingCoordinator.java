@@ -19,6 +19,8 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import com.github.bsideup.jabel.Desugar;
+
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridFilter;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
@@ -297,22 +299,10 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         for (Binding binding : bindings.values()) if (binding.attached) scheduled.add(binding);
     }
 
-    /**
-     * A grid that is only unavailable for a moment, for example while its network boots after a topology change, loses
-     * its binding. The same native grid returning must not sample at once just because its binding is new.
-     */
+    /** Brief outages and changes in demand must not turn an early read into a scheduled sample. */
     private void remember(Binding binding, long nowMillis) {
-        IAEGrid grid = binding.grid.get();
-        if (grid == null || binding.nextStockSample <= nowMillis) return;
-        retained.put(
-            binding.key,
-            new Retained(
-                binding.grid,
-                binding.stock,
-                binding.flow,
-                stockLeases.contains(binding.key),
-                binding.stockInterval,
-                binding.nextStockSample));
+        if (binding.nextStockSample > nowMillis)
+            retained.put(binding.key, new Retained(binding.grid, binding.stockInterval, binding.nextStockSample));
     }
 
     private @Nullable StableKey eligibleKey(IAEGrid grid) {
@@ -362,11 +352,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             binding.nextFlowSample = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
             binding.flowFrom = nowMillis;
             Retained schedule = retained.remove(key);
-            if (schedule != null && schedule.grid.get() == grid
-                && schedule.stock == stock
-                && schedule.flow == flow
-                && schedule.leased == stockLeases.contains(key)
-                && schedule.stockInterval == stockInterval) {
+            if (schedule != null && schedule.grid.get() == grid && schedule.stockInterval == stockInterval) {
                 binding.stockInterval = stockInterval;
                 binding.nextStockSample = schedule.nextStockSample;
             }
@@ -510,7 +496,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             // Last, so that nothing a listener does can affect this tick's own bookkeeping.
             if (observation.full() && observation.stockObserved()) {
                 stockReadRequests.remove(binding.key);
-                notifyObserved(binding.key, observation);
+                notifyObserved(binding, grid, observation);
             }
         } catch (RuntimeException failure) {
             failed(binding, failure, nowMillis, started);
@@ -530,13 +516,13 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         binding.retryAfter = retryAt(nowMillis, started, interval);
     }
 
-    private void notifyObserved(StableKey grid, StorageObservation observation) {
+    private void notifyObserved(Binding binding, IAEGrid grid, StorageObservation observation) {
         StockObservationListener listener = stockListener;
         if (listener == null) return;
         try {
-            listener.stockObserved(grid, observation);
+            listener.stockObserved(binding.key, grid, observation, binding.nextStockSample);
         } catch (RuntimeException failure) {
-            LOG.error("Stock listener failed on an observation of network {}", grid, failure);
+            LOG.error("Stock listener failed on an observation of network {}", binding.key, failure);
         }
     }
 
@@ -705,26 +691,8 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
 
     }
 
-    /** The stock schedule of a torn-down binding, valid for the same native grid under the same settings. */
-    private static final class Retained {
-
-        private final WeakReference<IAEGrid> grid;
-        private final boolean stock;
-        private final boolean flow;
-        private final boolean leased;
-        private final long stockInterval;
-        private final long nextStockSample;
-
-        private Retained(WeakReference<IAEGrid> grid, boolean stock, boolean flow, boolean leased, long stockInterval,
-            long nextStockSample) {
-            this.grid = grid;
-            this.stock = stock;
-            this.flow = flow;
-            this.leased = leased;
-            this.stockInterval = stockInterval;
-            this.nextStockSample = nextStockSample;
-        }
-    }
+    @Desugar
+    private record Retained(WeakReference<IAEGrid> grid, long stockInterval, long nextStockSample) {}
 
     private static final class PendingFlow {
 

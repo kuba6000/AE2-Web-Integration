@@ -193,8 +193,7 @@ final class WorldSchema {
                         enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
                         cooldown_seconds INTEGER NOT NULL CHECK (typeof(cooldown_seconds) = 'integer' AND cooldown_seconds BETWEEN 0 AND 604800),
                         trigger_json TEXT NOT NULL CHECK (typeof(trigger_json) = 'text' AND length(trigger_json) <= 65536),
-                        action_json TEXT NOT NULL CHECK (typeof(action_json) = 'text' AND length(action_json) <= 65536),
-                        definition_version INTEGER NOT NULL CHECK (typeof(definition_version) = 'integer' AND definition_version >= 1)
+                        action_json TEXT NOT NULL CHECK (typeof(action_json) = 'text' AND length(action_json) <= 65536)
                     )
                     """);
             sql.execute(
@@ -241,7 +240,7 @@ final class WorldSchema {
             sql.execute(
                 "CREATE UNIQUE INDEX crafting_requester_players ON crafting_requesters(job_id, player_uuid) WHERE source = 'PLAYER'");
             sql.execute(
-                "CREATE UNIQUE INDEX crafting_requester_sources ON crafting_requesters(job_id, source, COALESCE(order_key, '')) WHERE source <> 'PLAYER'");
+                "CREATE UNIQUE INDEX crafting_requester_sources ON crafting_requesters(job_id, source) WHERE source <> 'PLAYER'");
             sql.execute(
                 """
                     CREATE TABLE crafting_resources (

@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 
 import org.jetbrains.annotations.NotNull;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
 import pl.kuba6000.ae2webintegration.core.http.ErrorResponse;
 import pl.kuba6000.ae2webintegration.core.http.contract.Body;
@@ -14,7 +15,9 @@ import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderExc
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderData;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderMapping;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderValidator;
 
 /**
  * Create standing order.
@@ -68,9 +71,9 @@ public final class PostStandingOrder extends StandingOrderRequest {
     public void handle() {
         StandingOrderEditor editor = editor();
         if (editor == null || refusesNewWork()) return;
-        StandingOrderDefinition definition = definition(input);
-        if (definition == null) return;
         try {
+            StandingOrderDefinition definition = StandingOrderMapping.decode(input);
+            StandingOrderValidator.validateCapabilities(definition, AE2Controller.AE2Interface.web$getCapabilities());
             editor.create(gridKey, context.getPrincipal(), definition, descriptions(definition));
         } catch (InvalidStandingOrderException invalid) {
             reject(invalid);

@@ -3,7 +3,6 @@ package pl.kuba6000.ae2webintegration.core.standingorders;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.OptionalLong;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -47,7 +46,6 @@ final class StandingOrderTestData {
         return new Condition.StockAtLeast(key(2), 100);
     }
 
-    /** Stored amounts by resource; a resource without an entry is unknown, not zero. */
     static final class Stock implements ConditionInput {
 
         private final Map<StableKey, Long> amounts = new HashMap<>();
@@ -63,9 +61,8 @@ final class StandingOrderTestData {
         }
 
         @Override
-        public @NotNull OptionalLong storedAmount(@NotNull StableKey resource) {
-            Long amount = amounts.get(resource);
-            return amount == null ? OptionalLong.empty() : OptionalLong.of(amount);
+        public long storedAmount(@NotNull StableKey resource) {
+            return amounts.get(resource);
         }
 
         @Override

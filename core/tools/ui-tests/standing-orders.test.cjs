@@ -73,6 +73,23 @@ test('the transport reports standing order conflicts and unavailable storage', a
     });
 });
 
+test('disabling an order immediately hides stale crafting details with automatic refresh off', async (t) => {
+    const crafting = { status: 'CRAFTING', activeCpuKey: 'cpu', craftingSince: 100, lastSubmittedAmount: 5 };
+    const terminal = await app(t, {
+        standingOrders: async () => listing([{ ...order('o1'), status: crafting }]),
+        updateStandingOrder: async (_grid, key, patch) => listing([{ ...order(key, patch.enabled), status: crafting }])
+    });
+    terminal.route(listRoute);
+    await terminal.refresh();
+    const state = terminal.state.standingOrders;
+    assert.equal(state.orders[0].status.activeCpuKey, 'cpu');
+    await terminal.standingOrders.setEnabled('o1', false);
+    const runtime = state.orders[0].status;
+    assert.equal(runtime.status, 'DISABLED');
+    assert.equal(runtime.activeCpuKey, null);
+    assert.equal(runtime.craftingSince, 0);
+});
+
 test('a save conflict refreshes the listing and retains the draft until the user reopens the order', async (t) => {
     let current = order('o1');
     const terminal = await app(t, {
@@ -293,7 +310,7 @@ test('an editor for an order missing from the cached list waits for a fresh read
     assert.equal(terminal.state.standingOrders.editor.status, 'missing');
 });
 
-test('an unconfirmed create that left no new order keeps the generic unconfirmed message', async (t) => {
+test('an unconfirmed create keeps the draft and warns even when the list is unchanged', async (t) => {
     let reads = 0;
     const terminal = await app(t, {
         standingOrders: async () => {
@@ -309,7 +326,9 @@ test('an unconfirmed create that left no new order keeps the generic unconfirmed
     fillNewOrder(terminal);
     await terminal.standingOrders.save();
     assert.equal(reads, 2);
-    assert.equal(terminal.state.standingOrders.editor.formError, 'actionUnconfirmed');
+    const editor = terminal.state.standingOrders.editor;
+    assert.equal(editor.draft.name, 'Keep iron');
+    assert.equal(editor.formError, 'standingOrderCreateUnconfirmed');
 });
 
 test('leaving the editor while a create is in flight still reads the status once the change is answered', async (t) => {
@@ -458,6 +477,8 @@ test('a concurrent rename blocks overwriting the name but allows saving an indep
         standingOrders: async () => listing([current]),
         updateStandingOrder: async (_grid, _key, patch) => {
             sent.push(patch);
+            if (patch.expected.name !== undefined && patch.expected.name !== current.definition.name)
+                throw Object.assign(new Error(), { status: 'STANDING_ORDER_CHANGED' });
             return listing([current]);
         }
     });
@@ -474,14 +495,14 @@ test('a concurrent rename blocks overwriting the name but allows saving an indep
     await terminal.refresh();
     await terminal.standingOrders.save();
     const editor = terminal.state.standingOrders.editor;
-    assert.equal(sent.length, 0);
+    assert.deepEqual(sent, [{ name: 'Mine', expected: { name: 'o1' } }]);
     assert.equal(editor.draft.name, 'Mine');
     assert.equal(editor.formError, 'STANDING_ORDER_CHANGED');
     terminal.standingOrders.edit({ type: 'cpu', key: 'cpu' });
     terminal.standingOrders.edit({ type: 'name', value: 'o1' });
     await terminal.standingOrders.save();
-    assert.deepEqual(Object.keys(sent[0]).sort(), ['action', 'expected']);
-    assert.deepEqual(Object.keys(sent[0].expected), ['action']);
+    assert.deepEqual(Object.keys(sent[1]).sort(), ['action', 'expected']);
+    assert.deepEqual(Object.keys(sent[1].expected), ['action']);
 });
 
 test('confirmed loss of access clears the draft and restoring access opens the current saved order', async (t) => {

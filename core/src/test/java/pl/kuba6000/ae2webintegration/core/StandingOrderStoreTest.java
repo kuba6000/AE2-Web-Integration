@@ -34,7 +34,6 @@ import pl.kuba6000.ae2webintegration.core.standingorders.AmountPolicy;
 import pl.kuba6000.ae2webintegration.core.standingorders.Condition;
 import pl.kuba6000.ae2webintegration.core.standingorders.CpuTarget;
 import pl.kuba6000.ae2webintegration.core.standingorders.CraftAction;
-import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException.Reason;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStore;
@@ -133,12 +132,18 @@ class StandingOrderStoreTest extends GridTestScope {
         assertEquals("admin", third.createdBy());
         assertEquals(3, new HashSet<>(Arrays.asList(first.key(), second.key(), third.key())).size());
         List<StandingOrderStore.Entry> expected = Arrays.asList(first, second, third);
-        assertEquals(expected, store.list(grid));
+        assertEquals(
+            expected,
+            store.snapshot(grid)
+                .orders());
         assertEquals(second, store.get(grid, second.key()));
         worlds.close(TestGridFixtures.Worlds.source(gridSave));
         database = worlds.database(TestGridFixtures.Worlds.source(gridSave));
         store = new StandingOrderStore(database, limit::get);
-        assertEquals(expected, store.list(grid));
+        assertEquals(
+            expected,
+            store.snapshot(grid)
+                .orders());
     }
 
     @Test
@@ -178,8 +183,14 @@ class StandingOrderStoreTest extends GridTestScope {
         StandingOrderStore.Valid mine = store.create(grid, WebPrincipal.admin(), simple("Mine", PLATE), descriptions());
         StandingOrderStore.Valid theirs = store
             .create(other, WebPrincipal.admin(), simple("Theirs", PLATE), descriptions());
-        assertEquals(Collections.singletonList(mine), store.list(grid));
-        assertEquals(Collections.singletonList(theirs), store.list(other));
+        assertEquals(
+            Collections.singletonList(mine),
+            store.snapshot(grid)
+                .orders());
+        assertEquals(
+            Collections.singletonList(theirs),
+            store.snapshot(other)
+                .orders());
         assertEquals(0, mine.ordinal());
         assertEquals(0, theirs.ordinal());
         assertNull(store.get(other, mine.key()));
@@ -188,7 +199,8 @@ class StandingOrderStoreTest extends GridTestScope {
         assertFalse(store.delete(other, mine.key()));
         assertEquals(mine, store.get(grid, mine.key()));
         assertTrue(
-            store.list(TestGridFixtures.key(1))
+            store.snapshot(TestGridFixtures.key(1))
+                .orders()
                 .isEmpty());
     }
 
@@ -263,7 +275,10 @@ class StandingOrderStoreTest extends GridTestScope {
         assertEquals(first.key(), reloaded.key());
         assertEquals(first.ordinal(), reloaded.ordinal());
         assertEquals(first.createdBy(), reloaded.createdBy());
-        assertEquals(Arrays.asList(reloaded, second), store.list(grid));
+        assertEquals(
+            Arrays.asList(reloaded, second),
+            store.snapshot(grid)
+                .orders());
         assertEquals("DUST", resourceNames(first.key()));
         assertEquals(
             "Dust|Plate",
@@ -282,7 +297,10 @@ class StandingOrderStoreTest extends GridTestScope {
         assertEquals("Dust|Ingot|Plate", catalogueNames());
         assertTrue(store.delete(grid, first.key()));
         assertNull(store.get(grid, first.key()));
-        assertEquals(Collections.singletonList(second), store.list(grid));
+        assertEquals(
+            Collections.singletonList(second),
+            store.snapshot(grid)
+                .orders());
         assertEquals(
             "0",
             scalar("SELECT count(*) FROM standing_order_resources WHERE order_key = '" + first.key() + "'"));
@@ -324,7 +342,8 @@ class StandingOrderStoreTest extends GridTestScope {
             () -> store.create(grid, WebPrincipal.admin(), simple("Three", PLATE), Collections.emptyMap()));
         assertEquals(
             2,
-            store.list(grid)
+            store.snapshot(grid)
+                .orders()
                 .size());
         assertThrows(
             StandingOrderStore.UnknownResource.class,
@@ -343,13 +362,15 @@ class StandingOrderStoreTest extends GridTestScope {
             () -> store.create(grid, WebPrincipal.admin(), simple("Five", PLATE), Collections.emptyMap()));
         assertEquals(
             3,
-            store.list(grid)
+            store.snapshot(grid)
+                .orders()
                 .size());
         assertTrue(
             store.replace(
                 WebPrincipal.admin(),
                 grid,
-                store.list(grid)
+                store.snapshot(grid)
+                    .orders()
                     .get(0)
                     .key(),
                 simple("Edit at capacity", PLATE),
@@ -360,8 +381,6 @@ class StandingOrderStoreTest extends GridTestScope {
     void anUndecodableRowIsReportedWithItsReasonWithoutHidingTheOtherOrders() throws Exception {
         open();
         StandingOrderStore.Valid good = store.create(grid, WebPrincipal.admin(), full(), descriptions());
-        StandingOrderStore.Valid futureVersion = store
-            .create(grid, WebPrincipal.admin(), simple("Future", PLATE), Collections.emptyMap());
         StandingOrderStore.Valid broken = store
             .create(grid, WebPrincipal.admin(), simple("Broken", INGOT), Collections.emptyMap());
         StandingOrderStore.Valid missingLink = store
@@ -369,29 +388,23 @@ class StandingOrderStoreTest extends GridTestScope {
         StandingOrderStore.Valid tail = store
             .create(grid, WebPrincipal.admin(), simple("Tail", PLATE), Collections.emptyMap());
         execute(
-            "UPDATE standing_orders SET definition_version = 99 WHERE order_key = '" + futureVersion.key() + "'",
             "UPDATE standing_orders SET trigger_json = '{\"name\":\"\\u12xz\"}' WHERE order_key = '" + broken.key()
                 + "'",
             "DELETE FROM standing_order_resources WHERE order_key = '" + missingLink.key() + "'");
-        List<StandingOrderStore.Entry> entries = store.list(grid);
-        assertEquals(5, entries.size());
+        List<StandingOrderStore.Entry> entries = store.snapshot(grid)
+            .orders();
+        assertEquals(4, entries.size());
         assertEquals(good, entries.get(0));
-        assertEquals(tail, entries.get(4));
-        StandingOrderStore.Invalid version = invalid(entries.get(1));
-        assertEquals(futureVersion.key(), version.key());
-        assertEquals(1, version.ordinal());
-        assertEquals("admin", version.createdBy());
-        assertEquals(
-            Reason.UNSUPPORTED_VERSION,
-            version.failure()
-                .reason());
-        StandingOrderStore.Invalid malformed = invalid(entries.get(2));
+        assertEquals(tail, entries.get(3));
+        StandingOrderStore.Invalid malformed = invalid(entries.get(1));
+        assertEquals(1, malformed.ordinal());
+        assertEquals("admin", malformed.createdBy());
         assertEquals(broken.key(), malformed.key());
         assertEquals(
             Reason.MALFORMED_JSON,
             malformed.failure()
                 .reason());
-        StandingOrderStore.Invalid link = invalid(entries.get(3));
+        StandingOrderStore.Invalid link = invalid(entries.get(2));
         assertEquals(missingLink.key(), link.key());
         assertEquals(
             Reason.INVALID_RESOURCE_TABLE,
@@ -411,10 +424,11 @@ class StandingOrderStoreTest extends GridTestScope {
             "Repaired",
             valid(store.get(grid, broken.key())).definition()
                 .name());
-        assertTrue(store.delete(grid, futureVersion.key()));
+        assertTrue(store.delete(grid, missingLink.key()));
         assertEquals(
-            4,
-            store.list(grid)
+            3,
+            store.snapshot(grid)
+                .orders()
                 .size());
     }
 
@@ -461,7 +475,8 @@ class StandingOrderStoreTest extends GridTestScope {
             action + "{}")) {
             assertNotEquals(action, invalid);
             execute("UPDATE standing_orders SET action_json = '" + invalid + "'" + where);
-            List<StandingOrderStore.Entry> orders = store.list(grid);
+            List<StandingOrderStore.Entry> orders = store.snapshot(grid)
+                .orders();
             assertEquals(good, orders.get(0));
             assertEquals(
                 Reason.MALFORMED_JSON,
@@ -519,20 +534,6 @@ class StandingOrderStoreTest extends GridTestScope {
         open();
         StandingOrderStore.Valid existing = store
             .create(grid, WebPrincipal.admin(), simple("Existing", PLATE), descriptions());
-        StandingOrderDefinition unnamed = new StandingOrderDefinition(
-            "",
-            true,
-            new Condition.Not(new Condition.StockAtLeast(PLATE, 100)),
-            new CraftAction(PLATE, new AmountPolicy.Fixed(64), new CraftingOptions(false, false), CpuTarget.any()),
-            0);
-        InvalidStandingOrderException create = assertThrows(
-            InvalidStandingOrderException.class,
-            () -> store.create(grid, WebPrincipal.admin(), unnamed, Collections.emptyMap()));
-        assertEquals(Reason.NAME_LENGTH, create.reason());
-        assertThrows(
-            InvalidStandingOrderException.class,
-            () -> store.replace(WebPrincipal.admin(), grid, existing.key(), unnamed, Collections.emptyMap()));
-        assertEquals(Collections.singletonList(existing), store.list(grid));
         assertThrows(
             StandingOrderStore.UnknownResource.class,
             () -> store.create(
@@ -562,7 +563,10 @@ class StandingOrderStoreTest extends GridTestScope {
         assertThrows(
             IllegalArgumentException.class,
             () -> store.create(grid, WebPrincipal.anonymous(), simple("Anonymous", PLATE), Collections.emptyMap()));
-        assertEquals(Collections.singletonList(existing), store.list(grid));
+        assertEquals(
+            Collections.singletonList(existing),
+            store.snapshot(grid)
+                .orders());
         assertEquals("Plate", catalogueNames(), "A rejected write leaves no catalogue rows behind");
     }
 

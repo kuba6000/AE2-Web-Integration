@@ -147,14 +147,43 @@ export function statusExplanation(
 }
 
 // Preserve the stored tree (including single-child groups) and omit the listing's null placeholders.
-function originalMembers(definition: StandingOrderDefinition | null, changes: StandingOrderChanges) {
-    if (!definition) return null;
-    const keys = Object.keys(changes) as (keyof StandingOrderDefinition)[];
-    const members = Object.fromEntries(keys.map((key) => [key, definition[key]]));
-    return JSON.stringify(members, (_key, value: unknown) => (value === null ? undefined : value));
+function omitNulls(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(omitNulls);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(
+        Object.entries(value)
+            .filter(([, member]) => member !== null)
+            .map(([key, member]) => [key, omitNulls(member)])
+    );
 }
 
-/** The network's standing orders and the editor draft; the engine's status is read, never computed here. */
+function originalMembers(definition: StandingOrderDefinition, changes: StandingOrderChanges): StandingOrderChanges {
+    const keys = Object.keys(changes) as (keyof StandingOrderDefinition)[];
+    return Object.fromEntries(keys.map((key) => [key, omitNulls(definition[key])]));
+}
+
+// The saved switch can precede the engine's next tick. Disabling an order does not cancel the CPU job.
+function listedOrder(order: StandingOrder): StandingOrder {
+    if (order.definition?.enabled !== false || order.status?.status === 'DISABLED') return order;
+    return {
+        ...order,
+        status: {
+            status: 'DISABLED',
+            reason: null,
+            resource: null,
+            path: null,
+            submitError: null,
+            missing: [],
+            changedAt: 0,
+            lastSubmittedAmount: order.status?.lastSubmittedAmount ?? 0,
+            nextCheckAt: 0,
+            craftingSince: 0,
+            activeCpuKey: null
+        }
+    };
+}
+
+/** The network's standing orders and the editor draft. */
 export function createStandingOrders(
     api: Api,
     changed: () => void,
@@ -271,7 +300,7 @@ export function createStandingOrders(
             serverEnabled: data.serverEnabled,
             gridEnabled: data.gridEnabled,
             maxOrders: data.maxOrders,
-            orders: data.orders,
+            orders: data.orders.map(listedOrder),
             resources: { ...chosen, ...data.resources },
             icons
         });
@@ -496,17 +525,9 @@ export function createStandingOrders(
                     location.hash = standingOrdersHref(key);
                     return;
                 }
-                const current = state.orders.find((entry) => entry.orderKey === order)?.definition;
-                const original = originalMembers(editor.definition, built.value);
-                if (current === undefined || originalMembers(current, built.value) !== original) {
-                    editor.formError = 'STANDING_ORDER_CHANGED';
-                    changed();
-                    return;
-                }
-                const patch =
-                    original === null
-                        ? { ...built.value, expectedInvalid: true as const }
-                        : { ...built.value, expected: JSON.parse(original) as StandingOrderChanges };
+                const patch = editor.definition
+                    ? { ...built.value, expected: originalMembers(editor.definition, built.value) }
+                    : { ...built.value, expectedInvalid: true as const };
                 send = (grid) => api.updateStandingOrder(grid, order, patch, iconsEnabled());
             }
             if (!send) return;
@@ -514,7 +535,6 @@ export function createStandingOrders(
             editor.formError = null;
             editor.saving = true;
             const name = editor.draft.name.trim();
-            const known = new Set(state.orders.map((entry) => entry.orderKey));
             const outcome = await mutate(send, { message: 'standingOrderSaved', subject: name, settle: true });
             if (state.editor !== editor) return;
             if (!outcome) {
@@ -527,13 +547,9 @@ export function createStandingOrders(
                 location.hash = standingOrdersHref(key);
                 return;
             }
-            const rejection =
-                outcome.status === 'INVALID_STANDING_ORDER' ? (outcome.data as StandingOrderRejection | null) : null;
-            const placed = rejection && placeRejection(rejection, editor.draft);
-            if (placed?.field) editor.errors = { [placed.field]: placed.message };
-            else editor.formError = placed?.message ?? standingOrderErrorKey(outcome.status);
             if (order === null && unconfirmed.includes(outcome.status)) {
                 // The create may have committed; keep saving locked until the follow-up read finishes.
+                editor.formError = 'standingOrderCreateUnconfirmed';
                 changed();
                 try {
                     let checkedRead: number;
@@ -542,9 +558,6 @@ export function createStandingOrders(
                         await refresh(false, true);
                         // Icon changes cancel reads independently of saves. Their replacement must also settle.
                     } while (state.editor === editor && state.status === 'ready' && checkedRead !== readGeneration);
-                    if (state.editor === editor && state.orders.some((entry) => !known.has(entry.orderKey))) {
-                        editor.formError = 'standingOrderCreateUnconfirmed';
-                    }
                 } finally {
                     if (state.editor === editor) {
                         editor.saving = false;
@@ -553,6 +566,11 @@ export function createStandingOrders(
                 }
                 return;
             }
+            const rejection =
+                outcome.status === 'INVALID_STANDING_ORDER' ? (outcome.data as StandingOrderRejection | null) : null;
+            const placed = rejection && placeRejection(rejection, editor.draft);
+            if (placed?.field) editor.errors = { [placed.field]: placed.message };
+            else editor.formError = placed?.message ?? standingOrderErrorKey(outcome.status);
             editor.saving = false;
             changed();
             if (staleList.includes(outcome.status)) void refresh();

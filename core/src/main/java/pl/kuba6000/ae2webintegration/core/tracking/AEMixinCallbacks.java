@@ -25,6 +25,7 @@ public class AEMixinCallbacks implements IAEMixinCallbacks {
     @Override
     public void jobStarted(ICraftingCPUCluster cpuCluster, IAEGrid grid, boolean isMerging, boolean isMachineRequest,
         @Nullable PlayerIdentity nativeRequester) {
+        CraftingRequesterContext.jobStarted(cpuCluster);
         jobChanged(cpuCluster);
         CraftingRequester requester = CraftingRequesterContext.resolve(nativeRequester);
         // The CPU's machine source selects its reserved mode; the standing order still owns the tracked job.

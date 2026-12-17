@@ -201,6 +201,11 @@ class CraftingHistoryStoreTest {
                     CraftingRequester.web(),
                     new CraftingRequester(CraftingRequester.Source.PLAYER, null, null, null))),
             Arguments.of(
+                "two standing orders",
+                Arrays.asList(
+                    CraftingRequester.standingOrder(order, "Keep plastic"),
+                    CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))),
+            Arguments.of(
                 "the same standing order twice under different names",
                 Arrays.asList(
                     CraftingRequester.standingOrder(order, "Keep plastic"),
@@ -243,7 +248,6 @@ class CraftingHistoryStoreTest {
     @Test
     void standingOrderRequestersKeepKeyAndNameAcrossReopenAndHistoryPages() throws Exception {
         StableKey grid = StableKey.random();
-        StableKey plastic = StableKey.random();
         StableKey circuits = StableKey.random();
         CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
         CompletedCrafting job = new CompletedCrafting(
@@ -253,10 +257,7 @@ class CraftingHistoryStoreTest {
             false,
             base.resources(),
             base.providers(),
-            Arrays.asList(
-                CraftingRequester.standingOrder(plastic, "Keep plastic"),
-                CraftingRequester.web(),
-                CraftingRequester.standingOrder(circuits, "Keep circuits")));
+            Arrays.asList(CraftingRequester.web(), CraftingRequester.standingOrder(circuits, "Keep circuits")));
         long id;
         try (WorldDatabase database = database()) {
             register(database, grid);
@@ -274,7 +275,7 @@ class CraftingHistoryStoreTest {
                     .get(0)
                     .requesters());
             CraftingRequester order = read.requesters()
-                .get(2);
+                .get(1);
             assertEquals(CraftingRequester.Source.STANDING_ORDER, order.source());
             assertEquals(circuits, order.orderKey());
             assertEquals("Keep circuits", order.orderName());
@@ -285,7 +286,9 @@ class CraftingHistoryStoreTest {
     @Test
     void historyOfAStandingOrderWithAnOddButStorableNameStillLoads() throws Exception {
         StableKey grid = StableKey.random();
-        String longest = String.join("", Collections.nCopies(StandingOrderValidator.MAX_NAME_LENGTH, "é"));
+        String prefix = "  padded\tname\n";
+        String longest = prefix
+            + String.join("", Collections.nCopies(StandingOrderValidator.MAX_NAME_LENGTH - prefix.length(), "é"));
         CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
         // Names an earlier version of the definition rules may have accepted: untrimmed, with control characters.
         CompletedCrafting job = new CompletedCrafting(
@@ -295,9 +298,7 @@ class CraftingHistoryStoreTest {
             false,
             base.resources(),
             base.providers(),
-            Arrays.asList(
-                CraftingRequester.standingOrder(StableKey.random(), "  padded\tname\n"),
-                CraftingRequester.standingOrder(StableKey.random(), longest)));
+            Collections.singletonList(CraftingRequester.standingOrder(StableKey.random(), longest)));
         long id;
         try (WorldDatabase database = database()) {
             register(database, grid);

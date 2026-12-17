@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +28,6 @@ import pl.kuba6000.ae2webintegration.core.http.dto.ResourceDescription;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.icons.IconPack;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.standingorders.InvalidStandingOrderException;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderData;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderDefinition;
@@ -169,13 +167,6 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     public record MissingIngredient(@Nullable StableKey resource, @NotNull String displayName, long amount,
         @Nullable IconMappings.Reference icon) {}
 
-    private static final class OrderResource extends ResourceDescription {
-
-        private OrderResource(@NotNull ResourceDescriptor resource, @Nullable IconMappings mappings) {
-            super(resource, mappings);
-        }
-    }
-
     protected final @Nullable StandingOrderEditor editor() {
         StandingOrderEditor editor = CoreEngine.getStandingOrderEditor();
         if (editor == null) deny(ApiStatus.STANDING_ORDERS_UNAVAILABLE);
@@ -192,26 +183,6 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     }
 
     /**
-     * Validates the definition and checks that the server supports the supplied options.
-     *
-     * @throws InvalidStandingOrderException the definition violates the format, a limit or the capabilities
-     */
-    private @NotNull StandingOrderDefinition validated(@NotNull StandingOrderDefinition definition,
-        boolean checkTrigger, boolean checkAction) throws InvalidStandingOrderException {
-        StandingOrderValidator.validate(definition);
-        if (checkTrigger && checkAction) {
-            StandingOrderValidator.validateCapabilities(definition, AE2Controller.AE2Interface.web$getCapabilities());
-        } else if (checkAction) {
-            StandingOrderValidator
-                .validateActionCapabilities(definition.action(), AE2Controller.AE2Interface.web$getCapabilities());
-        } else if (checkTrigger) {
-            StandingOrderValidator
-                .validateTriggerCapabilities(definition.trigger(), AE2Controller.AE2Interface.web$getCapabilities());
-        }
-        return definition;
-    }
-
-    /**
      * The stored definition with the changes applied, parsed like a submitted one. Server capabilities are checked
      * only for what the change supplies: an order stored with an option the server no longer supports can still be
      * renamed or switched off, but a supplied trigger, a supplied action or a repair of an unreadable order must be
@@ -223,34 +194,22 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
         if (stored != null && Boolean.TRUE.equals(changes.expectedInvalid())) return null;
         if (changes.expected() != null && (stored == null || !StandingOrderMapping.matches(stored, changes.expected())))
             return null;
-        return validated(
-            StandingOrderMapping.merge(stored, changes),
-            changes.trigger() != null,
-            changes.action() != null);
-    }
-
-    /** Parses the submitted definition; answers and returns null if it is refused. */
-    protected final @Nullable StandingOrderDefinition definition(@NotNull StandingOrderData.Definition body) {
-        try {
-            return validated(StandingOrderMapping.decode(body), true, true);
-        } catch (InvalidStandingOrderException invalid) {
-            reject(invalid);
-            return null;
+        StandingOrderDefinition definition = StandingOrderMapping.merge(stored, changes);
+        if (changes.trigger() != null || changes.action() != null) {
+            StandingOrderValidator.validateCapabilities(
+                changes.trigger() == null ? null : definition.trigger(),
+                changes.action() == null ? null : definition.action(),
+                AE2Controller.AE2Interface.web$getCapabilities());
         }
+        return definition;
     }
 
     /** Trusted descriptions from this grid's last resource listing or live terminal. */
     protected final @NotNull Map<StableKey, ResourceDescriptor> descriptions(
         @NotNull StandingOrderDefinition definition) {
-        Map<StableKey, ResourceDescriptor> result = new HashMap<>();
         TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
-        IAEGrid grid = CoreEngine.GRID_IDENTITIES.getGrid(gridKey);
-        if (terminals == null) return result;
-        for (StableKey resource : definition.resources()) {
-            ResourceDescriptor description = terminals.description(gridKey, grid, resource);
-            if (description != null) result.put(resource, description);
-        }
-        return result;
+        return terminals == null ? Collections.emptyMap()
+            : terminals.descriptions(gridKey, CoreEngine.GRID_IDENTITIES.getGrid(gridKey), definition.resources());
     }
 
     /** Answers a definition that violates the format, a limit or the server's capabilities. */
@@ -293,7 +252,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
         Map<StableKey, ResourceDescription> resources = new LinkedHashMap<>();
         for (Map.Entry<StableKey, ResourceDescriptor> resource : snapshot.resources()
             .entrySet()) {
-            resources.put(resource.getKey(), new OrderResource(resource.getValue(), mappings));
+            resources.put(resource.getKey(), new ResourceDescription(resource.getValue(), mappings));
         }
         ConfigSettings.StandingOrders settings = Config.INSTANCE.standingOrders;
         respondDetached(

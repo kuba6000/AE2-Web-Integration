@@ -16,10 +16,6 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 @Desugar
 public record CpuTarget(@Nullable StableKey cpu, boolean machine) {
 
-    public CpuTarget {
-        if (cpu != null && machine) throw new IllegalArgumentException("A machine pool has no fixed CPU key");
-    }
-
     private static final CpuTarget ANY = new CpuTarget(null, false);
 
     public static @NotNull CpuTarget machines() {

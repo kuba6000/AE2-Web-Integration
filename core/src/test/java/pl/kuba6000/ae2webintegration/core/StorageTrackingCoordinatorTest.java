@@ -873,7 +873,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         StockObservationListener throwing = new StockObservationListener() {
 
             @Override
-            public void stockObserved(@NotNull StableKey observed, @NotNull StorageObservation observation) {
+            public void stockObserved(@NotNull StableKey observed, @NotNull IAEGrid source,
+                @NotNull StorageObservation observation, long nextSample) {
                 calls.incrementAndGet();
                 throw new IllegalStateException("listener bug");
             }
@@ -936,7 +937,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         private final List<StorageObservation> observations = new ArrayList<>();
 
         @Override
-        public void stockObserved(@NotNull StableKey grid, @NotNull StorageObservation observation) {
+        public void stockObserved(@NotNull StableKey grid, @NotNull IAEGrid source,
+            @NotNull StorageObservation observation, long nextSample) {
             grids.add(grid);
             observations.add(observation);
         }
