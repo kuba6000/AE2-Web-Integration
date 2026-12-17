@@ -6,7 +6,6 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Future;
@@ -16,7 +15,6 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
-import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.ICraftingCPUCluster;
@@ -66,7 +64,7 @@ final class StandingOrderState {
     }
 
     /** Returns false for a rename, which preserves the calculation and any previous failure. */
-    boolean define(StandingOrderStore.Entry entry, Map<ServerCapability, Boolean> capabilities, long now) {
+    boolean define(StandingOrderStore.Entry entry, long now) {
         StandingOrderDefinition previous = definition;
         definition = entry instanceof StandingOrderStore.Valid valid ? valid.definition() : null;
         if (previous != null && definition != null
@@ -78,14 +76,6 @@ final class StandingOrderState {
                 .equals(definition.trigger()))
             return false;
 
-        unsupported = null;
-        if (definition != null) {
-            try {
-                StandingOrderValidator.validateCapabilities(definition, capabilities);
-            } catch (InvalidStandingOrderException invalid) {
-                unsupported = Cause.unsupported(invalid.path());
-            }
-        }
         resources = definition == null ? Collections.emptySet() : definition.resources();
         clearFailure();
         if (previous == null || definition == null

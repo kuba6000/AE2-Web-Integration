@@ -224,7 +224,7 @@ const translations: Dictionaries = {
             'Someone else changed this order. Your draft is still here. Reopen the order to edit the latest version.',
         STANDING_ORDER_NOT_FOUND: 'This standing order no longer exists. The list has been refreshed.',
         STANDING_ORDER_LIMIT_REACHED: 'This network has reached its standing order limit. Delete an order first.',
-        STANDING_ORDER_NOT_RUNNABLE: 'This order cannot run now. It is disabled, unreadable or switched off.',
+        STANDING_ORDER_NOT_RUNNABLE: 'This order cannot run now. Check its status and the network settings.',
         standingOrderResourceUnknown:
             'Refresh the resource list and try saving again. If a chosen resource is no longer listed, choose another.',
         gridStandingOrders: 'Run standing orders on this network',
@@ -840,8 +840,7 @@ const translations: Dictionaries = {
             'Ktoś zmienił to zlecenie. Twoje zmiany nadal są w formularzu. Otwórz zlecenie ponownie, aby edytować najnowszą wersję.',
         STANDING_ORDER_NOT_FOUND: 'To zlecenie stałe już nie istnieje. Lista została odświeżona.',
         STANDING_ORDER_LIMIT_REACHED: 'Ta sieć osiągnęła limit zleceń stałych. Najpierw usuń któreś zlecenie.',
-        STANDING_ORDER_NOT_RUNNABLE:
-            'To zlecenie nie może teraz działać. Jest wyłączone, nieczytelne lub wyłączone w sieci.',
+        STANDING_ORDER_NOT_RUNNABLE: 'Nie można teraz uruchomić tego zlecenia. Sprawdź jego stan i ustawienia sieci.',
         standingOrderResourceUnknown:
             'Odśwież listę zasobów i spróbuj zapisać ponownie. Jeśli wybranego zasobu nie ma już na liście, wybierz inny.',
         gridStandingOrders: 'Uruchamiaj zlecenia stałe w tej sieci',

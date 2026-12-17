@@ -370,8 +370,9 @@ class StandingOrderEditorTest extends GridTestScope {
 
     @Test
     void concurrentEditsOfOneOrderKeepBothChangesInTheStoreAndDisableItInTheEngine() throws Exception {
-        StableKey key = editor.create(grid, WebPrincipal.admin(), order("Existing", true, PLATE, PLATE), descriptions())
-            .key();
+        StandingOrderStore.Valid created = editor
+            .create(grid, WebPrincipal.admin(), order("Existing", true, PLATE, PLATE), descriptions());
+        StableKey key = created.key();
         assertTrue(engineKnows(key));
         CyclicBarrier start = new CyclicBarrier(2);
         ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -393,8 +394,13 @@ class StandingOrderEditorTest extends GridTestScope {
         } finally {
             worker.shutdownNow();
         }
-        StandingOrderStore.Valid stored = assertInstanceOf(StandingOrderStore.Valid.class, store.get(grid, key));
-        assertEquals(order("Renamed", false, PLATE, PLATE), stored.definition());
+        assertEquals(
+            new StandingOrderStore.Valid(
+                key,
+                created.ordinal(),
+                created.createdBy(),
+                order("Renamed", false, PLATE, PLATE)),
+            store.get(grid, key));
         engine.tick(System.currentTimeMillis());
         StandingOrderSnapshot snapshot = engine.snapshot(key);
         assertNotNull(snapshot);

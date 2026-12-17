@@ -43,7 +43,7 @@ import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
  *           such order.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method. Allow lists supported methods.
  * @response 409 {@link ErrorResponse} STANDING_ORDER_NOT_RUNNABLE: the order is disabled, its stored definition
- *           cannot be read, or standing orders are switched off for the network.
+ *           cannot be read, the server lacks a required capability, or the network switch is off.
  * @response 413 {@link ErrorResponse} REQUEST_TOO_LARGE: the request body exceeds 8192 bytes.
  * @response 415 {@link ErrorResponse} UNSUPPORTED_MEDIA_TYPE: a nonempty request body requires Content-Type:
  *           application/json.

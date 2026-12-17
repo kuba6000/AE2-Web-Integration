@@ -410,8 +410,9 @@ class StandingOrderEngineTest extends GridTestScope {
         assertEquals(CRAFTING, status(order));
     }
 
-    @Test
-    void theExecutingCpuCanDifferFromTheSelectedFreeSlot() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void theExecutingCpuCanDifferFromTheSelectedFreeSlot(boolean trackingFailsAfterStart) {
         capabilities.put(ServerCapability.CPU_SELECTION_MODE, true);
         OrderGrid.Cpu slot = grid.addCpu();
         slot.mode = CpuSelectionMode.ALL;
@@ -431,6 +432,7 @@ class StandingOrderEngineTest extends GridTestScope {
             grid.cpus.add(worker);
             worker.craft("so-plastic");
             AEMixinCallbacks.INSTANCE.jobStarted(worker, grid, false, true, null);
+            if (trackingFailsAfterStart) throw new IllegalStateException("Tracking failed after native acceptance");
         };
         grid.calculations.get(0).future.complete(new FakeJob(false));
         tick(50);
@@ -1644,6 +1646,19 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void openingATerminalAndStartingAnOrderTogetherShareTheFirstStockRead() {
+        grid.stock("so-plastic", 5000);
+        grid.craftable("so-plastic");
+        coordinator.touchViewer(grid, now);
+        StableKey order = post("Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64));
+        tick(0);
+        long due = now + MINUTE;
+        tick(50);
+        assertEquals(1, grid.storageReads);
+        assertEquals(due, snapshot(order).nextCheckAt());
+    }
+
+    @Test
     void switchingStockTrackingOffHandsTheFeedToALeaseWithoutLosingTheOrder() {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
@@ -1656,12 +1671,23 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         assertEquals(IDLE, status(order));
 
+        long due = snapshot(order).nextCheckAt();
+        engine.requestRun(gridKey, order);
+        tick(1000);
+        int reads = grid.storageReads;
+        GRID_IDENTITIES.getPersistentData(gridKey)
+            .getSettings()
+            .setFlowTracked(true);
+        tick(SWEEP);
+        assertEquals(reads, grid.storageReads, "Enabling flow must not restart stock history");
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
             .setStorageTracked(false);
         grid.stock("so-plastic", 100);
         tick(SWEEP);
-        tick(1000);
+        assertEquals(reads, grid.storageReads, "Switching to order-only sampling must retain the deadline");
+        tick(due - now);
+        assertEquals(reads + 1, grid.storageReads);
         assertEquals(CALCULATING, status(order));
     }
 

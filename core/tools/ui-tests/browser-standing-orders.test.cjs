@@ -77,6 +77,11 @@ test('the list shows every order with its target, a readable status and why it h
         ),
         listed('d', { name: 'Off order', enabled: false }, runtime('DISABLED')),
         listed(
+            'f',
+            { name: 'Unsupported order' },
+            runtime('UNAVAILABLE', { reason: 'CAPABILITY_UNAVAILABLE', path: 'action.cpu.type' })
+        ),
+        listed(
             'e',
             { name: 'Failed order' },
             runtime('SUBMIT_FAILED', { reason: 'SUBMIT_REJECTED', submitError: 'No suitable CPU found.' })
@@ -85,7 +90,7 @@ test('the list shows every order with its target, a readable status and why it h
     const list = page.getByRole('list', { name: 'Standing orders list' });
     await list.waitFor();
     const rows = list.getByRole('listitem');
-    assert.equal(await list.getByRole('heading').count(), 5);
+    assert.equal(await list.getByRole('heading').count(), 6);
     const row = (name) => rows.filter({ has: page.getByRole('heading', { name, exact: true }) });
     await row('Fresh order').getByText('Not checked yet').waitFor();
     await row('Fresh order').getByText('Iron Ingot').waitFor();
@@ -99,12 +104,14 @@ test('the list shows every order with its target, a readable status and why it h
     await row('Short order').getByText('Next check:', { exact: false }).waitFor();
     await row('Off order').getByText('Disabled', { exact: true }).waitFor();
     assert.equal(await row('Off order').getByRole('checkbox').isChecked(), false);
-    assert.equal(
-        await row('Off order')
-            .getByRole('button', { name: /^Run now/ })
-            .count(),
-        0
-    );
+    for (const name of ['Off order', 'Unsupported order']) {
+        assert.equal(
+            await row(name)
+                .getByRole('button', { name: /^Run now/ })
+                .count(),
+            0
+        );
+    }
     assert.equal(await row('Busy order').getByRole('checkbox').isChecked(), true);
 });
 

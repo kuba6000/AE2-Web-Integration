@@ -290,19 +290,12 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             if (!present.contains(entry.getKey())) {
                 Binding gone = entry.getValue();
                 detach(gone, nowMillis);
-                remember(gone, nowMillis);
                 // A pending read request stays: it is served when the grid returns, and releaseStock ends it.
                 iterator.remove();
             }
         }
         scheduled.clear();
         for (Binding binding : bindings.values()) if (binding.attached) scheduled.add(binding);
-    }
-
-    /** Brief outages and changes in demand must not turn an early read into a scheduled sample. */
-    private void remember(Binding binding, long nowMillis) {
-        if (binding.nextStockSample > nowMillis)
-            retained.put(binding.key, new Retained(binding.grid, binding.stockInterval, binding.nextStockSample));
     }
 
     private @Nullable StableKey eligibleKey(IAEGrid grid) {
@@ -470,7 +463,6 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     flowDescriptions,
                     Collections.emptyList());
                 stockSample = false;
-                leaseSample = false;
             }
             binding.accumulateFlow(observation);
             if (binding.activeUntil > nowMillis) terminals.observed(binding.key, binding.generation, observation);
@@ -488,13 +480,14 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 else if (nowMillis >= binding.nextRecentPublication || terminals.recent(binding.key) == null)
                     publishRecent(binding, nowMillis);
             }
-            if (stockSample || leaseSample) binding.nextStockSample = nowMillis + binding.stockInterval;
             if (flowFlush) binding.nextFlowFlush = nowMillis + binding.flowInterval;
             if (flowSample) binding.nextFlowSample = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
             if (observation.stockObserved()) binding.nextViewerRead = nowMillis + settings.activeIntervalMillis;
             binding.lastFailure = null;
             // Last, so that nothing a listener does can affect this tick's own bookkeeping.
             if (observation.full() && observation.stockObserved()) {
+                // A viewer can supply the first sample in the tick an order becomes active.
+                if (nowMillis >= binding.nextStockSample) binding.nextStockSample = nowMillis + binding.stockInterval;
                 stockReadRequests.remove(binding.key);
                 notifyObserved(binding, grid, observation);
             }
@@ -553,6 +546,9 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
     }
 
     private void detach(Binding binding, long nowMillis) {
+        // Reconnecting or changing tracking settings must not start a new sampling interval.
+        if (binding.nextStockSample > nowMillis)
+            retained.put(binding.key, new Retained(binding.grid, binding.stockInterval, binding.nextStockSample));
         if (binding.attached && binding.flow && binding.capture.isProducerThread()) {
             StorageObservation observation;
             try {

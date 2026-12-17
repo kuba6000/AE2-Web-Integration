@@ -236,7 +236,7 @@ export function createStandingOrdersView(root: HTMLElement, application: ThemeAp
         row.toggle.disabled = orders.pending || (!orders.serverEnabled && !definition?.enabled);
         row.toggleText.textContent = t('standingOrderToggle');
         row.toggle.setAttribute('aria-label', `${t('standingOrderToggle')}: ${label}`);
-        row.run.hidden = !definition?.enabled || !orders.serverEnabled;
+        row.run.hidden = !definition?.enabled || !orders.serverEnabled || runtime?.reason === 'CAPABILITY_UNAVAILABLE';
         row.run.disabled = orders.pending || !orders.gridEnabled;
         row.run.textContent = t('standingOrderRun');
         row.run.setAttribute('aria-label', `${t('standingOrderRun')}: ${label}`);

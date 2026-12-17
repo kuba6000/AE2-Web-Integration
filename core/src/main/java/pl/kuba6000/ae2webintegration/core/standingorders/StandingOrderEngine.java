@@ -72,10 +72,10 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
  * when the native network object was replaced, when it was switched off, or when no stock read arrived for longer
  * than its sample interval.
  * <p>
- * Everything except {@link #post}, {@link #postDeletion}, {@link #requestRun} and {@link #snapshot} is server-thread
- * only; those four are the boundary to HTTP threads and never touch engine state. The engine creates itself as the
- * coordinator's stock listener and requests samples while the network runs orders. {@link #close} cancels every
- * calculation and clears all state.
+ * HTTP threads can queue changes through {@link #post}, {@link #postDeletion} and {@link #requestRun},
+ * read a published {@link #snapshot} and check adapter capabilities through {@link #unsupported}.
+ * The server thread owns all mutable order state. The engine listens for stock observations and
+ * requests samples while the network runs orders. {@link #close} cancels calculations and clears state.
  */
 public final class StandingOrderEngine implements StockObservationListener, AutoCloseable {
 
@@ -154,6 +154,17 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
      */
     public void requestRun(@NotNull StableKey grid, @NotNull StableKey order) {
         inbox.add(new RunNow(grid, order));
+    }
+
+    /** The same adapter capabilities govern stored orders and explicit Run requests. */
+    @Nullable
+    Cause unsupported(StandingOrderDefinition definition) {
+        try {
+            StandingOrderValidator.validateCapabilities(definition, capabilities.get());
+            return null;
+        } catch (InvalidStandingOrderException invalid) {
+            return Cause.unsupported(invalid.path());
+        }
     }
 
     /** Latest published state of the order; null before the engine evaluated it once, or when it does not exist. */
@@ -357,7 +368,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             orders.put(entry.key(), order);
             grid.orders.add(order);
         }
-        if (!order.define(entry, capabilities.get(), now)) return;
+        if (!order.define(entry, now)) return;
+        order.unsupported = order.definition == null ? null : unsupported(order.definition);
         cancelCalculation(order, now);
         changedDefinitions.add(grid);
         enqueue(order);
@@ -837,24 +849,27 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             order.fail(Cause.of(StandingOrderReason.MACHINE_CPU_TOO_SMALL), now);
             return;
         }
-        String error;
-        ICraftingCPUCluster executor;
-        try (CraftingRequesterContext context = CraftingRequesterContext
-            .openStandingOrder(order.key, definition.name())) {
+        CraftingRequesterContext context = CraftingRequesterContext.openStandingOrder(order.key, definition.name());
+        String error = null;
+        try (context) {
             CraftingSource source = selection.machine() ? CraftingSource.MACHINE : CraftingSource.PLAYER;
             error = crafting.web$submitJob(plan, target, live, source);
-            executor = context.executor();
         } catch (RuntimeException failure) {
-            LOG.warn("Submitting the job of standing order {} failed", order.key, failure);
-            order.fail(Cause.of(StandingOrderReason.SUBMIT_ERROR), now);
-            return;
+            // Tracking can fail after AE2 has already confirmed the start on the executing CPU.
+            LOG.warn("Exception during submission for standing order {}", order.key, failure);
+            if (context.executor() == null) {
+                order.fail(Cause.of(StandingOrderReason.SUBMIT_ERROR), now);
+                return;
+            }
+        } finally {
+            // An exception can also leave the earlier CPU view stale for the next order.
+            cpuViews.remove(order.grid);
         }
         if (error != null) {
             order.fail(Cause.submitError(error), now);
             return;
         }
-        // The submission changed the CPUs; later orders of this tick must not count on the earlier picture.
-        cpuViews.remove(order.grid);
+        ICraftingCPUCluster executor = context.executor();
         StableKey link = null;
         try {
             // Some adapters cannot identify the CPU in their start callback.

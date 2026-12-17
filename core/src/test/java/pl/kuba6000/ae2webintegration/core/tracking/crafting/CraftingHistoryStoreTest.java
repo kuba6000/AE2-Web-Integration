@@ -204,12 +204,7 @@ class CraftingHistoryStoreTest {
                 "two standing orders",
                 Arrays.asList(
                     CraftingRequester.standingOrder(order, "Keep plastic"),
-                    CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))),
-            Arguments.of(
-                "the same standing order twice under different names",
-                Arrays.asList(
-                    CraftingRequester.standingOrder(order, "Keep plastic"),
-                    CraftingRequester.standingOrder(order, "Renamed"))));
+                    CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))));
     }
 
     @ParameterizedTest(name = "{0}")

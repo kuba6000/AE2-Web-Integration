@@ -287,12 +287,16 @@ class StandingOrderHttpTest {
             .getAsString();
     }
 
-    private StandingOrderStore.Valid seed(String name, boolean enabled, StableKey resource) throws Exception {
+    private static StandingOrderStore store() {
         StandingOrderStore store = CoreEngine.getStandingOrderStore();
-        StandingOrderEngine engine = CoreEngine.getStandingOrders();
         assertNotNull(store);
+        return store;
+    }
+
+    private StandingOrderStore.Valid seed(String name, boolean enabled, StableKey resource) throws Exception {
+        StandingOrderEngine engine = CoreEngine.getStandingOrders();
         assertNotNull(engine);
-        StandingOrderStore.Valid order = store.create(
+        StandingOrderStore.Valid order = store().create(
             gridKey,
             WebPrincipal.admin(),
             new StandingOrderDefinition(
@@ -636,8 +640,7 @@ class StandingOrderHttpTest {
                 .getAsBoolean());
         tick();
         assertEquals("DISABLED", status(list(OWNER)));
-        StandingOrderStore.Valid stored = (StandingOrderStore.Valid) CoreEngine.getStandingOrderStore()
-            .get(gridKey, seeded.key());
+        StandingOrderStore.Valid stored = (StandingOrderStore.Valid) store().get(gridKey, seeded.key());
         assertEquals(
             "Renamed",
             stored.definition()
@@ -674,8 +677,7 @@ class StandingOrderHttpTest {
         assertEquals(slower, withoutNulls(patched(key, "{}")), "An empty change keeps everything");
         tick();
         assertEquals("DISABLED", status(list(OWNER)), "The engine got the merged definition");
-        StandingOrderStore.Valid stored = (StandingOrderStore.Valid) CoreEngine.getStandingOrderStore()
-            .get(gridKey, StableKey.parse(key));
+        StandingOrderStore.Valid stored = (StandingOrderStore.Valid) store().get(gridKey, StableKey.parse(key));
         assertEquals(
             "Renamed",
             stored.definition()
@@ -788,10 +790,7 @@ class StandingOrderHttpTest {
             "{\"trigger\":{}}", "{\"name\":\"A\",\"name\":\"B\"}" }) {
             assertRejected(request("PATCH", order, OWNER, malformed), HTTP_BAD_REQUEST, "BAD_PARAM", null, null);
         }
-        assertEquals(
-            seeded,
-            CoreEngine.getStandingOrderStore()
-                .get(gridKey, seeded.key()));
+        assertEquals(seeded, store().get(gridKey, seeded.key()));
         assertRejected(
             request("PATCH", orders + "/" + TestGridFixtures.key(99), OWNER, "{\"enabled\":false}"),
             HTTP_NOT_FOUND,
@@ -808,31 +807,30 @@ class StandingOrderHttpTest {
 
     @Test
     void anOrderStoredWithAnOptionTheServerNoLongerSupportsCanStillBeRenamedAndSwitchedOff() throws Exception {
-        StandingOrderStore.Valid stored = CoreEngine.getStandingOrderStore()
-            .create(
-                gridKey,
-                WebPrincipal.admin(),
-                new StandingOrderDefinition(
-                    "Lite",
-                    true,
-                    new Condition.Not(new Condition.StockAtLeast(plate.web$getKey(), 100)),
-                    new CraftAction(
-                        plate.web$getKey(),
-                        new AmountPolicy.Fixed(64),
-                        new pl.kuba6000.ae2webintegration.core.api.CraftingOptions(true, false),
-                        CpuTarget.any()),
-                    0),
-                Collections.singletonMap(
+        StandingOrderStore.Valid stored = store().create(
+            gridKey,
+            WebPrincipal.admin(),
+            new StandingOrderDefinition(
+                "Lite",
+                true,
+                new Condition.Not(new Condition.StockAtLeast(plate.web$getKey(), 100)),
+                new CraftAction(
                     plate.web$getKey(),
-                    new ResourceDescriptor(
-                        "example",
-                        "lite",
-                        0,
-                        0,
-                        "Lite",
-                        ResourceType.ITEM,
-                        plate.web$getKey(),
-                        plate.web$getKey())));
+                    new AmountPolicy.Fixed(64),
+                    new pl.kuba6000.ae2webintegration.core.api.CraftingOptions(true, false),
+                    CpuTarget.any()),
+                0),
+            Collections.singletonMap(
+                plate.web$getKey(),
+                new ResourceDescriptor(
+                    "example",
+                    "lite",
+                    0,
+                    0,
+                    "Lite",
+                    ResourceType.ITEM,
+                    plate.web$getKey(),
+                    plate.web$getKey())));
         CoreEngine.getStandingOrders()
             .post(gridKey, stored);
         String order = orders + "/" + stored.key();
@@ -873,10 +871,7 @@ class StandingOrderHttpTest {
             0,
             data(request("GET", otherOrders, OWNER, "")).getAsJsonArray("orders")
                 .size());
-        assertEquals(
-            mine,
-            CoreEngine.getStandingOrderStore()
-                .get(gridKey, mine.key()));
+        assertEquals(mine, store().get(gridKey, mine.key()));
         assertNotNull(
             CoreEngine.getStandingOrders()
                 .snapshot(mine.key()));
@@ -949,9 +944,7 @@ class StandingOrderHttpTest {
             other.key()
                 .toString(),
             orderKey(listing));
-        assertNull(
-            CoreEngine.getStandingOrderStore()
-                .get(gridKey, seeded.key()));
+        assertNull(store().get(gridKey, seeded.key()));
         tick();
         assertNull(engine.snapshot(seeded.key()), "The engine forgot the deleted order");
         assertNotNull(engine.snapshot(other.key()));
@@ -1112,12 +1105,10 @@ class StandingOrderHttpTest {
     Stream<DynamicTest> invalidEditsPreserveTheEntireStoredOrder() throws Exception {
         describeResources(plate, ingot, dust);
         StandingOrderStore.Valid seeded = seed("Seeded", true, plate.web$getKey());
-        StandingOrderStore store = CoreEngine.getStandingOrderStore();
-        assertNotNull(store);
         return invalidDefinitions().map(input -> DynamicTest.dynamicTest(input.reason() + " at " + input.path(), () -> {
             Reply reply = request("PATCH", orders + "/" + seeded.key(), OWNER, platesBelow(input.change()).toString());
             assertRejected(reply, HTTP_BAD_REQUEST, "INVALID_STANDING_ORDER", input.reason(), input.path());
-            assertEquals(seeded, store.get(gridKey, seeded.key()));
+            assertEquals(seeded, store().get(gridKey, seeded.key()));
         }));
     }
 
@@ -1134,16 +1125,14 @@ class StandingOrderHttpTest {
             "CAPABILITY_UNAVAILABLE",
             "action.cpu.type");
         cpuModesSupported.set(true);
-        data(post(OWNER, body));
-        JsonObject legacy = new JsonParser().parse(body.toString())
-            .getAsJsonObject();
-        object(object(legacy, "action"), "cpu").addProperty("type", "machineOnly");
+        String key = orderKey(data(post(OWNER, body)));
+        cpuModesSupported.set(false);
         assertRejected(
-            post(OWNER, legacy),
-            HTTP_BAD_REQUEST,
-            "INVALID_STANDING_ORDER",
-            "UNKNOWN_KIND",
-            "action.cpu.type");
+            request("POST", orders + "/" + key + "/run", OWNER, ""),
+            HTTP_CONFLICT,
+            "STANDING_ORDER_NOT_RUNNABLE",
+            null,
+            null);
         JsonArray orders = list(OWNER).getAsJsonArray("orders");
         assertEquals(1, orders.size());
         assertEquals(
@@ -1219,8 +1208,7 @@ class StandingOrderHttpTest {
             null);
         assertEquals(
             Collections.singletonList(seeded),
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders());
         describeResources(plate, ingot, dust);
         assertEquals(
@@ -1359,8 +1347,7 @@ class StandingOrderHttpTest {
             null);
         assertEquals(
             Collections.singletonList(seeded),
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders());
         assertEquals(
             HTTP_OK,
@@ -1407,8 +1394,7 @@ class StandingOrderHttpTest {
         assertRejected(request("POST", order + "/run", STRANGER, ""), HTTP_FORBIDDEN, "NO_PERMISSIONS", null, null);
         assertEquals(
             Collections.singletonList(seeded),
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders());
         assertEquals(HTTP_OK, request("PATCH", order, ADMIN, valid).status());
         assertEquals(HTTP_ACCEPTED, request("POST", order + "/run", ADMIN, "").status());
@@ -1457,14 +1443,12 @@ class StandingOrderHttpTest {
                 null);
         }
         assertFalse(
-            ((StandingOrderStore.Valid) CoreEngine.getStandingOrderStore()
-                .get(gridKey, off.key())).definition()
+            ((StandingOrderStore.Valid) store().get(gridKey, off.key())).definition()
                 .enabled(),
             "A refused enabling changes nothing");
         assertEquals(
             2,
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders()
                 .size());
 
@@ -1475,8 +1459,7 @@ class StandingOrderHttpTest {
         assertEquals(HTTP_OK, request("DELETE", order(on), OWNER, "").status());
         assertEquals(HTTP_OK, request("DELETE", order(off), ADMIN, "").status());
         assertTrue(
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders()
                 .isEmpty());
         assertRejected(request("DELETE", order(on), OWNER, ""), HTTP_NOT_FOUND, "STANDING_ORDER_NOT_FOUND", null, null);
@@ -1497,8 +1480,7 @@ class StandingOrderHttpTest {
         assertRejected(request("POST", order + "/run", cookie, ""), HTTP_FORBIDDEN, "CSRF_REJECTED", null, null);
         assertEquals(
             Collections.singletonList(seeded),
-            CoreEngine.getStandingOrderStore()
-                .snapshot(gridKey)
+            store().snapshot(gridKey)
                 .orders());
         assertEquals(HTTP_OK, request("GET", orders, cookie, "").status());
         assertEquals(HTTP_OK, request("PATCH", order, cookie + "X-AE2-Request: true\r\n", valid).status());

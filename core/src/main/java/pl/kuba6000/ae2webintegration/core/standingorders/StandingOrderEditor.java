@@ -31,7 +31,7 @@ public final class StandingOrderEditor {
         /** The network has no such order. */
         NOT_FOUND,
         /**
-         * The order is disabled, its stored definition cannot be read, or the network's switch is off.
+         * The order is disabled, unreadable or unsupported, or the network switch is off.
          */
         NOT_RUNNABLE
     }
@@ -130,8 +130,8 @@ public final class StandingOrderEditor {
         if (current == null) return RunResult.NOT_FOUND;
         if (!gridEnabled || !(current instanceof StandingOrderStore.Valid valid)
             || !valid.definition()
-                .enabled())
-            return RunResult.NOT_RUNNABLE;
+                .enabled()
+            || engine.unsupported(valid.definition()) != null) return RunResult.NOT_RUNNABLE;
         engine.requestRun(grid, order);
         return RunResult.QUEUED;
     }
