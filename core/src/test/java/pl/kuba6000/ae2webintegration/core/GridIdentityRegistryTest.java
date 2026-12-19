@@ -353,6 +353,8 @@ class GridIdentityRegistryTest {
 
         first.controllers.add(controller(2));
         first.state = CONTROLLER_CONFLICT;
+        assertNull(registry.getKey(first));
+        assertEquals(firstKey, registry.getBoundKey(first));
         first.mayReadControllers = false;
         registry.controllerValidated(first);
         GridIdentityRegistry saved = worlds.registry(file.toFile());

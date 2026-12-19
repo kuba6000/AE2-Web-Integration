@@ -23,6 +23,7 @@ import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridData;
+import pl.kuba6000.ae2webintegration.core.grid.GridFilter;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
@@ -80,6 +81,11 @@ public final class GridIdentityRegistry {
         knownPositions.clear();
         keys.clear();
         grids.clear();
+    }
+
+    /** Server thread only: requires an online controller and a network that has finished booting. */
+    public synchronized @Nullable StableKey getUsableKey(@NotNull IAEGrid grid) {
+        return GridFilter.isUsable(grid) ? getBoundKey(grid) : null;
     }
 
     /** Reads the validated binding, or null when unavailable, without discovering controllers or changing maps. */
