@@ -34,8 +34,8 @@ class IconPackCapacityTest {
             IconPackWriter writer = new IconPackWriter(
                 directory,
                 new IconPack.Metadata("1.21.1", "neoforge", "1", "test", "today", Collections.emptyMap()))) {
+            int[] pixels = new int[64 * 64];
             for (int index = 0; index < candidates; index++) {
-                int[] pixels = new int[64 * 64];
                 Arrays.fill(pixels, color(index));
                 writer.add(key(index), pixels);
             }

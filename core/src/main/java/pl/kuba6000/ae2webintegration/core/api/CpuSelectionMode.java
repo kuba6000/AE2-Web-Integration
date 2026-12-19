@@ -8,5 +8,9 @@ public enum CpuSelectionMode {
     /** Automatic selection for automation requests. */
     AUTOMATION_ONLY,
     /** Automatic selection for either source. */
-    ALL
+    ALL;
+
+    public boolean acceptsMachineJobs() {
+        return this == ALL || this == AUTOMATION_ONLY;
+    }
 }

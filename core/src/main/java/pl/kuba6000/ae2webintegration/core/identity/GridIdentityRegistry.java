@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.MapMaker;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.config.Config;
@@ -85,6 +86,14 @@ public final class GridIdentityRegistry {
     public synchronized @Nullable StableKey getKey(@NotNull IAEGrid grid) {
         IAEPathingGrid pathing = grid.web$getPathingGrid();
         if (pathing == null || pathing.web$getControllerState() != AEControllerState.CONTROLLER_ONLINE) return null;
+        return getBoundKey(grid);
+    }
+
+    /**
+     * The last validated binding, even during a controller outage. Only for recording events such as job
+     * completion. Use {@link #getKey} to check eligibility for a new operation.
+     */
+    public synchronized @Nullable StableKey getBoundKey(@NotNull IAEGrid grid) {
         StableKey key = keys.get(grid);
         return records.containsKey(key) && grids.get(key) == grid ? key : null;
     }
@@ -134,8 +143,13 @@ public final class GridIdentityRegistry {
         next.put(selected, data);
         publish(next);
         StableKey oldKey = keys.put(grid, selected);
-        if (oldKey != null && !oldKey.equals(selected) && grids.get(oldKey) == grid) grids.remove(oldKey);
-        grids.put(selected, grid);
+        if (oldKey != null && !oldKey.equals(selected)) {
+            // The same native object can now represent a different network.
+            AE2Controller.itemIdentities.release(grid);
+            if (grids.get(oldKey) == grid) grids.remove(oldKey);
+        }
+        IAEGrid displaced = grids.put(selected, grid);
+        if (displaced != null && displaced != grid) AE2Controller.itemIdentities.release(displaced);
         for (StableKey key : previous) {
             if (!key.equals(selected)) {
                 grids.remove(key);

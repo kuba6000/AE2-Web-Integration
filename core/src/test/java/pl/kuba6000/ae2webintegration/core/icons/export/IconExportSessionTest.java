@@ -39,9 +39,12 @@ class IconExportSessionTest {
         renderer.uniformPixels = true;
         IconExportSession<Candidate> session = new IconExportSession<>(directory, metadata(), source, renderer);
         long deadline = System.nanoTime() + MINUTES.toNanos(2);
+        int progress = 0;
         while (!session.tick()) {
-            assertTrue(System.nanoTime() < deadline, session.status());
-            Thread.sleep(1);
+            assertTrue(System.nanoTime() < deadline, session::status);
+            int next = source.index + renderer.rendered;
+            if (next == progress) Thread.sleep(1);
+            progress = next;
         }
         assertTrue(source.done());
         assertEquals(250_000, renderer.rendered);
@@ -386,7 +389,8 @@ class IconExportSessionTest {
 
     private static final class Source implements IIconSource<Candidate> {
 
-        final Iterator<Candidate> candidates;
+        final Candidate[] candidates;
+        int index;
         boolean done;
         boolean available = true;
         boolean waitingReported;
@@ -397,8 +401,7 @@ class IconExportSessionTest {
         RuntimeException statisticsFailure;
 
         Source(Candidate... candidates) {
-            this.candidates = Arrays.asList(candidates)
-                .iterator();
+            this.candidates = candidates;
         }
 
         public @Nullable String prepare(@NotNull BiConsumer<String, Throwable> failures) {
@@ -409,7 +412,7 @@ class IconExportSessionTest {
         public @Nullable Candidate next() {
             if (!available) throw new IllegalStateException("Discovery started before readiness");
             if (discoveryFailure != null) throw discoveryFailure;
-            if (candidates.hasNext()) return candidates.next();
+            if (index < candidates.length) return candidates[index++];
             done = true;
             return null;
         }

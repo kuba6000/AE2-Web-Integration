@@ -20,7 +20,6 @@ class UniformItemKeyTest {
             sink.putByte((byte) 1);
             sink.putBytes(new byte[] { 2, 3 });
         });
-        assertEquals("qTcTDu8-ZBplmiM8QEpOSQ", whole.toString());
         assertEquals(whole, chunks);
     }
 

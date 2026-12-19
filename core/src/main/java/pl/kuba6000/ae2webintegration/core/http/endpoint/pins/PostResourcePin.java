@@ -52,7 +52,8 @@ public final class PostResourcePin extends ResourcePinRequest {
         try {
             Placement placement = Placement.parse(input.placement());
             TerminalRegistry terminals = CoreEngine.getTerminalRegistry();
-            ResourceDescriptor descriptor = terminals == null ? null : terminals.description(gridKey, input.itemKey());
+            ResourceDescriptor descriptor = terminals == null ? null
+                : terminals.description(gridKey, CoreEngine.GRID_IDENTITIES.getGrid(gridKey), input.itemKey());
             if (!store.add(context.getPrincipal(), gridKey, input.itemKey(), descriptor, placement)) {
                 deny(ApiStatus.ITEM_NOT_FOUND);
                 return;

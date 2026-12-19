@@ -1,5 +1,6 @@
 package pl.kuba6000.ae2webintegration.core.identity;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -11,11 +12,12 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
-/** Server-thread-only shared identities retained for the lifetime of their consumer owners. */
+/** Shared identities. All operations except getDescription run on the server thread. */
 public final class ItemIdentityRegistry {
 
     // Values must not refer back to their owner: that would defeat the weak owner key.
@@ -78,12 +80,22 @@ public final class ItemIdentityRegistry {
         return entry.base;
     }
 
+    /**
+     * HTTP readers can use detached descriptions from the grid's last completed inventory.
+     * Grid owners publish whole maps via commit. Incremental CPU and capture maps stay server-thread only.
+     */
+    public @Nullable ResourceDescriptor getDescription(@NotNull IAEGrid owner, @NotNull StableKey key) {
+        Map<StableKey, Entry> listing = owners.getIfPresent(owner);
+        Entry entry = listing == null ? null : listing.get(key);
+        return entry != null && entries.getIfPresent(key) == entry ? entry.description : null;
+    }
+
     /** Detached metadata shared by retained consumers, including the optional base variant. */
     public @Nullable ResourceDescriptor describe(@NotNull StableKey key) {
         if (ambiguous.contains(key)) throw new Ambiguous();
         Entry entry = entries.getIfPresent(key);
         if (entry == null) return null;
-        return describe(entry);
+        return describe(entry, entry.identity);
     }
 
     /** Capture detached metadata without retaining native data; unavailable identities remain unkeyed. */
@@ -94,14 +106,19 @@ public final class ItemIdentityRegistry {
         } catch (RuntimeException unavailable) {
             entry = null;
         }
-        return entry == null ? ResourceDescriptor.capture(resource, null, null) : describe(entry);
+        return entry == null ? ResourceDescriptor.capture(resource, null, null) : describe(entry, entry.identity);
     }
 
-    private static @NotNull ResourceDescriptor describe(Entry entry) {
+    private static @NotNull ResourceDescriptor describe(Entry entry, IAEKey source) {
         if (entry.description == null) {
-            entry.description = ResourceDescriptor.capture(entry.identity, entry.key, resolveBaseKey(entry));
+            entry.description = ResourceDescriptor.capture(source, entry.key, resolveBaseKey(entry));
         }
         return entry.description;
+    }
+
+    /** True when different native identities have collided on this key. */
+    public boolean isAmbiguous(@NotNull StableKey key) {
+        return ambiguous.contains(key);
     }
 
     public @Nullable IAEKey resolve(@NotNull StableKey key) {
@@ -161,6 +178,38 @@ public final class ItemIdentityRegistry {
 
         private Listing(@NotNull IIdentityHolder owner) {
             this.owner = owner;
+        }
+
+        /** Share an already registered identity without reading or copying native resource data. */
+        public void retain(@NotNull StableKey key) {
+            requireOpen();
+            Entry entry = entries.getIfPresent(key);
+            if (entry != null) collected.put(key, entry);
+        }
+
+        /** Capture display metadata from the listed stack before its transient fields are lost. */
+        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
+            requireOpen();
+            Entry entry;
+            try {
+                entry = findOrCreate(resource);
+            } catch (IllegalArgumentException | UnsupportedOperationException unavailable) {
+                entry = null;
+            }
+            if (entry == null) return ResourceDescriptor.capture(resource, null, null);
+            collected.put(entry.key, entry);
+            return ItemIdentityRegistry.describe(entry, resource);
+        }
+
+        public void exclude(@NotNull StableKey key) {
+            requireOpen();
+            collected.remove(key);
+        }
+
+        /** Read-only view for the listing's resource limit and recent activity. */
+        public @NotNull Set<StableKey> keys() {
+            requireOpen();
+            return Collections.unmodifiableSet(collected.keySet());
         }
 
         public @Nullable StableKey remember(@NotNull IAEKey resource) {

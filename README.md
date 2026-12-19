@@ -28,6 +28,7 @@ generates item icons from your modpack and resource packs.
 
 - Browse, sort and filter multiple AE2 networks, with live storage and selected-CPU updates
 - Submit crafting requests with automatic or manual CPU selection, and cancel running jobs
+- Keep resources stocked automatically with [standing orders](#standing-orders)
 - View completed and cancelled crafting jobs after a server restart
 - Track resource stock, input and output with interactive history charts
 - Use responsive desktop and mobile layouts, light/dark/system appearance, and Monocraft or Lato fonts
@@ -241,6 +242,20 @@ With **Automatic updates** enabled, the terminal and selected CPU view receive l
 The CPU list refreshes periodically. Live viewing does not require resource history tracking or
 increase the frequency of saved storage measurements. After a connection interruption or storage
 topology change, the terminal loads a fresh snapshot automatically.
+
+## Standing orders
+
+Open a craftable resource’s details and choose **Keep stocked…**. For example, set the **Stock**
+condition to **Below** 64 and **Target stock** to 128. With 48 in stock, the order requests 80.
+Open **Standing orders** to manage orders, compare stock levels or add conditions based on idle CPUs.
+
+Orders check stock every five minutes by default, even with stock history off. **Run now** requests
+a fresh check and skips cooldown and retry delays. The order’s conditions still apply.
+
+**Crafting** means the order started the job. **Already being crafted** means another job is making
+the same resource. The order waits for that job to finish and checks stock again before ordering more.
+
+Anyone with network access can manage its orders. You can pause all orders in the network settings.
 
 ## Notification services integration
 

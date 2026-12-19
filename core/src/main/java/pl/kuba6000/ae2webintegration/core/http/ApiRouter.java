@@ -17,15 +17,16 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.sun.net.httpserver.HttpExchange;
@@ -37,7 +38,6 @@ import pl.kuba6000.ae2webintegration.core.ae2request.IRequest;
 import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
 import pl.kuba6000.ae2webintegration.core.http.contract.Authentication;
-import pl.kuba6000.ae2webintegration.core.http.contract.HttpMethod;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.icons.GetIconPage;
 import pl.kuba6000.ae2webintegration.core.live.LiveEventsRequest;
 
@@ -45,11 +45,12 @@ import pl.kuba6000.ae2webintegration.core.live.LiveEventsRequest;
 public final class ApiRouter implements HttpHandler {
 
     private static final Logger LOG = LogManager.getLogger("ae2webintegration");
-    private static final int MAX_BODY_BYTES = 8 * 1024;
+    // A guarded edit can nest nine containers: the body, expected, four condition levels and three group lists.
+    // Leave room for the validator to report overly deep trees.
+    private static final int MAX_NESTING = 16;
 
     @Desugar
-    private record Route(HttpMethod method, String path, Authentication authentication,
-        @Nullable Supplier<? extends IRequest> factory, String[] segments) {}
+    private record Route(HttpBinding binding, String[] segments) {}
 
     private final List<Route> routes = new ArrayList<>();
     private final Function<HttpExchange, AE2Controller.RequestContext> authenticate;
@@ -69,29 +70,29 @@ public final class ApiRouter implements HttpHandler {
         }
         HttpBinding binding = RequestInputs.find(type);
         if (binding == null) throw new IllegalArgumentException("Missing endpoint declaration: " + type.getName());
-        Supplier<? extends IRequest> factory = binding.factory();
-        if (factory == null) throw new IllegalStateException("Missing request factory: " + type.getName());
-        addRoute(binding.method(), binding.path(), binding.authentication(), factory);
+        if (binding.factory() == null) throw new IllegalStateException("Missing request factory: " + type.getName());
+        addRoute(binding);
     }
 
-    private void addRoute(HttpMethod method, String path, Authentication authentication,
-        @Nullable Supplier<? extends IRequest> factory) {
+    private void addRoute(HttpBinding binding) {
+        String path = binding.path();
         String signature = path.replaceAll("\\{[^/{}]+}", "{}");
         for (Route route : routes) {
-            if (route.method() == method && route.path()
+            HttpBinding other = route.binding();
+            if (other.method() == binding.method() && other.path()
                 .replaceAll("\\{[^/{}]+}", "{}")
                 .equals(signature)) {
-                throw new IllegalArgumentException("Duplicate route: " + method + " " + path);
+                throw new IllegalArgumentException("Duplicate route: " + binding.method() + " " + path);
             }
         }
-        routes.add(new Route(method, path, authentication, factory, path.split("/", -1)));
+        routes.add(new Route(binding, path.split("/", -1)));
     }
 
     /** Icon bytes use the same routing and authentication boundary, without JSON request completion. */
     public void registerIconPages() {
         HttpBinding binding = RequestInputs.find(GetIconPage.class);
         if (binding == null) throw new IllegalStateException("Missing icon-page binding");
-        addRoute(binding.method(), binding.path(), binding.authentication(), null);
+        addRoute(binding);
     }
 
     @Override
@@ -112,7 +113,8 @@ public final class ApiRouter implements HttpHandler {
         List<String> allowed = new ArrayList<>();
         for (Route route : routes) {
             if (!matches(route.segments(), path)) continue;
-            String declaredMethod = route.method()
+            String declaredMethod = route.binding()
+                .method()
                 .name();
             allowed.add(declaredMethod);
             if (declaredMethod.equals("GET")) allowed.add("HEAD");
@@ -144,7 +146,8 @@ public final class ApiRouter implements HttpHandler {
                 .send(exchange);
             return;
         }
-        Authentication authentication = selected.authentication();
+        HttpBinding binding = selected.binding();
+        Authentication authentication = binding.authentication();
         AE2Controller.RequestContext credentials = authentication == Authentication.NONE ? null
             : authenticate.apply(exchange);
         if (credentials == null && authentication == Authentication.REQUIRED) {
@@ -178,13 +181,13 @@ public final class ApiRouter implements HttpHandler {
                     }
                 }
             }
-            JsonObject body = readJsonBody(exchange, unsafe);
+            JsonObject body = readJsonBody(exchange, unsafe, binding.maxBodyBytes());
             AE2Controller.RequestContext context = arrival.withInputs(credentials, parameters, body);
-            if (selected.factory() == null) {
+            if (binding.factory() == null) {
                 GetIconPage.handle(context);
                 return;
             }
-            IRequest request = selected.factory()
+            IRequest request = binding.factory()
                 .get();
             if (request.init(context)) {
                 if (request instanceof ISyncedRequest synced) dispatch.accept(synced);
@@ -211,8 +214,9 @@ public final class ApiRouter implements HttpHandler {
         return true;
     }
 
-    private static JsonObject readJsonBody(HttpExchange exchange, boolean unsafe) throws IOException, InvalidInput {
-        byte[] bytes = new byte[MAX_BODY_BYTES + 1];
+    private static JsonObject readJsonBody(HttpExchange exchange, boolean unsafe, int maxBodyBytes)
+        throws IOException, InvalidInput {
+        byte[] bytes = new byte[maxBodyBytes + 1];
         int size = 0;
         try (InputStream input = exchange.getRequestBody()) {
             while (size < bytes.length) {
@@ -221,7 +225,7 @@ public final class ApiRouter implements HttpHandler {
                 size += count;
             }
         }
-        if (size > MAX_BODY_BYTES) throw new InvalidInput(ApiStatus.REQUEST_TOO_LARGE);
+        if (size > maxBodyBytes) throw new InvalidInput(ApiStatus.REQUEST_TOO_LARGE);
         if (size == 0) return null;
         if (!unsafe) throw new InvalidInput(ApiStatus.BAD_PARAM);
         String contentType = exchange.getRequestHeaders()
@@ -251,26 +255,41 @@ public final class ApiRouter implements HttpHandler {
 
     /** Bounded objects retain duplicate-key rejection at every nested configuration level. */
     private static JsonObject readObject(JsonReader reader, int depth) throws IOException, InvalidInput {
-        if (depth > 8) throw new InvalidInput(ApiStatus.BAD_PARAM);
+        if (depth >= MAX_NESTING) throw new InvalidInput(ApiStatus.BAD_PARAM);
         JsonObject object = new JsonObject();
         reader.beginObject();
         while (reader.hasNext()) {
             String name = reader.nextName();
             if (object.has(name)) throw new InvalidInput(ApiStatus.BAD_PARAM);
-            switch (reader.peek()) {
-                case BEGIN_OBJECT -> object.add(name, readObject(reader, depth + 1));
-                case STRING -> object.addProperty(name, reader.nextString());
-                case BOOLEAN -> object.addProperty(name, reader.nextBoolean());
-                case NUMBER -> object.addProperty(name, new BigDecimal(reader.nextString()));
-                case NULL -> {
-                    reader.nextNull();
-                    object.add(name, JsonNull.INSTANCE);
-                }
-                default -> throw new InvalidInput(ApiStatus.BAD_PARAM);
-            }
+            object.add(name, readValue(reader, depth));
         }
         reader.endObject();
         return object;
+    }
+
+    private static JsonArray readArray(JsonReader reader, int depth) throws IOException, InvalidInput {
+        if (depth >= MAX_NESTING) throw new InvalidInput(ApiStatus.BAD_PARAM);
+        JsonArray array = new JsonArray();
+        reader.beginArray();
+        while (reader.hasNext()) array.add(readValue(reader, depth));
+        reader.endArray();
+        return array;
+    }
+
+    /** Containers count toward the nesting bound; the typed binding decides which members may be lists. */
+    private static JsonElement readValue(JsonReader reader, int depth) throws IOException, InvalidInput {
+        return switch (reader.peek()) {
+            case BEGIN_OBJECT -> readObject(reader, depth + 1);
+            case BEGIN_ARRAY -> readArray(reader, depth + 1);
+            case STRING -> new JsonPrimitive(reader.nextString());
+            case BOOLEAN -> new JsonPrimitive(reader.nextBoolean());
+            case NUMBER -> new JsonPrimitive(new BigDecimal(reader.nextString()));
+            case NULL -> {
+                reader.nextNull();
+                yield JsonNull.INSTANCE;
+            }
+            default -> throw new InvalidInput(ApiStatus.BAD_PARAM);
+        };
     }
 
     private static final class InvalidInput extends Exception {
