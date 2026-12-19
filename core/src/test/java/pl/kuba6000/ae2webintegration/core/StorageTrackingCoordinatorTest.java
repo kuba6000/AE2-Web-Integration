@@ -578,6 +578,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                     .quantity());
             coordinator.tick(TestGridFixtures.ae(grid), 1400);
             assertEquals(2, listener.observations.size(), "A request is satisfied once");
+            listener.interest = Interest.REFRESH;
+            coordinator.prepareForViewer(grid, 1500);
+            assertEquals(3, listener.observations.size(), "A viewer can supply a throttled refresh");
+            assertEquals(Interest.PERIODIC, listener.interest);
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             StorageHistory history = awaitStock(service, key, iron.web$getKey(), 0, 25);
             assertTrue(
@@ -586,7 +590,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                     .filter(point -> point.kind() == StorageHistoryPoint.Kind.STOCK && point.quantity() == 25)
                     .allMatch(point -> point.observedAt() == 2000),
                 "Only the scheduled sample is written to history");
-            assertEquals(3, grid.storageReads);
+            assertEquals(4, grid.storageReads);
         }
     }
 
@@ -616,7 +620,6 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
 
             RecordingStockListener second = new RecordingStockListener();
             coordinator.addStockListener(second);
-            listener.interest = Interest.REFRESH;
             second.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 4000);
             coordinator.tick(TestGridFixtures.ae(grid), 32_999);
@@ -629,7 +632,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             coordinator.tick(TestGridFixtures.ae(grid), 34_000);
             coordinator.tick(TestGridFixtures.ae(grid), 70_000);
             assertEquals(3, listener.observations.size(), "A satisfied request is not taken again");
-            assertEquals(3, grid.storageReads);
+            listener.interest = Interest.REFRESH;
+            coordinator.tick(TestGridFixtures.ae(grid), 71_000);
+            assertEquals(4, grid.storageReads);
+            assertEquals(1, second.observations.size(), "The removed listener receives no more samples");
         }
     }
 
@@ -803,11 +809,21 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             coordinator.tick(TestGridFixtures.ae(grid), 100_000);
             assertEquals(2, grid.storageReads, "The sample due during the outage is taken when the network is back");
 
+            RecordingStockListener listener = new RecordingStockListener();
+            coordinator.addStockListener(listener);
+            listener.interest = Interest.REFRESH;
+            coordinator.tick(TestGridFixtures.ae(grid), 100_500);
+            assertEquals(3, grid.storageReads);
             ItemIdentityRequestTest.Grid replacement = new ItemIdentityRequestTest.Grid(710112, iron);
             GRID_IDENTITIES.controllerValidated(replacement);
             assertEquals(key, GRID_IDENTITIES.getKey(replacement));
             coordinator.tick(TestGridFixtures.ae(replacement), 101_000);
             assertEquals(1, replacement.storageReads, "Another native network is read at once");
+            listener.interest = Interest.REFRESH;
+            coordinator.tick(TestGridFixtures.ae(replacement), 130_499);
+            assertEquals(1, replacement.storageReads, "The extra-read budget belongs to the stable key");
+            coordinator.tick(TestGridFixtures.ae(replacement), 130_500);
+            assertEquals(2, replacement.storageReads);
         }
     }
 
@@ -1201,7 +1217,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .setFlowFlushIntervalSeconds(60);
         TerminalRegistry terminals = new TerminalRegistry(new LiveHub());
         InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
-        try (StorageTrackingService service = new StorageTrackingService(store, 100);
+        try (StorageTrackingService service = new StorageTrackingService(store, 2);
             StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
                 service,
                 GRID_IDENTITIES,
@@ -1234,7 +1250,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             capture.recordFlow(iron, 3, 1);
             coordinator.prepareForViewer(grid, 12000);
             coordinator.tick(TestGridFixtures.ae(grid), 16000);
+            // The durable queue fits the flow bucket alone. A simultaneous refresh must not charge it for stock.
+            RecordingStockListener listener = new RecordingStockListener();
+            listener.interest = Interest.REFRESH;
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 61000);
+            assertEquals(1, listener.observations.size());
             service.close();
             List<StorageHistoryPoint> flows = store.read(key, iron.web$getKey(), 0, 100)
                 .points()
@@ -1548,6 +1569,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                     .stockChange());
             configuration.getSettings()
                 .setStorageTracked(false);
+            int reads = grid.storageReads;
+            coordinator.tick(TestGridFixtures.ae(grid), 302000);
+            assertEquals(reads, grid.storageReads, "The retired terminal no longer needs live updates");
             coordinator.prepareForViewer(grid, 306000);
             assertNull(terminals.recent(key));
         }

@@ -1,6 +1,7 @@
 package pl.kuba6000.ae2webintegration.core.tracking;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +71,7 @@ final class StorageHistoryListener {
         if (flow) accumulateFlow(observation);
         if (stockSample || flowSample) recent.submit(key, generation, observation, stockSample, flowSample);
         if (stockSample || flowFlush) {
-            StorageObservation history = flowFlush ? flushHistory(observation) : observation;
+            StorageObservation history = flowFlush ? flushHistory(observation, stockSample) : observation;
             service.submit(key, generation, history, stockSample, flowFlush, flowFrom);
             if (flowFlush) flowFrom = nowMillis;
         }
@@ -82,7 +83,7 @@ final class StorageHistoryListener {
 
     void flushOnDetach(StorageObservation observation) {
         accumulateFlow(observation);
-        service.submit(key, generation, flushHistory(observation), false, true, flowFrom);
+        service.submit(key, generation, flushHistory(observation, false), false, true, flowFrom);
     }
 
     void retire() {
@@ -113,9 +114,11 @@ final class StorageHistoryListener {
         return current + amount;
     }
 
-    private StorageObservation flushHistory(StorageObservation observation) {
+    private StorageObservation flushHistory(StorageObservation observation, boolean includeStock) {
         List<StorageObservation.Flow> flows = new ArrayList<>(pendingFlow.size());
-        Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>(observation.descriptions());
+        // An unrelated stock read must not consume the durable flow queue's row budget.
+        Map<StableKey, ResourceDescriptor> descriptions = includeStock ? new HashMap<>(observation.descriptions())
+            : new HashMap<>();
         for (Map.Entry<StableKey, PendingFlow> entry : pendingFlow.entrySet()) {
             PendingFlow pending = entry.getValue();
             flows.add(
@@ -129,13 +132,13 @@ final class StorageHistoryListener {
         }
         StorageObservation history = new StorageObservation(
             observation.observedAt(),
-            observation.full(),
+            includeStock && observation.full(),
             pendingFlowComplete,
-            observation.stockObserved(),
-            observation.rows(),
+            includeStock,
+            includeStock ? observation.rows() : Collections.emptyList(),
             flows,
             descriptions,
-            observation.unkeyed());
+            includeStock ? observation.unkeyed() : Collections.emptyList());
         pendingFlow.clear();
         pendingFlowComplete = true;
         return history;

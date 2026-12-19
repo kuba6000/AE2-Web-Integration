@@ -99,11 +99,12 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         stockListeners.remove(listener);
     }
 
-    private Interest stockInterest(StableKey key, boolean history) {
-        Interest interest = history ? Interest.PERIODIC : Interest.NONE;
-        for (StockObservationListener listener : stockListeners) {
+    private Interest stockInterest(StableKey key) {
+        Interest interest = Interest.NONE;
+        for (int i = 0; i < stockListeners.size(); i++) {
             try {
-                Interest requested = listener.stockInterest(key);
+                Interest requested = stockListeners.get(i)
+                    .stockInterest(key);
                 if (requested == Interest.REFRESH) return requested;
                 if (requested == Interest.PERIODIC) interest = requested;
             } catch (RuntimeException failure) {
@@ -234,7 +235,9 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         for (IAEGrid grid : grids) {
             Binding known = byGrid.get(grid);
             if (backingOff(known, nowMillis)) {
-                known.updateStockDemand(nowMillis, stockInterest(known.key, known.history.stock));
+                known.updateStockDemand(
+                    known.activeUntil > nowMillis,
+                    known.history.stock || stockInterest(known.key) != Interest.NONE);
                 present.add(known.key);
                 continue;
             }
@@ -289,12 +292,14 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         GridSettingsData configuration = data == null ? null : data.getSettings();
         boolean stock = configuration != null && configuration.isStorageTracked();
         boolean flow = configuration != null && configuration.isFlowTracked();
-        Interest interest = stockInterest(key, stock);
         Binding binding = bindings.get(key);
-        if (!viewer && !flow
-            && interest == Interest.NONE
-            && !backingOff(binding, nowMillis)
-            && (binding == null || binding.activeUntil <= nowMillis)) return null;
+        boolean replace = binding == null || binding.grid.get() != grid
+            || binding.history.stock != stock
+            || binding.history.flow != flow;
+        // A replaced capture retires its live topic. Only a current viewer can activate the new one.
+        boolean live = viewer || !replace && binding.activeUntil > nowMillis;
+        boolean sampled = stock || !live && stockInterest(key) != Interest.NONE;
+        if (!live && !flow && !sampled && !backingOff(binding, nowMillis)) return null;
 
         long stockInterval = SECONDS.toMillis(
             configuration == null ? identities.getDataPolicy().stockSampleIntervalSeconds.defaultValue
@@ -302,10 +307,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         long flowInterval = SECONDS.toMillis(
             configuration == null ? identities.getDataPolicy().flowFlushIntervalSeconds.defaultValue
                 : configuration.getFlowFlushIntervalSeconds());
-        if (binding == null || binding.grid.get() != grid
-            || binding.history.stock != stock
-            || binding.history.flow != flow) {
-            long activeUntil = binding == null ? 0 : binding.activeUntil;
+        if (replace) {
             if (binding != null) {
                 detach(binding, nowMillis);
                 scheduled.remove(binding);
@@ -317,7 +319,6 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 grid,
                 new StorageCapture(grid, settings.maxResourcesPerGrid, flow),
                 new StorageHistoryListener(key, id, service, recent, stock, flow, nowMillis));
-            binding.activeUntil = activeUntil;
             Retained schedule = retained.remove(key);
             if (schedule != null) {
                 // Extra reads are budgeted per stable key. Periodic samples belong to the native grid.
@@ -329,8 +330,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             // Native installation may mutate one owner before failing on another. Retain the candidate for retry.
             bindings.put(key, binding);
         }
-        if (viewer) binding.capture.setStockDemand(StockDemand.LIVE);
-        else binding.updateStockDemand(nowMillis, interest);
+        binding.updateStockDemand(live, sampled);
         binding.history.flowInterval = flowInterval;
         if (binding.stockInterval != stockInterval) {
             binding.stockInterval = stockInterval;
@@ -359,7 +359,8 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
     private Interest stockDue(Binding binding, long nowMillis) {
         boolean regular = nowMillis >= binding.nextStockSample;
         if (!regular && nowMillis < binding.nextExtraRead) return Interest.NONE;
-        Interest interest = stockInterest(binding.key, binding.history.stock);
+        if (regular && binding.history.stock) return Interest.PERIODIC;
+        Interest interest = stockInterest(binding.key);
         if (regular && interest != Interest.NONE) return Interest.PERIODIC;
         return interest == Interest.REFRESH ? Interest.REFRESH : Interest.NONE;
     }
@@ -377,7 +378,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         boolean flowSample = binding.history.flowDue(nowMillis);
         boolean active = binding.activeUntil > nowMillis;
         if (!active && binding.activeUntil != 0)
-            binding.updateStockDemand(nowMillis, stockInterest(binding.key, binding.history.stock));
+            binding.updateStockDemand(false, binding.history.stock || stockInterest(binding.key) != Interest.NONE);
         boolean liveRead = active && nowMillis >= binding.nextViewerRead;
         if (stock == Interest.NONE && !flowSample && !liveRead) {
             binding.history.publishRecent(nowMillis);
@@ -554,13 +555,9 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             this.history = history;
         }
 
-        private void updateStockDemand(long nowMillis, Interest interest) {
-            if (activeUntil > nowMillis) {
-                capture.setStockDemand(StockDemand.LIVE);
-                return;
-            }
-            activeUntil = 0;
-            capture.setStockDemand(interest == Interest.NONE ? StockDemand.NONE : StockDemand.SAMPLED);
+        private void updateStockDemand(boolean live, boolean sampled) {
+            if (!live) activeUntil = 0;
+            capture.setStockDemand(live ? StockDemand.LIVE : sampled ? StockDemand.SAMPLED : StockDemand.NONE);
         }
     }
 
