@@ -22,7 +22,6 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
-import pl.kuba6000.ae2webintegration.core.grid.GridFilter;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
 import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
@@ -32,6 +31,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
+import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentTrackingService;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
@@ -47,23 +47,15 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
     private static final long DISCOVERY_MILLIS = SECONDS.toMillis(1);
     private static final long VIEWER_LEASE_MILLIS = SECONDS.toMillis(10);
     private static final long FAILURE_RETRY_MILLIS = SECONDS.toMillis(30);
-    /**
-     * Shortest time between two extra full reads of one grid that were asked for through {@link #requestStockRead}.
-     * The shortest stock sample interval is 60 s, so a grid is never read more than three times as often as its
-     * scheduled cadence, however often reads are requested.
-     */
-    static final long EXTRA_READ_INTERVAL_MILLIS = SECONDS.toMillis(30);
+    private static final long EXTRA_READ_INTERVAL_MILLIS = SECONDS.toMillis(30);
     private final StorageTrackingService service;
     private final RecentTrackingService recent;
     private final TerminalRegistry terminals;
     private final GridIdentityRegistry identities;
     private ConfigSettings.ResourceTracking settings;
     private final Map<StableKey, Binding> bindings = new HashMap<>();
-    private final Set<StableKey> stockLeases = new HashSet<>();
-    private final Set<StableKey> stockReadRequests = new HashSet<>();
-    private final Map<StableKey, Long> lastExtraRead = new HashMap<>();
     private final Map<StableKey, Retained> retained = new HashMap<>();
-    private @Nullable StockObservationListener stockListener;
+    private final List<StockObservationListener> stockListeners = new ArrayList<>();
     private final List<Binding> scheduled = new ArrayList<>();
     private long nextDiscovery;
     private long nextViewerRefresh;
@@ -99,34 +91,26 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         settings = updated;
     }
 
-    /** Receives every complete stock read and every stock read failure; at most one listener, null removes it. */
-    public void setStockListener(@Nullable StockObservationListener listener) {
-        stockListener = listener;
+    public void addStockListener(@NotNull StockObservationListener listener) {
+        stockListeners.add(listener);
     }
 
-    /**
-     * Keeps a binding for the grid and takes a full stock read at its stock sample interval even when stock tracking
-     * is off. The reads write no history and never activate the terminal view. Takes effect within a second.
-     */
-    public void leaseStock(@NotNull StableKey grid) {
-        stockLeases.add(grid);
+    public void removeStockListener(@NotNull StockObservationListener listener) {
+        stockListeners.remove(listener);
     }
 
-    /** Ends {@link #leaseStock}; a pending {@link #requestStockRead} of the grid is dropped as well. */
-    public void releaseStock(@NotNull StableKey grid) {
-        stockLeases.remove(grid);
-        stockReadRequests.remove(grid);
-    }
-
-    /**
-     * Asks for one extra full stock read of the grid, without history. The grid must be stock tracked or leased.
-     * Requests
-     * coalesce, and the read is taken at the first tick at least 30 s after the
-     * grid's previous extra read; a scheduled sample that arrives first satisfies the request. The request stays until
-     * a complete read was delivered.
-     */
-    public void requestStockRead(@NotNull StableKey grid) {
-        stockReadRequests.add(grid);
+    private Interest stockInterest(StableKey key, boolean history) {
+        Interest interest = history ? Interest.PERIODIC : Interest.NONE;
+        for (StockObservationListener listener : stockListeners) {
+            try {
+                Interest requested = listener.stockInterest(key);
+                if (requested == Interest.REFRESH) return requested;
+                if (requested == Interest.PERIODIC) interest = requested;
+            } catch (RuntimeException failure) {
+                LOG.error("Stock listener failed to report interest in network {}", key, failure);
+            }
+        }
+        return interest;
     }
 
     /** A native storage reset invalidates previously published quantities even before the next scheduled sample. */
@@ -151,13 +135,13 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 long started = System.nanoTime();
                 StableKey eligible;
                 try {
-                    eligible = eligibleKey(grid);
+                    eligible = identities.getUsableKey(grid);
                 } catch (RuntimeException failure) {
                     if (existing != null) failed(existing, failure, nowMillis, started);
                     else discoveryFailed(failure, nowMillis, started);
                     continue;
                 }
-                if (eligible != null) activate(binding(eligible, grid, gridSettings(eligible), nowMillis), nowMillis);
+                if (eligible != null) bind(eligible, grid, nowMillis, true);
             }
         }
         if (nowMillis >= nextDiscovery) {
@@ -168,17 +152,19 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             if (cursor >= scheduled.size()) cursor = 0;
             Binding binding = scheduled.get(cursor++);
             IAEGrid grid = binding.grid.get();
-            if (grid == null || !due(binding, nowMillis)) continue;
+            if (grid == null || backingOff(binding, nowMillis)) continue;
+            Interest stock = stockDue(binding, nowMillis);
+            if (!due(binding, nowMillis, stock)) continue;
             long started = System.nanoTime();
             StableKey eligible;
             try {
-                eligible = eligibleKey(grid);
+                eligible = identities.getUsableKey(grid);
             } catch (RuntimeException failure) {
                 failed(binding, failure, nowMillis, started);
                 continue;
             }
             if (binding.key.equals(eligible)) {
-                observe(binding, grid, nowMillis);
+                observe(binding, grid, nowMillis, stock);
                 break;
             }
         }
@@ -186,16 +172,13 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
 
     /** Renews an authorized viewer lease without reading inventory or resource metadata. */
     public void touchViewer(@NotNull IAEGrid grid, long nowMillis) {
-        StableKey key = identities.getKey(grid);
-        if (key == null || !GridFilter.isUsable(grid)) return;
-        Binding binding = binding(key, grid, gridSettings(key), nowMillis);
-        activate(binding, nowMillis);
+        StableKey key = identities.getUsableKey(grid);
+        if (key != null) bind(key, grid, nowMillis, true);
     }
 
     private void activate(Binding binding, long nowMillis) {
         boolean wasActive = binding.activeUntil > nowMillis;
         binding.activeUntil = nowMillis + VIEWER_LEASE_MILLIS;
-        binding.capture.setStockDemand(StockDemand.LIVE);
         if (!binding.attached) return;
         if (terminals.activate(binding.key, binding.generation, nowMillis)) binding.capture.invalidate();
         if (!wasActive && binding.lastFailure == null)
@@ -218,15 +201,17 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
 
     /** Updates shared state without materializing a full response; the HTTP bootstrap reserves its own rows. */
     public void prepareForViewer(@NotNull IAEGrid grid, long nowMillis) {
-        StableKey key = identities.getKey(grid);
-        if (key == null || !GridFilter.isUsable(grid)) return;
-        Binding binding = binding(key, grid, gridSettings(key), nowMillis);
-        activate(binding, nowMillis);
-        observeIfDue(binding, grid, nowMillis);
+        StableKey key = identities.getUsableKey(grid);
+        if (key == null) return;
+        Binding binding = bind(key, grid, nowMillis, true);
+        if (binding != null) observeIfDue(binding, grid, nowMillis);
     }
 
     private void observeIfDue(Binding binding, IAEGrid grid, long nowMillis) {
-        if (due(binding, nowMillis)) observe(binding, grid, nowMillis);
+        if (binding.attached && !backingOff(binding, nowMillis)) {
+            Interest stock = stockDue(binding, nowMillis);
+            if (due(binding, nowMillis, stock)) observe(binding, grid, nowMillis, stock);
+        }
         if (binding.lastFailure != null) throw binding.lastFailure;
     }
 
@@ -249,14 +234,14 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         for (IAEGrid grid : grids) {
             Binding known = byGrid.get(grid);
             if (backingOff(known, nowMillis)) {
-                updateStockDemand(known, nowMillis);
+                known.updateStockDemand(nowMillis, stockInterest(known.key, known.history.stock));
                 present.add(known.key);
                 continue;
             }
             StableKey key;
             started = System.nanoTime();
             try {
-                key = eligibleKey(grid);
+                key = identities.getUsableKey(grid);
             } catch (RuntimeException failure) {
                 if (known != null) {
                     present.add(known.key);
@@ -267,22 +252,13 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 }
                 continue;
             }
-            if (key == null) continue;
-            Binding existing = bindings.get(key);
-            GridSettingsData configuration = gridSettings(key);
-            boolean persist = configuration != null
-                && (configuration.isStorageTracked() || configuration.isFlowTracked()) || stockLeases.contains(key);
-            if (!persist && (existing == null || existing.activeUntil <= nowMillis
-                && (existing.lastFailure == null || nowMillis >= existing.retryAfter))) continue;
-            binding(key, grid, configuration, nowMillis);
-            present.add(key);
+            if (key != null && bind(key, grid, nowMillis, false) != null) present.add(key);
         }
         if (!failedDiscovery) discoveryFailed = false;
-        lastExtraRead.values()
-            .removeIf(at -> nowMillis - at >= EXTRA_READ_INTERVAL_MILLIS);
-        // A remembered schedule that has passed is the same as none.
         retained.values()
-            .removeIf(schedule -> schedule.nextStockSample <= nowMillis || schedule.grid.get() == null);
+            .removeIf(
+                schedule -> schedule.nextExtraRead <= nowMillis
+                    && (schedule.nextStockSample <= nowMillis || schedule.grid.get() == null));
         Iterator<Map.Entry<StableKey, Binding>> iterator = bindings.entrySet()
             .iterator();
         while (iterator.hasNext()) {
@@ -290,16 +266,11 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             if (!present.contains(entry.getKey())) {
                 Binding gone = entry.getValue();
                 detach(gone, nowMillis);
-                // A pending read request stays: it is served when the grid returns, and releaseStock ends it.
                 iterator.remove();
             }
         }
         scheduled.clear();
         for (Binding binding : bindings.values()) if (binding.attached) scheduled.add(binding);
-    }
-
-    private @Nullable StableKey eligibleKey(IAEGrid grid) {
-        return GridFilter.isUsable(grid) ? identities.getKey(grid) : null;
     }
 
     private static boolean backingOff(@Nullable Binding binding, long nowMillis) {
@@ -312,140 +283,116 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         nextDiscovery = retryAt(nowMillis, started, DISCOVERY_MILLIS);
     }
 
-    private @Nullable GridSettingsData gridSettings(StableKey key) {
+    /** Keep a capture only for a viewer, a history stream, or a stock listener. */
+    private @Nullable Binding bind(StableKey key, IAEGrid grid, long nowMillis, boolean viewer) {
         GridPersistentData data = identities.getPersistentData(key);
-        return data == null ? null : data.getSettings();
-    }
-
-    private Binding binding(StableKey key, IAEGrid grid, @Nullable GridSettingsData configuration, long nowMillis) {
+        GridSettingsData configuration = data == null ? null : data.getSettings();
         boolean stock = configuration != null && configuration.isStorageTracked();
         boolean flow = configuration != null && configuration.isFlowTracked();
+        Interest interest = stockInterest(key, stock);
+        Binding binding = bindings.get(key);
+        if (!viewer && !flow
+            && interest == Interest.NONE
+            && !backingOff(binding, nowMillis)
+            && (binding == null || binding.activeUntil <= nowMillis)) return null;
+
         long stockInterval = SECONDS.toMillis(
             configuration == null ? identities.getDataPolicy().stockSampleIntervalSeconds.defaultValue
                 : configuration.getStockSampleIntervalSeconds());
         long flowInterval = SECONDS.toMillis(
             configuration == null ? identities.getDataPolicy().flowFlushIntervalSeconds.defaultValue
                 : configuration.getFlowFlushIntervalSeconds());
-        Binding binding = bindings.get(key);
-        if (binding == null || binding.grid.get() != grid || binding.stock != stock || binding.flow != flow) {
+        if (binding == null || binding.grid.get() != grid
+            || binding.history.stock != stock
+            || binding.history.flow != flow) {
             long activeUntil = binding == null ? 0 : binding.activeUntil;
             if (binding != null) {
                 detach(binding, nowMillis);
                 scheduled.remove(binding);
             }
+            long id = ++generation;
             binding = new Binding(
                 key,
-                ++generation,
+                id,
                 grid,
-                new StorageCapture(grid, settings.maxResourcesPerGrid, flow));
+                new StorageCapture(grid, settings.maxResourcesPerGrid, flow),
+                new StorageHistoryListener(key, id, service, recent, stock, flow, nowMillis));
             binding.activeUntil = activeUntil;
-            binding.stock = stock;
-            binding.flow = flow;
-            binding.nextFlowFlush = nowMillis + flowInterval;
-            binding.nextFlowSample = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
-            binding.flowFrom = nowMillis;
             Retained schedule = retained.remove(key);
-            if (schedule != null && schedule.grid.get() == grid && schedule.stockInterval == stockInterval) {
-                binding.stockInterval = stockInterval;
-                binding.nextStockSample = schedule.nextStockSample;
+            if (schedule != null) {
+                // Extra reads are budgeted per stable key. Periodic samples belong to the native grid.
+                binding.nextExtraRead = schedule.nextExtraRead;
+                if (schedule.grid.get() == grid && schedule.stockInterval == stockInterval)
+                    binding.nextStockSample = schedule.nextStockSample;
             }
+            binding.stockInterval = stockInterval;
             // Native installation may mutate one owner before failing on another. Retain the candidate for retry.
             bindings.put(key, binding);
         }
-        updateStockDemand(binding, nowMillis);
-        if (binding.flowInterval != flowInterval) {
-            binding.flowInterval = flowInterval;
-            binding.nextFlowFlush = binding.flowFrom + flowInterval;
-        }
+        if (viewer) binding.capture.setStockDemand(StockDemand.LIVE);
+        else binding.updateStockDemand(nowMillis, interest);
+        binding.history.flowInterval = flowInterval;
         if (binding.stockInterval != stockInterval) {
             binding.stockInterval = stockInterval;
             binding.nextStockSample = 0;
         }
-        if (!binding.attached && !backingOff(binding, nowMillis)) {
-            long started = System.nanoTime();
-            try {
-                grid.web$getStorageGrid()
-                    .web$setStorageCapture(binding.capture);
-            } catch (RuntimeException failure) {
-                failed(binding, failure, nowMillis, started);
-                return binding;
-            }
-            binding.attached = true;
-            scheduled.add(binding);
-            if (stock || flow) {
-                service.open(key, binding.generation);
-                recent.open(key, binding.generation, stock, flow, settings.maxResourcesPerGrid, nowMillis);
-            }
-        }
+        if (!binding.attached && !backingOff(binding, nowMillis)) attach(binding, grid, nowMillis);
+        if (viewer) activate(binding, nowMillis);
         return binding;
     }
 
-    private boolean due(Binding binding, long nowMillis) {
-        if (!binding.attached || backingOff(binding, nowMillis)) return false;
-        return binding.stock && nowMillis >= binding.nextStockSample
-            || binding.flow && nowMillis >= binding.nextFlowFlush
-            || binding.flow && nowMillis >= binding.nextFlowSample
-            || binding.activeUntil > nowMillis && nowMillis >= binding.nextViewerRead
-            || binding.flow && binding.activeUntil > nowMillis && nowMillis >= binding.nextRecentPublication
-            || leaseSampleDue(binding, nowMillis)
-            || extraReadDue(binding, nowMillis);
-    }
-
-    private boolean extraReadDue(Binding binding, long nowMillis) {
-        if (!stockReadRequests.contains(binding.key)) return false;
-        Long last = lastExtraRead.get(binding.key);
-        return last == null || nowMillis - last >= EXTRA_READ_INTERVAL_MILLIS;
-    }
-
-    /** Stock tracking already samples at this cadence; a lease only matters for grids that are not tracked. */
-    private boolean leaseSampleDue(Binding binding, long nowMillis) {
-        return !binding.stock && nowMillis >= binding.nextStockSample && stockLeases.contains(binding.key);
-    }
-
-    private void updateStockDemand(Binding binding, long nowMillis) {
-        StockDemand demand = binding.activeUntil > nowMillis ? StockDemand.LIVE
-            : binding.stock || stockLeases.contains(binding.key) ? StockDemand.SAMPLED : StockDemand.NONE;
-        binding.capture.setStockDemand(demand);
-    }
-
-    private void observe(Binding binding, IAEGrid grid, long nowMillis) {
-        updateStockDemand(binding, nowMillis);
+    private void attach(Binding binding, IAEGrid grid, long nowMillis) {
         long started = System.nanoTime();
-        boolean stockSample = binding.stock && nowMillis >= binding.nextStockSample;
-        boolean leaseSample = leaseSampleDue(binding, nowMillis);
-        boolean extraRead = extraReadDue(binding, nowMillis);
-        boolean engineRead = leaseSample || extraRead;
-        // Spaced from the attempt, whatever it delivers; a scheduled sample that serves the request is not an extra
-        // read.
-        if (extraRead && !stockSample && !leaseSample) lastExtraRead.put(binding.key, nowMillis);
-        boolean flowFlush = binding.flow && nowMillis >= binding.nextFlowFlush;
-        boolean flowSample = binding.flow && (flowFlush || nowMillis >= binding.nextFlowSample);
-        boolean liveRead = binding.activeUntil > nowMillis && nowMillis >= binding.nextViewerRead;
-        if (!stockSample && !flowSample && !liveRead && !engineRead) {
-            publishRecent(binding, nowMillis);
+        try {
+            grid.web$getStorageGrid()
+                .web$setStorageCapture(binding.capture);
+        } catch (RuntimeException failure) {
+            failed(binding, failure, nowMillis, started);
+            return;
+        }
+        binding.attached = true;
+        scheduled.add(binding);
+        binding.history.open(settings.maxResourcesPerGrid, nowMillis);
+    }
+
+    /** A regular sample always serves pending refreshes without consuming the extra-read budget. */
+    private Interest stockDue(Binding binding, long nowMillis) {
+        boolean regular = nowMillis >= binding.nextStockSample;
+        if (!regular && nowMillis < binding.nextExtraRead) return Interest.NONE;
+        Interest interest = stockInterest(binding.key, binding.history.stock);
+        if (regular && interest != Interest.NONE) return Interest.PERIODIC;
+        return interest == Interest.REFRESH ? Interest.REFRESH : Interest.NONE;
+    }
+
+    private static boolean due(Binding binding, long nowMillis, Interest stock) {
+        return stock != Interest.NONE || binding.history.flowDue(nowMillis)
+            || binding.activeUntil > nowMillis
+                && (nowMillis >= binding.nextViewerRead || binding.history.publicationDue(nowMillis));
+    }
+
+    private void observe(Binding binding, IAEGrid grid, long nowMillis, Interest stock) {
+        long started = System.nanoTime();
+        // Attempts count even if the native read fails or crosses a topology change.
+        if (stock == Interest.REFRESH) binding.nextExtraRead = nowMillis + EXTRA_READ_INTERVAL_MILLIS;
+        boolean flowSample = binding.history.flowDue(nowMillis);
+        boolean active = binding.activeUntil > nowMillis;
+        if (!active && binding.activeUntil != 0)
+            binding.updateStockDemand(nowMillis, stockInterest(binding.key, binding.history.stock));
+        boolean liveRead = active && nowMillis >= binding.nextViewerRead;
+        if (stock == Interest.NONE && !flowSample && !liveRead) {
+            binding.history.publishRecent(nowMillis);
             return;
         }
         try {
-            long terminalEpoch = binding.capture.terminalEpoch();
-            if (terminalEpoch != binding.terminalEpoch) {
-                terminals.invalidate(binding.key, binding.generation);
-                notifyInvalidated(binding.key);
-                binding.terminalEpoch = terminalEpoch;
-                recent.invalidate(binding.key, binding.generation, nowMillis);
-            }
-            StorageObservation observation = stockSample || liveRead || engineRead
+            invalidateIfChanged(binding, nowMillis);
+            StorageObservation observation = stock != Interest.NONE || liveRead
                 ? binding.capture
-                    .observe(grid, nowMillis, stockSample || engineRead || nowMillis >= binding.nextFull, flowSample)
+                    .observe(grid, nowMillis, stock != Interest.NONE || nowMillis >= binding.nextFull, flowSample)
                 : binding.capture.flushFlow(nowMillis);
             if (observation.full())
                 binding.nextFull = nowMillis + SECONDS.toMillis(settings.reconciliationIntervalSeconds);
             // Native reads may themselves deliver a full-list invalidation.
-            terminalEpoch = binding.capture.terminalEpoch();
-            if (terminalEpoch != binding.terminalEpoch) {
-                terminals.invalidate(binding.key, binding.generation);
-                notifyInvalidated(binding.key);
-                binding.terminalEpoch = terminalEpoch;
-                recent.invalidate(binding.key, binding.generation, nowMillis);
+            if (invalidateIfChanged(binding, nowMillis)) {
                 binding.capture.invalidate();
                 // Preserve accepted flow, but this stock read crossed a native topology boundary.
                 Map<StableKey, ResourceDescriptor> flowDescriptions = new HashMap<>();
@@ -462,38 +409,30 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     observation.flows(),
                     flowDescriptions,
                     Collections.emptyList());
-                stockSample = false;
             }
-            binding.accumulateFlow(observation);
-            if (binding.activeUntil > nowMillis) terminals.observed(binding.key, binding.generation, observation);
-            if (stockSample || flowSample)
-                recent.submit(binding.key, binding.generation, observation, stockSample, flowSample);
-            if (stockSample || flowFlush) {
-                StorageObservation history = flowFlush ? binding.flushHistory(observation) : observation;
-                // Persistence failure does not discard measurements already captured by tracking.
-                submitHistory(binding, history, stockSample, flowFlush);
-                if (flowFlush) binding.flowFrom = nowMillis;
-            }
-            if (binding.activeUntil > nowMillis) {
-                if (stockSample || flowSample)
-                    binding.nextRecentPublication = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
-                else if (nowMillis >= binding.nextRecentPublication || terminals.recent(binding.key) == null)
-                    publishRecent(binding, nowMillis);
-            }
-            if (flowFlush) binding.nextFlowFlush = nowMillis + binding.flowInterval;
-            if (flowSample) binding.nextFlowSample = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
+            if (active) terminals.observed(binding.key, binding.generation, observation);
+            binding.history.observed(observation, stock, active, terminals);
             if (observation.stockObserved()) binding.nextViewerRead = nowMillis + settings.activeIntervalMillis;
             binding.lastFailure = null;
             // Last, so that nothing a listener does can affect this tick's own bookkeeping.
             if (observation.full() && observation.stockObserved()) {
                 // A viewer can supply the first sample in the tick an order becomes active.
                 if (nowMillis >= binding.nextStockSample) binding.nextStockSample = nowMillis + binding.stockInterval;
-                stockReadRequests.remove(binding.key);
                 notifyObserved(binding, grid, observation);
             }
         } catch (RuntimeException failure) {
             failed(binding, failure, nowMillis, started);
         }
+    }
+
+    private boolean invalidateIfChanged(Binding binding, long nowMillis) {
+        long epoch = binding.capture.terminalEpoch();
+        if (epoch == binding.terminalEpoch) return false;
+        terminals.invalidate(binding.key, binding.generation);
+        notifyInvalidated(binding.key);
+        binding.terminalEpoch = epoch;
+        recent.invalidate(binding.key, binding.generation, nowMillis);
+        return true;
     }
 
     private void failed(Binding binding, RuntimeException failure, long nowMillis, long started) {
@@ -505,34 +444,28 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         binding.lastFailure = failure;
         notifyInvalidated(binding.key);
         long interval = binding.activeUntil > nowMillis ? settings.activeIntervalMillis
-            : binding.flow ? binding.flowInterval : binding.stockInterval;
+            : binding.history.flow ? binding.history.flowInterval : binding.stockInterval;
         binding.retryAfter = retryAt(nowMillis, started, interval);
     }
 
     private void notifyObserved(Binding binding, IAEGrid grid, StorageObservation observation) {
-        StockObservationListener listener = stockListener;
-        if (listener == null) return;
-        try {
-            listener.stockObserved(binding.key, grid, observation, binding.nextStockSample);
-        } catch (RuntimeException failure) {
-            LOG.error("Stock listener failed on an observation of network {}", binding.key, failure);
+        for (StockObservationListener listener : stockListeners) {
+            try {
+                listener.stockObserved(binding.key, grid, observation, binding.nextStockSample);
+            } catch (RuntimeException failure) {
+                LOG.error("Stock listener failed on an observation of network {}", binding.key, failure);
+            }
         }
     }
 
     private void notifyInvalidated(StableKey grid) {
-        StockObservationListener listener = stockListener;
-        if (listener == null) return;
-        try {
-            listener.stockInvalidated(grid);
-        } catch (RuntimeException failure) {
-            LOG.error("Stock listener failed on stock invalidation of network {}", grid, failure);
+        for (StockObservationListener listener : stockListeners) {
+            try {
+                listener.stockInvalidated(grid);
+            } catch (RuntimeException failure) {
+                LOG.error("Stock listener failed on stock invalidation of network {}", grid, failure);
+            }
         }
-    }
-
-    private void publishRecent(Binding binding, long nowMillis) {
-        if (!binding.stock && !binding.flow) return;
-        recent.refresh(binding.key, binding.generation, nowMillis);
-        binding.nextRecentPublication = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
     }
 
     private static long retryAt(long nowMillis, long startedNanos, long interval) {
@@ -541,15 +474,12 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         return nowMillis + elapsed + Math.max(interval, FAILURE_RETRY_MILLIS);
     }
 
-    private void submitHistory(Binding binding, StorageObservation observation, boolean stock, boolean flow) {
-        service.submit(binding.key, binding.generation, observation, stock, flow, binding.flowFrom);
-    }
-
     private void detach(Binding binding, long nowMillis) {
         // Reconnecting or changing tracking settings must not start a new sampling interval.
-        if (binding.nextStockSample > nowMillis)
-            retained.put(binding.key, new Retained(binding.grid, binding.stockInterval, binding.nextStockSample));
-        if (binding.attached && binding.flow && binding.capture.isProducerThread()) {
+        if (binding.nextStockSample > nowMillis || binding.nextExtraRead > nowMillis) retained.put(
+            binding.key,
+            new Retained(binding.grid, binding.stockInterval, binding.nextStockSample, binding.nextExtraRead));
+        if (binding.attached && binding.history.flow && binding.capture.isProducerThread()) {
             StorageObservation observation;
             try {
                 observation = binding.capture.flushFlow(nowMillis);
@@ -566,8 +496,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     Collections.emptyMap(),
                     Collections.emptyList());
             }
-            binding.accumulateFlow(observation);
-            submitHistory(binding, binding.flushHistory(observation), false, true);
+            binding.history.flushOnDetach(observation);
         }
         IAEGrid grid = binding.grid.get();
         if (grid != null) {
@@ -583,8 +512,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         // Discovery can retire a booting grid before observe() handles its last native reset.
         if (binding.capture.terminalEpoch() != binding.terminalEpoch) notifyInvalidated(binding.key);
         binding.capture.close();
-        recent.retire(binding.key, binding.generation);
-        service.retire(binding.key, binding.generation);
+        binding.history.retire();
         terminals.retire(binding.key, binding.generation);
     }
 
@@ -594,11 +522,8 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         for (Binding binding : bindings.values()) detach(binding, nowMillis);
         bindings.clear();
         scheduled.clear();
-        stockLeases.clear();
-        stockReadRequests.clear();
-        lastExtraRead.clear();
+        stockListeners.clear();
         retained.clear();
-        stockListener = null;
         recent.close();
     }
 
@@ -608,18 +533,11 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         private final long generation;
         private final WeakReference<IAEGrid> grid;
         private final StorageCapture capture;
-        private final Map<StableKey, PendingFlow> pendingFlow = new HashMap<>();
-        private boolean pendingFlowComplete = true;
-        private long nextRecentPublication;
-        private boolean stock;
-        private boolean flow;
+        private final StorageHistoryListener history;
         private boolean attached;
         private long stockInterval;
-        private long flowInterval;
         private long nextStockSample;
-        private long nextFlowFlush;
-        private long nextFlowSample;
-        private long flowFrom;
+        private long nextExtraRead;
         private long nextViewerRead;
         private long retryAfter;
         private long terminalEpoch;
@@ -627,80 +545,26 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         private long activeUntil;
         private long nextFull;
 
-        private Binding(StableKey key, long generation, IAEGrid grid, StorageCapture capture) {
+        private Binding(StableKey key, long generation, IAEGrid grid, StorageCapture capture,
+            StorageHistoryListener history) {
             this.key = key;
             this.generation = generation;
             this.grid = new WeakReference<>(grid);
             this.capture = capture;
+            this.history = history;
         }
 
-        private void accumulateFlow(StorageObservation observation) {
-            pendingFlowComplete &= observation.flowComplete();
-            for (StorageObservation.Flow flow : observation.flows()) {
-                PendingFlow pending = pendingFlow.computeIfAbsent(
-                    flow.itemKey(),
-                    key -> new PendingFlow(
-                        observation.descriptions()
-                            .get(key)));
-                pending.input = addFlow(pending.input, flow.input());
-                pending.output = addFlow(pending.output, flow.output());
-                pending.inputOperations = addFlow(pending.inputOperations, flow.inputOperations());
-                pending.outputOperations = addFlow(pending.outputOperations, flow.outputOperations());
+        private void updateStockDemand(long nowMillis, Interest interest) {
+            if (activeUntil > nowMillis) {
+                capture.setStockDemand(StockDemand.LIVE);
+                return;
             }
+            activeUntil = 0;
+            capture.setStockDemand(interest == Interest.NONE ? StockDemand.NONE : StockDemand.SAMPLED);
         }
-
-        private long addFlow(long current, long amount) {
-            if (Long.MAX_VALUE - current < amount) {
-                pendingFlowComplete = false;
-                return Long.MAX_VALUE;
-            }
-            return current + amount;
-        }
-
-        private StorageObservation flushHistory(StorageObservation observation) {
-            List<StorageObservation.Flow> flows = new ArrayList<>(pendingFlow.size());
-            Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>(observation.descriptions());
-            for (Map.Entry<StableKey, PendingFlow> entry : pendingFlow.entrySet()) {
-                PendingFlow pending = entry.getValue();
-                flows.add(
-                    new StorageObservation.Flow(
-                        entry.getKey(),
-                        pending.input,
-                        pending.output,
-                        pending.inputOperations,
-                        pending.outputOperations));
-                descriptions.put(entry.getKey(), pending.description);
-            }
-            StorageObservation history = new StorageObservation(
-                observation.observedAt(),
-                observation.full(),
-                pendingFlowComplete,
-                observation.stockObserved(),
-                observation.rows(),
-                flows,
-                descriptions,
-                observation.unkeyed());
-            pendingFlow.clear();
-            pendingFlowComplete = true;
-            return history;
-        }
-
     }
 
     @Desugar
-    private record Retained(WeakReference<IAEGrid> grid, long stockInterval, long nextStockSample) {}
-
-    private static final class PendingFlow {
-
-        private final ResourceDescriptor description;
-        private long input;
-        private long output;
-        private long inputOperations;
-        private long outputOperations;
-
-        private PendingFlow(ResourceDescriptor description) {
-            this.description = description;
-        }
-    }
-
+    private record Retained(WeakReference<IAEGrid> grid, long stockInterval, long nextStockSample,
+        long nextExtraRead) {}
 }

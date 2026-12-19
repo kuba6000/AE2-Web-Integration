@@ -7,10 +7,20 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
 
 /**
- * Consumer of complete stock reads, called on the server thread inside {@link StorageTrackingCoordinator#tick}. It
- * must not block, read native state or throw.
+ * Server-thread consumer of full stock observations. Interest controls scheduling only. A complete read
+ * from another source can arrive before this listener first asks, including during viewer activation.
  */
 public interface StockObservationListener {
+
+    enum Interest {
+        NONE,
+        PERIODIC,
+        REFRESH
+    }
+
+    /** Read cached state only. Keep REFRESH until a complete observation arrives or interest ends. */
+    @NotNull
+    Interest stockInterest(@NotNull StableKey grid);
 
     /** Complete absolute stock, its native source, and the next regular sample time in milliseconds. */
     void stockObserved(@NotNull StableKey grid, @NotNull IAEGrid source, @NotNull StorageObservation observation,

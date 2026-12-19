@@ -1356,7 +1356,7 @@ class StandingOrderEngineTest extends GridTestScope {
         assertTrue(grid.calculations.get(0).future.isCancelled());
         assertNull(engine.snapshot(order));
         tick(1000);
-        assertNull(grid.web$getStorageCapture(), "The last order of a grid releases its stock lease");
+        assertNull(grid.web$getStorageCapture(), "Deleting the last order stops stock sampling");
     }
 
     @Test
@@ -1534,7 +1534,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void theServerWideAndPerNetworkSwitchesStopOrdersAndReleaseTheLease() {
+    void theServerWideAndPerNetworkSwitchesStopOrdersAndSampling() {
         grid.addCpu();
         grid.stock("so-plastic", 100);
         grid.craftable("so-plastic");
@@ -1565,7 +1565,7 @@ class StandingOrderEngineTest extends GridTestScope {
     // ----- Stock source -----
 
     @Test
-    void anUntrackedGridIsLeasedOnlyWhileAnOrderIsEnabledAndWritesNoHistory() {
+    void anUntrackedGridIsSampledOnlyWhileAnOrderIsEnabledAndWritesNoHistory() {
         grid.addCpu();
         grid.stock("so-plastic", 5000);
         grid.craftable("so-plastic");
@@ -1579,7 +1579,7 @@ class StandingOrderEngineTest extends GridTestScope {
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), false, 0);
         tick(0);
         tick(1000);
-        assertNull(grid.web$getStorageCapture(), "No enabled order, no lease");
+        assertNull(grid.web$getStorageCapture(), "No enabled order needs stock");
         tick(MINUTE);
         assertEquals(2, grid.storageReads);
         service.close(); // Drain the writer before checking that the engine never enabled persistence.
@@ -1659,7 +1659,7 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
-    void switchingStockTrackingOffHandsTheFeedToALeaseWithoutLosingTheOrder() {
+    void switchingStockTrackingOffKeepsSamplingForTheOrder() {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
             .setStorageTracked(true);
@@ -2271,6 +2271,7 @@ class StandingOrderEngineTest extends GridTestScope {
 
         post(order, "Keep plastic", below("so-plastic", 1000), fixed("so-plastic", 64), true, 0);
         tick(0);
+        assertEquals(1, grid.storageReads, "Reactivation must check the switches before requesting stock");
         assertEquals(WAITING_FOR_STOCK, status(order), "Hours-old stock must not be evaluated");
         assertTrue(grid.calculations.isEmpty());
         tick(1000);

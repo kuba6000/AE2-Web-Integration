@@ -50,6 +50,7 @@ import pl.kuba6000.ae2webintegration.core.live.LiveHub;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
+import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.InMemoryStorageHistoryStore;
@@ -435,7 +436,11 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            if (!history) coordinator.leaseStock(key);
+            if (!history) {
+                RecordingStockListener listener = new RecordingStockListener();
+                listener.interest = Interest.PERIODIC;
+                coordinator.addStockListener(listener);
+            }
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             StorageCapture capture = grid.web$getStorageCapture();
             assertNotNull(capture);
@@ -467,8 +472,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void stockLeaseTakesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() {
-        ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("lease-iron", 20, false);
+    void listenerReceivesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() {
+        ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("periodic-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710101, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
         GRID_IDENTITIES.getPersistentData(key)
@@ -483,12 +488,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking(),
                 terminals)) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            assertTrue(listener.observations.isEmpty(), "An untracked grid without a lease is never read");
+            assertTrue(listener.observations.isEmpty(), "An untracked grid without demand is never read");
             assertNull(grid.web$getStorageCapture());
 
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(1, listener.observations.size());
             StorageObservation first = listener.observations.get(0);
@@ -513,9 +518,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertTrue(
                 terminals.viewedGrids(4000)
                     .isEmpty(),
-                "A lease never activates the terminal view");
+                "Sampling never activates the terminal view");
 
-            coordinator.releaseStock(key);
+            listener.interest = Interest.NONE;
             coordinator.tick(TestGridFixtures.ae(grid), 5000);
             assertNull(grid.web$getStorageCapture(), "Releasing the last need detaches the capture");
             assertEquals(2, listener.observations.size());
@@ -525,7 +530,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             history.read(key, null, 0, 100)
                 .points()
                 .isEmpty(),
-            "A lease must not persist stock samples");
+            "Sampling alone must not persist stock samples");
     }
 
     @Test
@@ -539,7 +544,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(2, listener.observations.size());
@@ -559,10 +564,10 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             grid.rows.set(0, new ItemIdentityRequestTest.Resource("request-iron", 25, false));
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 1200);
             assertEquals(2, listener.observations.size());
             assertEquals(
@@ -599,22 +604,28 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(1, listener.observations.size(), "The scheduled sample");
 
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 3000);
             assertEquals(2, listener.observations.size(), "The first extra read is not delayed");
 
-            for (int request = 0; request < 5; request++) coordinator.requestStockRead(key);
+            RecordingStockListener second = new RecordingStockListener();
+            coordinator.addStockListener(second);
+            listener.interest = Interest.REFRESH;
+            second.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 4000);
             coordinator.tick(TestGridFixtures.ae(grid), 32_999);
             assertEquals(2, listener.observations.size(), "Further requests wait for the minimum interval");
             coordinator.tick(TestGridFixtures.ae(grid), 33_000);
-            assertEquals(3, listener.observations.size(), "Five requests became one read");
+            assertEquals(3, listener.observations.size());
+            assertEquals(1, second.observations.size());
+            assertSame(listener.observations.get(2), second.observations.get(0));
+            coordinator.removeStockListener(second);
             coordinator.tick(TestGridFixtures.ae(grid), 34_000);
             coordinator.tick(TestGridFixtures.ae(grid), 70_000);
             assertEquals(3, listener.observations.size(), "A satisfied request is not taken again");
@@ -623,47 +634,50 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void aScheduledSampleSatisfiesADeferredRequestAndDoesNotCountAsAnExtraRead() {
+    void aScheduledSampleSatisfiesADeferredRequestAndDoesNotCountAsAnExtraRead() throws Exception {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("deferred-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710109, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
-        GRID_IDENTITIES.getPersistentData(key)
-            .getSettings()
-            .setStockSampleIntervalSeconds(60);
+        GridSettingsData settings = GRID_IDENTITIES.getPersistentData(key)
+            .getSettings();
+        settings.setStockSampleIntervalSeconds(60);
         RecordingStockListener listener = new RecordingStockListener();
         try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
             StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(1, listener.observations.size(), "Scheduled; the next one is due at 62000");
 
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 50_000);
             assertEquals(2, listener.observations.size(), "An extra read at 50000");
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
+            settings.setStorageTracked(true);
             coordinator.tick(TestGridFixtures.ae(grid), 51_000);
             assertEquals(2, listener.observations.size(), "Deferred until 80000");
             coordinator.tick(TestGridFixtures.ae(grid), 62_000);
             assertEquals(3, listener.observations.size(), "The scheduled sample arrives first");
+            awaitStock(service, key, iron.web$getKey(), 62_000, 20);
             coordinator.tick(TestGridFixtures.ae(grid), 80_000);
             assertEquals(3, listener.observations.size(), "It satisfied the request");
 
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 82_000);
             assertEquals(
                 4,
                 listener.observations.size(),
                 "Only the extra read at 50000 counted, not the scheduled one at 62000");
+            assertEquals(4, grid.storageReads);
         }
     }
 
     @Test
-    void aLeasedGridThatBootsBrieflyKeepsItsSampleScheduleInsteadOfSamplingAgain() {
+    void aGridThatBootsBrieflyKeepsItsSampleScheduleInsteadOfSamplingAgain() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("flap-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710110, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
@@ -676,9 +690,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(1, listener.observations.size());
 
@@ -747,15 +761,15 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 3000);
             assertEquals(2, listener.observations.size(), "The extra read at 3000");
 
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             coordinator.tick(TestGridFixtures.ae(grid), 4000);
             grid.controllerState(AEControllerState.NO_CONTROLLER);
             coordinator.tick(TestGridFixtures.ae(grid), 5000);
@@ -811,14 +825,14 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
+            coordinator.addStockListener(listener);
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
-            coordinator.leaseStock(key);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 2000);
             assertEquals(1, listener.observations.size());
             int reads = grid.contents.storageReads;
 
-            coordinator.requestStockRead(key);
+            listener.interest = Interest.REFRESH;
             grid.onStorageRead = () -> grid.capture.invalidateTerminal();
             coordinator.tick(TestGridFixtures.ae(grid), 3000);
             assertEquals(reads + 1, grid.contents.storageReads, "The extra read was attempted");
@@ -854,8 +868,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
-            coordinator.leaseStock(key);
+            coordinator.addStockListener(listener);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             assertEquals(1, listener.observations.size());
             grid.failEligibility = true;
@@ -870,7 +884,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710105, iron);
         StableKey key = trackStock(grid);
         AtomicInteger calls = new AtomicInteger();
-        StockObservationListener throwing = new StockObservationListener() {
+        StockObservationListener throwing = new RecordingStockListener() {
 
             @Override
             public void stockObserved(@NotNull StableKey observed, @NotNull IAEGrid source,
@@ -889,18 +903,21 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(throwing);
+            RecordingStockListener other = new RecordingStockListener();
+            coordinator.addStockListener(throwing);
+            coordinator.addStockListener(other);
             assertDoesNotThrow(() -> coordinator.tick(TestGridFixtures.ae(grid), 1000));
             awaitStock(service, key, iron.web$getKey(), 1000, 20);
             grid.rows.set(0, new ItemIdentityRequestTest.Resource("throwing-iron", 25, false));
             assertDoesNotThrow(() -> coordinator.tick(TestGridFixtures.ae(grid), 2000));
             awaitStock(service, key, iron.web$getKey(), 2000, 25);
+            assertEquals(2, other.observations.size(), "Other listeners still receive both samples");
             assertEquals(2, calls.get(), "A throwing listener must not put the grid into failure backoff");
         }
     }
 
     @Test
-    void aLeasedReadThatCrossesATerminalEpochIsRetriedOnTheNextTick() {
+    void aScheduledReadThatCrossesATerminalEpochIsRetriedOnTheNextTick() {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("epoch-iron", 20, false);
         FaultGrid grid = new FaultGrid(710107, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
@@ -913,8 +930,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 service,
                 GRID_IDENTITIES,
                 new ConfigSettings.ResourceTracking())) {
-            coordinator.setStockListener(listener);
-            coordinator.leaseStock(key);
+            coordinator.addStockListener(listener);
+            listener.interest = Interest.PERIODIC;
             coordinator.tick(TestGridFixtures.ae(grid), 1000);
             assertEquals(1, listener.observations.size());
             grid.onStorageRead = () -> {
@@ -927,7 +944,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertEquals(
                 2,
                 listener.observations.size(),
-                "The lease retries at once instead of a whole interval later");
+                "The scheduled read retries at once instead of a whole interval later");
         }
     }
 
@@ -935,10 +952,17 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
 
         private final List<StableKey> grids = new ArrayList<>();
         private final List<StorageObservation> observations = new ArrayList<>();
+        private Interest interest = Interest.NONE;
+
+        @Override
+        public @NotNull Interest stockInterest(@NotNull StableKey grid) {
+            return interest;
+        }
 
         @Override
         public void stockObserved(@NotNull StableKey grid, @NotNull IAEGrid source,
             @NotNull StorageObservation observation, long nextSample) {
+            if (interest == Interest.REFRESH) interest = Interest.PERIODIC;
             grids.add(grid);
             observations.add(observation);
         }

@@ -65,7 +65,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
  * <p>
  * Polling running calculations only checks readiness; completed calculations and queued orders share an evaluation
  * budget, checked between orders. A single native operation can exceed it. The native state of a network
- * (availability, the settings switches, the stock lease) is
+ * (availability and settings switches) is
  * read on demand: when a stock read arrives, when a command concerns the network, before an order is evaluated, and
  * by a sweep every 5 s that notices changes nothing else would. A network that is only briefly unavailable blocks
  * starting and submitting while it is away and loses nothing; everything it had read or calculated is dropped only
@@ -130,7 +130,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         this.nanoClock = nanoClock;
         config = settings.get();
         calculationLimit = config.maxCalculationsInFlightPerGrid;
-        coordinator.setStockListener(this);
+        coordinator.addStockListener(this);
     }
 
     // ----- Boundary to other threads -----
@@ -175,6 +175,15 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     // ----- Stock feed (server thread, called by the coordinator) -----
 
     @Override
+    public @NotNull Interest stockInterest(@NotNull StableKey grid) {
+        GridState state = grids.get(grid);
+        if (state == null || !state.hasEnabledOrder()
+            || state.availability == null
+            || state.availability == Availability.SWITCHED_OFF) return Interest.NONE;
+        return state.refreshRequested ? Interest.REFRESH : Interest.PERIODIC;
+    }
+
+    @Override
     public void stockObserved(@NotNull StableKey grid, @NotNull IAEGrid source, @NotNull StorageObservation observation,
         long nextSample) {
         GridState state = grids.get(grid);
@@ -202,6 +211,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                 changed.add(resource);
         }
         state.baseline = new StockBaseline(observation.observedAt(), nextSample, quantities);
+        state.refreshRequested = false;
         state.finishedOutputs.clear();
         state.stockFailed = false;
         state.pending = true;
@@ -289,7 +299,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             // Unloaded networks retain their identity. Only a permanent retirement ends their orders.
             if (sweep && !identities.containsIdentity(grid.key)) {
                 iterator.remove();
-                stopStockFeed(grid);
+                grid.stopStockFeed();
                 for (StandingOrderState order : grid.orders) removeOrder(order);
                 continue;
             }
@@ -316,12 +326,12 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         }
     }
 
-    /** Cancels every calculation, releases all leases and forgets every order. */
+    /** Cancels every calculation, stops listening for stock and forgets every order. */
     @Override
     public void close() {
         for (StandingOrderState order : orders.values()) dropCalculation(order);
-        for (GridState grid : grids.values()) stopStockFeed(grid);
-        coordinator.setStockListener(null);
+        for (GridState grid : grids.values()) grid.stopStockFeed();
+        coordinator.removeStockListener(this);
         inbox.clear();
         grids.clear();
         orders.clear();
@@ -345,9 +355,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         // before the coordinator can deliver its next stock observation.
         for (GridState grid : changedDefinitions) {
             grid.refresh();
-            if (!grid.hasEnabledOrder()) stopStockFeed(grid);
+            if (!grid.hasEnabledOrder()) grid.stopStockFeed();
             else if (grid.baseline == null) grid.pending = true;
-            else if (!grid.baseline.covers(grid.referenced)) coordinator.requestStockRead(grid.key);
+            else if (!grid.baseline.covers(grid.referenced)) grid.refreshRequested = true;
         }
         changedDefinitions.clear();
     }
@@ -393,7 +403,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         grid.waitingCalculations.remove(order);
         wakeCalculation(grid);
         if (grid.orders.isEmpty()) {
-            stopStockFeed(grid);
+            grid.stopStockFeed();
             grids.remove(gridKey);
             changedDefinitions.remove(grid);
             cpuViews.remove(gridKey);
@@ -408,12 +418,12 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (order == null || grid == null || !order.grid.equals(gridKey)) return;
         if (!order.enabled()) return;
         order.requestRun();
-        coordinator.requestStockRead(gridKey);
+        grid.refreshRequested = true;
         if (grid.availability != Availability.ACTIVE) grid.pending = true;
     }
 
     /**
-     * Follows the network's availability, its switches and its stock lease. Only a switched-off network, a replaced
+     * Follows the network's availability and switches. Only a switched-off network, a replaced
      * native network and stock that is older than its feed allows end what the network's orders hold; a network
      * that is merely unavailable keeps everything and only blocks starting and submitting while it is away.
      */
@@ -444,10 +454,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         boolean wake = changed || cancel;
         if (!grid.hasEnabledOrder() || settings == null || next == Availability.SWITCHED_OFF) {
             wake |= grid.baseline != null;
-            stopStockFeed(grid);
-        } else {
-            coordinator.leaseStock(grid.key);
-            if (next == Availability.ACTIVE && grid.baseline == null) coordinator.requestStockRead(grid.key);
+            grid.stopStockFeed();
+        } else if (next == Availability.ACTIVE && grid.baseline == null) {
+            grid.refreshRequested = true;
         }
         if (!wake) return;
         for (StandingOrderState order : grid.orders) {
@@ -472,11 +481,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             || now - baseline.observedAt
                 > SECONDS.toMillis(settings.getStockSampleIntervalSeconds()) + STALE_GRACE_MILLIS
             || coordinator.stockTopologyChanged(grid.key));
-    }
-
-    private void stopStockFeed(GridState grid) {
-        coordinator.releaseStock(grid.key);
-        grid.clearBaseline();
     }
 
     private void pollCalculations(long now) {
@@ -692,7 +696,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (grid.baseline == null || !craft.completionReported && grid.baseline.observedAt < now) {
             grid.finishedOutputs.add(resource);
         }
-        if (disabledWhileCrafting && grid.finishedOutputs.contains(resource)) coordinator.requestStockRead(grid.key);
+        if (disabledWhileCrafting && grid.finishedOutputs.contains(resource)) grid.refreshRequested = true;
         start(order, grid, live, definition, null, now);
     }
 
@@ -1028,6 +1032,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         private @Nullable StockBaseline baseline;
         private boolean discardPlans;
         private boolean stockFailed;
+        /** Stays set through throttling and failed reads until any complete sample arrives or demand ends. */
+        private boolean refreshRequested;
         /** The feed or a request needs a sync before the next sweep. */
         private boolean pending;
         /** The tick whose native read of the network is current. */
@@ -1055,6 +1061,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             this.key = key;
         }
 
+        private void stopStockFeed() {
+            refreshRequested = false;
+            clearBaseline();
+        }
+
         private void clearBaseline() {
             if (baseline == null) return;
             baseline = null;
@@ -1063,6 +1074,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
 
         /** Recomputes what the orders need after the set of orders or a definition changed. */
         private void refresh() {
+            // Recheck the switches on activation before driving reads, even if a sweep ran while disabled.
+            if (!hasEnabledOrder()) availability = null;
             referenced.clear();
             for (StandingOrderState order : orders) {
                 if (order.enabled()) referenced.addAll(order.resources);
