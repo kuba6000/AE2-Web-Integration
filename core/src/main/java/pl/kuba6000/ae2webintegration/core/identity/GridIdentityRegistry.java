@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -39,7 +38,8 @@ public final class GridIdentityRegistry {
     private final Set<StableKey> dirtyKeys = new HashSet<>();
     private @NotNull ConfigSettings.ResourceHistory dataPolicy = Config.INSTANCE.resourceHistory;
     private @NotNull ConfigSettings.CraftingHistory craftingPolicy = Config.INSTANCE.craftingHistory;
-    private final WeakHashMap<IAEGrid, StableKey> keys = new WeakHashMap<>();
+    private final Map<IAEGrid, StableKey> keys = new MapMaker().weakKeys()
+        .makeMap();
     private final Map<StableKey, IAEGrid> grids = new MapMaker().weakValues()
         .makeMap();
     private Map<StableKey, GridPersistentData> records = new HashMap<>();
