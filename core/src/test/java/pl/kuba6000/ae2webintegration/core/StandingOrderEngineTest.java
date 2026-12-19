@@ -1101,6 +1101,27 @@ class StandingOrderEngineTest extends GridTestScope {
     }
 
     @Test
+    void aResetDuringSubmissionInvalidatesOtherPlansReadyInTheSameTick() {
+        for (String id : new String[] { "so-plastic", "so-copper" }) {
+            grid.addCpu();
+            grid.stock(id, 100);
+            grid.craftable(id);
+            post(id, below(id, 1000), fixed(id, 64));
+        }
+        tick(0);
+        tick(1000);
+        assertEquals(2, grid.calculations.size());
+        for (OrderGrid.Calculation calculation : grid.calculations) calculation.future.complete(new FakeJob(false));
+        grid.onSubmit = () -> {
+            grid.stock("so-copper", 5000);
+            grid.invalidateTopology();
+        };
+        tick(50);
+        assertEquals(1, grid.submissions.size(), "The other plan used a superseded baseline");
+        assertEquals(1, grid.storageReads, "The topology check does not read stock during submission");
+    }
+
+    @Test
     void aFailedStockReadDropsTheBaselineUntilTheNextCompleteRead() {
         grid.addCpu();
         grid.stock("so-plastic", 5000);
@@ -1556,9 +1577,11 @@ class StandingOrderEngineTest extends GridTestScope {
         GRID_IDENTITIES.getPersistentData(gridKey)
             .getSettings()
             .setStandingOrdersEnabled(true);
+        grid.controllerState(AEControllerState.NO_CONTROLLER);
         tick(SWEEP);
+        grid.controllerState(AEControllerState.CONTROLLER_ONLINE);
         tick(1000);
-        assertEquals(CALCULATING, status(order));
+        assertEquals(CALCULATING, status(order), "Discovery can serve the first read before the next sweep");
         assertEquals(2, grid.calculations.size());
     }
 
@@ -1634,9 +1657,15 @@ class StandingOrderEngineTest extends GridTestScope {
             assertEquals(reads + sample, grid.storageReads, "One read per tracker sample and nothing more");
             assertEquals(now + MINUTE, snapshot(order).nextCheckAt());
         }
+        settings.enabled = false;
+        tick(SWEEP);
+        assertEquals(SWITCHED_OFF, status(order));
+        settings.enabled = true;
         grid.stock("so-plastic", 100);
-        tick(MINUTE);
-        assertEquals(CALCULATING, status(order));
+        tick(MINUTE - SWEEP);
+        assertEquals(CALCULATING, status(order), "Reactivation must use the scheduled sample from this tick");
+        tick(50);
+        assertEquals(reads + 4, grid.storageReads);
         awaitHistory(
             service,
             gridKey,

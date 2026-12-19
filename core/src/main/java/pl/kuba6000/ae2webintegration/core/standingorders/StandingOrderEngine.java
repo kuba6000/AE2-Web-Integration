@@ -187,10 +187,15 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     public void stockObserved(@NotNull StableKey grid, @NotNull IAEGrid source, @NotNull StorageObservation observation,
         long nextSample) {
         GridState state = grids.get(grid);
-        // A scheduled sample can arrive between applying an activation and syncing its feed.
-        // The pending sync drops the sample if the network is switched off.
-        if (state == null || !state.hasEnabledOrder()
-            || state.availability == Availability.SWITCHED_OFF && !state.pending) return;
+        if (state == null || !state.hasEnabledOrder()) return;
+        // A viewer or history can sample a newly enabled grid before the next availability sweep.
+        if (state.availability == Availability.SWITCHED_OFF) {
+            GridPersistentData data = identities.getPersistentData(grid);
+            if (data == null || !settings.get().enabled
+                || !data.getSettings()
+                    .isStandingOrdersEnabled())
+                return;
+        }
         // Discovering the new grid here must retire old plans without discarding this fresh observation.
         if (state.bind(source)) state.discardPlans = true;
         // The coordinator may detach its capture during a short outage while this baseline is still usable.
@@ -455,7 +460,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         if (!grid.hasEnabledOrder() || settings == null || next == Availability.SWITCHED_OFF) {
             wake |= grid.baseline != null;
             grid.stopStockFeed();
-        } else if (next == Availability.ACTIVE && grid.baseline == null) {
+        } else if (grid.baseline == null) {
             grid.refreshRequested = true;
         }
         if (!wake) return;
@@ -731,6 +736,9 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         // Only a scaled target requires a smaller plan when its positive deficit shrinks.
         if (plan == null || action.amount() instanceof AmountPolicy.FillToRatio && order.plannedAmount > amount) {
             beginCalculation(order, grid, baseline, definition, live, crafting, resource, amount, now);
+        } else if (coordinator.stockTopologyChanged(grid.key)) {
+            // An earlier submission in this tick may have reset storage since the grid was synced.
+            syncGrid(grid, now);
         } else {
             submit(order, definition, live, crafting, plan, cpus, now);
         }
