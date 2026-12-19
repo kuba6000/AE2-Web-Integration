@@ -129,20 +129,10 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
     public void tick(@NotNull IAE ae, long nowMillis) {
         if (nowMillis >= nextViewerRefresh) {
             nextViewerRefresh = nowMillis + DISCOVERY_MILLIS;
+            // A subscription belongs to its current capture. Discovery retires it when the capture changes.
             for (StableKey key : terminals.viewedGrids(nowMillis)) {
-                IAEGrid grid = identities.getGrid(key);
-                Binding existing = bindings.get(key);
-                if (grid == null || backingOff(existing, nowMillis)) continue;
-                long started = System.nanoTime();
-                StableKey eligible;
-                try {
-                    eligible = identities.getUsableKey(grid);
-                } catch (RuntimeException failure) {
-                    if (existing != null) failed(existing, failure, nowMillis, started);
-                    else discoveryFailed(failure, nowMillis, started);
-                    continue;
-                }
-                if (eligible != null) bind(eligible, grid, nowMillis, true);
+                Binding binding = bindings.get(key);
+                if (binding != null && !backingOff(binding, nowMillis)) activate(binding, nowMillis);
             }
         }
         if (nowMillis >= nextDiscovery) {

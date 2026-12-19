@@ -644,8 +644,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("deferred-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710109, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
-        GridSettingsData settings = GRID_IDENTITIES.getPersistentData(key)
-            .getSettings();
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
+        assertNotNull(data);
+        GridSettingsData settings = data.getSettings();
         settings.setStockSampleIntervalSeconds(60);
         RecordingStockListener listener = new RecordingStockListener();
         try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);
@@ -1567,6 +1568,8 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 summary.resources()
                     .get(iron.web$getKey())
                     .stockChange());
+            AuthSession login = new AuthSession(WebPrincipal.admin(), Long.MAX_VALUE);
+            assertNotNull(terminals.reserve(key, login, false, null, null, 301000));
             configuration.getSettings()
                 .setStorageTracked(false);
             int reads = grid.storageReads;

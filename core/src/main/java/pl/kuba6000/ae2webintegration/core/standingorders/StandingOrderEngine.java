@@ -643,7 +643,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             order.setStatus(StandingOrderStatus.UNAVAILABLE, order.unsupported, now);
             return;
         }
-        if (grid.syncedEpoch != epoch) syncGrid(grid, now);
+        // An earlier submission can reset storage in the same tick, invalidating even a completed simulation.
+        if (grid.syncedEpoch != epoch || grid.baseline != null && coordinator.stockTopologyChanged(grid.key)) {
+            syncGrid(grid, now);
+        }
         if (!completeCalculation(order, grid, definition, now)) return;
         IAEGrid live = grid.activeGrid();
         if (live == null) {
@@ -736,9 +739,6 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         // Only a scaled target requires a smaller plan when its positive deficit shrinks.
         if (plan == null || action.amount() instanceof AmountPolicy.FillToRatio && order.plannedAmount > amount) {
             beginCalculation(order, grid, baseline, definition, live, crafting, resource, amount, now);
-        } else if (coordinator.stockTopologyChanged(grid.key)) {
-            // An earlier submission in this tick may have reset storage since the grid was synced.
-            syncGrid(grid, now);
         } else {
             submit(order, definition, live, crafting, plan, cpus, now);
         }

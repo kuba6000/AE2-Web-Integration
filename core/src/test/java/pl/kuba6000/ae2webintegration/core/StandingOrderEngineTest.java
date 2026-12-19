@@ -1102,23 +1102,29 @@ class StandingOrderEngineTest extends GridTestScope {
 
     @Test
     void aResetDuringSubmissionInvalidatesOtherPlansReadyInTheSameTick() {
-        for (String id : new String[] { "so-plastic", "so-copper" }) {
+        List<StableKey> orders = new ArrayList<>();
+        for (String id : new String[] { "so-plastic", "so-copper", "so-iron" }) {
             grid.addCpu();
             grid.stock(id, 100);
             grid.craftable(id);
-            post(id, below(id, 1000), fixed(id, 64));
+            orders.add(post(id, below(id, 1000), fixed(id, 64)));
         }
         tick(0);
         tick(1000);
-        assertEquals(2, grid.calculations.size());
-        for (OrderGrid.Calculation calculation : grid.calculations) calculation.future.complete(new FakeJob(false));
+        assertEquals(3, grid.calculations.size());
+        grid.calculations.get(0).future.complete(new FakeJob(false));
+        grid.calculations.get(1).future.complete(new FakeJob(true));
+        grid.calculations.get(2).future.complete(new FakeJob(false));
         grid.onSubmit = () -> {
-            grid.stock("so-copper", 5000);
+            grid.stock("so-iron", 5000);
             grid.invalidateTopology();
         };
         tick(50);
         assertEquals(1, grid.submissions.size(), "The other plan used a superseded baseline");
         assertEquals(1, grid.storageReads, "The topology check does not read stock during submission");
+        tick(50);
+        assertEquals(CALCULATING, status(orders.get(1)), "An obsolete simulation must not start a retry delay");
+        assertEquals(IDLE, status(orders.get(2)));
     }
 
     @Test
