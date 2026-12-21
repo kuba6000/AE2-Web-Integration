@@ -32,6 +32,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            core/package-lock.json
+            core/tools/ui-tests/package-lock.json
 
       - name: Install frontend build tools
         run: npm ci
@@ -60,6 +64,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: core/package-lock.json
 
       - name: Check frontend formatting, lint and types
         run: |
@@ -86,6 +92,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
       - name: Grant execute permission for gradlew
         working-directory: .
@@ -123,6 +130,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: core/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -132,6 +141,8 @@ jobs:
             21
             25
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - run: chmod +x gradlew
       - run: ./gradlew --build-cache --stacktrace :${{ matrix.directory }}:build
       - uses: actions/upload-artifact@v4
