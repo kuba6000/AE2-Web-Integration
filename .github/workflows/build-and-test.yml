@@ -6,9 +6,12 @@ on:
   push:
     branches: [core, master, main]
   workflow_dispatch:
+  # Keep the default branch caches available between merges, before seven idle days elapse.
+  schedule:
+    - cron: '23 4 * * 1,4'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -32,6 +35,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            core/package-lock.json
+            core/tools/ui-tests/package-lock.json
 
       - name: Install frontend build tools
         run: npm ci
@@ -60,6 +67,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: core/package-lock.json
 
       - name: Check frontend formatting, lint and types
         run: |
@@ -86,6 +95,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
       - name: Grant execute permission for gradlew
         working-directory: .
@@ -104,6 +114,7 @@ jobs:
         run: ./gradlew :core:generateApiDocs -PapiDocumentationVersion=${{ github.sha }}
 
       - name: Upload API specification
+        if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: openapi
@@ -123,6 +134,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: core/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -132,9 +145,12 @@ jobs:
             21
             25
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - run: chmod +x gradlew
       - run: ./gradlew --build-cache --stacktrace :${{ matrix.directory }}:build
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: ${{ matrix.directory }}-jars
           path: ${{ matrix.directory }}/build/libs/
