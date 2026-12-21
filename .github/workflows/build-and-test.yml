@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   # Keep the default branch caches available between merges, before seven idle days elapse.
   schedule:
-    - cron: '23 4 * * 1,4'
+    - cron: "23 4 * * 1,4"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
