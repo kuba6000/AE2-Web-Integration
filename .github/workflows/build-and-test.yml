@@ -6,12 +6,9 @@ on:
   push:
     branches: [core, master, main]
   workflow_dispatch:
-  # Keep the default branch caches available between merges, before seven idle days elapse.
-  schedule:
-    - cron: "23 4 * * 1,4"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -114,7 +111,6 @@ jobs:
         run: ./gradlew :core:generateApiDocs -PapiDocumentationVersion=${{ github.sha }}
 
       - name: Upload API specification
-        if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: openapi
@@ -150,7 +146,6 @@ jobs:
       - run: chmod +x gradlew
       - run: ./gradlew --build-cache --stacktrace :${{ matrix.directory }}:build
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'schedule'
         with:
           name: ${{ matrix.directory }}-jars
           path: ${{ matrix.directory }}/build/libs/
