@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -475,6 +476,80 @@ class StandingOrderEngineTest extends GridTestScope {
         tick(1000);
         assertSame(selected, grid.submissions.get(0).target);
         assertEquals(CraftingSource.PLAYER, grid.submissions.get(0).source);
+    }
+
+    // ----- Waiting for a CPU -----
+
+    @ParameterizedTest
+    @ValueSource(longs = { 10_000, 150_000 })
+    void ordersWithAPermanentDeficitShareOneCpuEvenly(long jobMillis) {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        long[] endsAt = { 0 };
+        grid.onSubmit = () -> {
+            cpu.craft(
+                CraftingRequesterContext.resolve(null)
+                    .orderName());
+            endsAt[0] = now + jobMillis;
+        };
+        for (int index = 0; index < 3; index++) postDeficit("so-part-" + index);
+        for (int second = 0; second < 1800; second++) {
+            // Calculations take up to three seconds.
+            if (second % 3 == 0) {
+                for (OrderGrid.Calculation calculation : grid.calculations)
+                    calculation.future.complete(new FakeJob(false));
+            }
+            if (cpu.busy && now >= endsAt[0]) end(cpu);
+            tick(1000);
+        }
+        Map<String, Integer> submitted = new HashMap<>();
+        for (OrderGrid.Submission submission : grid.submissions)
+            submitted.merge(submission.requester.orderName(), 1, Integer::sum);
+        assertEquals(3, submitted.size(), submitted::toString);
+        int most = Collections.max(submitted.values());
+        assertTrue(most >= 3, submitted::toString);
+        assertTrue(most - Collections.min(submitted.values()) <= 1, submitted::toString);
+    }
+
+    @Test
+    void aStockSampleOffersTheCpuFirstToTheOrderThatDidNotJustUseIt() {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        grid.onSubmit = () -> cpu.craft(
+            CraftingRequesterContext.resolve(null)
+                .orderName());
+        postDeficit("so-early");
+        postDeficit("so-late");
+        grid.stock("so-late", 5000);
+        for (int sample = 0; sample < 2; sample++) {
+            tick(60_000);
+            tick(1000);
+            for (OrderGrid.Calculation calculation : grid.calculations) calculation.future.complete(new FakeJob(false));
+            tick(1000);
+            if (sample == 0) {
+                assertEquals(1, grid.submissions.size());
+                end(cpu);
+                tick(50);
+                grid.stock("so-late", 100);
+            }
+        }
+        assertEquals("so-late", grid.submissions.get(1).requester.orderName());
+    }
+
+    @Test
+    void aJobOfSomebodyElseThatEndsWakesTheOrdersWaitingForItsCpu() {
+        OrderGrid.Cpu cpu = grid.addCpu();
+        cpu.craft("so-circuit");
+        StableKey order = postDeficit("so-plastic");
+        tick(0);
+        tick(1000);
+        assertEquals(WAITING_FOR_CPU, status(order));
+        int storageReads = grid.storageReads;
+        int cpuReads = grid.cpuReads;
+        tick(50);
+        assertEquals(cpuReads, grid.cpuReads, "Waiting costs nothing while the CPU stays occupied");
+        end(cpu);
+        tick(50);
+        assertEquals(CALCULATING, status(order));
+        assertEquals(storageReads, grid.storageReads);
     }
 
     // ----- Failures and backoff -----
@@ -2755,6 +2830,19 @@ class StandingOrderEngineTest extends GridTestScope {
 
     private static CraftAction fixed(String id, long batch) {
         return new CraftAction(key(id), new AmountPolicy.Fixed(batch), PLAIN, CpuTarget.any());
+    }
+
+    /** An order whose stock never reaches its target. */
+    private StableKey postDeficit(String id) {
+        grid.stock(id, 100);
+        grid.craftable(id);
+        return post(id, below(id, 1000), fixed(id, 64));
+    }
+
+    /** Native completion is reported while the CPU still exposes its output. */
+    private void end(OrderGrid.Cpu cpu) {
+        engine.jobEnded(grid, cpu);
+        cpu.finish();
     }
 
     private StableKey post(String name, Condition trigger, CraftAction action) {

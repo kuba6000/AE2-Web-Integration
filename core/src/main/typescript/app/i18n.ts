@@ -123,7 +123,7 @@ const translations: Dictionaries = {
         standingOrderCpuMachine: 'Any CPU accepting machine jobs',
         standingOrderCpuPlayer: 'Any CPU accepting player jobs',
         standingOrderCpuModeHelp:
-            'New orders use CPUs that accept machine jobs. CPUs that accept both kinds of jobs are eligible for either choice. A specific CPU must accept player jobs.',
+            'New orders use CPUs that accept machine jobs. CPUs that accept both kinds of jobs are eligible for either choice. A specific CPU must accept player jobs. To keep CPUs free for players, add the “Idle CPUs accepting player jobs” condition.',
         standingOrderConditionAmount: 'Amount',
         standingOrderConditionCpuCount: 'CPUs',
         standingOrderComparison: 'Comparison',
@@ -148,7 +148,8 @@ const translations: Dictionaries = {
         standingOrderCpu: 'Crafting CPU',
         standingOrderCpuAny: 'Any CPU',
         standingOrderCpuMissing: 'Unavailable CPU',
-        standingOrderCpuHelp: 'Let the network choose a free CPU or select a specific one.',
+        standingOrderCpuHelp:
+            'Let the network choose a free CPU or select a specific one. To keep CPUs free for players, add the “Idle CPUs accepting player jobs” condition.',
         standingOrderOptions: 'Crafting options',
         standingOrderCooldown: 'Cooldown (seconds)',
         standingOrderCooldownHelp:
@@ -733,7 +734,7 @@ const translations: Dictionaries = {
         standingOrderCpuMachine: 'Dowolny CPU przyjmujący zadania maszyn',
         standingOrderCpuPlayer: 'Dowolny CPU przyjmujący zadania graczy',
         standingOrderCpuModeHelp:
-            'Nowe zlecenia domyślnie korzystają z CPU przyjmujących zadania maszyn. CPU przyjmujące oba rodzaje zadań pasują do obu opcji. Wskazany CPU musi przyjmować zadania graczy.',
+            'Nowe zlecenia domyślnie korzystają z CPU przyjmujących zadania maszyn. CPU przyjmujące oba rodzaje zadań pasują do obu opcji. Wskazany CPU musi przyjmować zadania graczy. Aby zostawić wolne CPU dla graczy, dodaj warunek „Wolne CPU przyjmujące zadania graczy”.',
         standingOrderConditionAmount: 'Ilość',
         standingOrderConditionCpuCount: 'CPU',
         standingOrderComparison: 'Porównanie',
@@ -758,7 +759,8 @@ const translations: Dictionaries = {
         standingOrderCpu: 'CPU do wytwarzania',
         standingOrderCpuAny: 'Dowolny CPU',
         standingOrderCpuMissing: 'CPU niedostępny',
-        standingOrderCpuHelp: 'Pozwól sieci wybrać wolny CPU lub wskaż konkretny CPU.',
+        standingOrderCpuHelp:
+            'Pozwól sieci wybrać wolny CPU lub wskaż konkretny CPU. Aby zostawić wolne CPU dla graczy, dodaj warunek „Wolne CPU przyjmujące zadania graczy”.',
         standingOrderOptions: 'Opcje wytwarzania',
         standingOrderCooldown: 'Przerwa (sekundy)',
         standingOrderCooldownHelp:

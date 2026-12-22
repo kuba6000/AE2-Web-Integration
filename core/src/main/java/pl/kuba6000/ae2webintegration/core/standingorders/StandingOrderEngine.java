@@ -244,7 +244,10 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
         state.pending = true;
     }
 
-    /** Native completion/cancellation can fire before AE2 clears the CPU. Check its followers on the server tick. */
+    /**
+     * Native completion/cancellation can fire before AE2 clears the CPU. Check its followers and the orders waiting for
+     * any CPU on the server tick.
+     */
     public void jobEnded(@Nullable IAEGrid live, @NotNull ICraftingCPUCluster cpu) {
         if (live == null || grids.isEmpty()) return;
         GridState grid = grids.get(identities.getBoundKey(live));
@@ -264,6 +267,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             grid.finishedOutputs.add(output);
         }
         for (StandingOrderState order : grid.orders) {
+            if (order.enabled() && order.waitingForCpu()) enqueue(order);
             ActiveCraft active = order.activeCraft();
             if (active == null || order.definition == null) continue;
             // Detach even while every order is disabled. The same CPU may be reused for another job.
@@ -895,6 +899,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             LOG.warn("Cannot identify the CPU for standing order {}", order.key, unavailable);
         }
         order.submitted(new ActiveCraft(executor, link, now), now);
+        grids.get(order.grid)
+            .moveToEnd(order);
     }
 
     private boolean waitForExistingCraft(StandingOrderState order, StandingOrderCpuView cpus, StableKey resource,
@@ -1026,6 +1032,7 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private static final class GridState implements IIdentityHolder {
 
         private final StableKey key;
+        /** Orders woken together compete for CPUs in this sequence. Starting a craft moves an order to the end. */
         private final List<StandingOrderState> orders = new ArrayList<>();
         private final Set<StandingOrderState> waitingCalculations = new LinkedHashSet<>();
         private final Set<StableKey> referenced = new HashSet<>();
@@ -1058,6 +1065,11 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
             boolean replaced = seen != null;
             seen = new WeakReference<>(live);
             return replaced;
+        }
+
+        private void moveToEnd(StandingOrderState order) {
+            orders.remove(order);
+            orders.add(order);
         }
 
         private boolean hasEnabledOrder() {

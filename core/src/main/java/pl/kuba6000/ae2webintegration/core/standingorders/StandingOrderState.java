@@ -192,6 +192,10 @@ final class StandingOrderState {
         return status == StandingOrderStatus.QUEUED;
     }
 
+    boolean waitingForCpu() {
+        return status == StandingOrderStatus.WAITING_FOR_CPU;
+    }
+
     void waitForStock(StandingOrderReason reason, long now) {
         setStatus(StandingOrderStatus.WAITING_FOR_STOCK, Cause.of(reason), now);
     }
