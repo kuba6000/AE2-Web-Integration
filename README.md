@@ -228,6 +228,24 @@ Flow also records the number of accepted input and output operations. Recent sum
 approximate rate per second when the measured interval is complete. One transfer of 64 items counts
 as one operation; these counts describe network transfers, not individual machine recipes.
 
+To attribute transfers to machines, enable **Record which devices initiate transfers** alongside
+input/output tracking in the network settings. This option is off by default. In **Tracking**, select
+**Devices** to rank known initiators by operation count. Select a device to browse its resources,
+or **Known initiators** on a resource to compare quantities. Stock and history charts cover the
+whole network. Player actions, unknown sources and transfers beyond the detail budget can contribute
+to network totals without a device entry.
+
+Each device is identified within its network by dimension, block position, side and type.
+Renaming a device updates its name on the next observed transfer, including for past entries.
+Replacing a device with the same type at the same location and side reuses that history.
+This identifies the AE2 device that initiated the operation. For example, a hopper feeding an ME
+Interface appears under the interface. No adjacent machine scan is needed.
+
+Device details share the input/output interval and expire with their parent flow. The independent
+`resource_history.device_history_max_rows_per_grid` limit defaults to 1,000,000 detail rows per
+network. Each active device and resource pair adds one row per interval. Reaching the limit drops
+older details while preserving network totals.
+
 History is stored in an embedded SQLite database at `ae2webintegration/grids.sqlite` in the world directory.
 No database installation is needed. Server startup fails if the database cannot be initialized.
 The defaults retain up to 7 days and 250,000 records per network;

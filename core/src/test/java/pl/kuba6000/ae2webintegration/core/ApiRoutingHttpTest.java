@@ -51,6 +51,7 @@ import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
+import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
 import pl.kuba6000.ae2webintegration.core.http.ApiRouter;
 import pl.kuba6000.ae2webintegration.core.http.IResponseBody;
 import pl.kuba6000.ae2webintegration.core.http.contract.Authentication;
@@ -849,6 +850,41 @@ class ApiRoutingHttpTest extends GridTestScope {
                 .getAsBoolean());
         assertTrue(
             current.get("isTracked")
+                .getAsBoolean());
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void deviceFlowOptInPersistsIndependentlyWhileFlowIsPaused() throws Exception {
+        grid = TestGridFixtures.grid(1);
+        StableKey key = GRID_IDENTITIES.getKey(grid);
+        assertNotNull(key);
+        String path = "/api/grids/" + key + "/settings";
+        String headers = "Authorization: Bearer valid\r\nContent-Type: application/json\r\n";
+        JsonObject initial = request("GET", path, headers, "").json()
+            .getAsJsonObject("data");
+        assertFalse(
+            initial.get("deviceFlowTracked")
+                .getAsBoolean());
+        assertEquals(HTTP_BAD_REQUEST, request("PATCH", path, headers, "{\"deviceFlowTracked\":null}").status());
+        assertEquals(HTTP_OK, request("PATCH", path, headers, "{\"deviceFlowTracked\":true}").status());
+        Path file = gridSave.toPath()
+            .resolve("ae2webintegration/grid-identities.json");
+        GridPersistentData restored = worlds.registry(file.toFile())
+            .getPersistentData(key);
+        assertNotNull(restored);
+        GridSettingsData settings = restored.getSettings();
+        assertFalse(settings.isFlowTracked());
+        assertTrue(settings.isDeviceFlowTracked());
+        assertFalse(settings.isDefault());
+        assertTrue(
+            settings.copy()
+                .isDeviceFlowTracked());
+        assertEquals(HTTP_OK, request("PATCH", path, headers, "{\"isFlowTracked\":true}").status());
+        JsonObject paused = request("PATCH", path, headers, "{\"isFlowTracked\":false}").json()
+            .getAsJsonObject("data");
+        assertTrue(
+            paused.get("deviceFlowTracked")
                 .getAsBoolean());
     }
 

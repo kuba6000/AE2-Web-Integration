@@ -234,6 +234,7 @@ const translations: Dictionaries = {
 
         recordResourceHistory: 'Record stock history',
         recordFlowHistory: 'Record network input/output',
+        deviceFlowTracked: 'Record which devices initiate transfers (requires input/output tracking)',
         resourceHistoryBaseline: 'Earlier stock measurement: {quantity} · {time}',
         stockSampleInterval: 'Storage sampling interval',
         flowFlushInterval: 'Flow history interval',
@@ -245,7 +246,8 @@ const translations: Dictionaries = {
         historyOlder: 'Older craftings',
         craftingHistoryRetention: 'Crafting history retention',
         craftingHistoryRetentionCap: 'The {count}-job network limit may shorten retention.',
-        historyRetentionCap: 'The {count}-record network limit may shorten retention.',
+        historyRetentionCap:
+            'Network limits may shorten retention ({count} stock and flow records, {devices} device records).',
         historySettingInvalid: 'Enter a whole number within the server limits.',
         resourceHistoryFlowObservation: 'Input/output interval recorded',
         resourceHistory: 'Resource history',
@@ -851,6 +853,7 @@ const translations: Dictionaries = {
 
         recordResourceHistory: 'Zapisuj historię stanu magazynu',
         recordFlowHistory: 'Zapisuj wejścia i wyjścia z sieci',
+        deviceFlowTracked: 'Zapisuj urządzenia inicjujące transfery (wymaga zapisu wejść i wyjść)',
         resourceHistoryBaseline: 'Wcześniejszy pomiar ilości: {quantity} · {time}',
         stockSampleInterval: 'Odstęp między pomiarami magazynu',
         flowFlushInterval: 'Odstęp zapisu przepływu',
@@ -862,7 +865,8 @@ const translations: Dictionaries = {
         historyOlder: 'Starsze craftingi',
         craftingHistoryRetention: 'Przechowywanie historii craftingów',
         craftingHistoryRetentionCap: 'Limit {count} craftingów na sieć może skrócić ten okres.',
-        historyRetentionCap: 'Limit {count} rekordów na sieć może skrócić ten okres.',
+        historyRetentionCap:
+            'Limity na sieć mogą skrócić ten okres ({count} wpisów stanu i przepływu, {devices} wpisów urządzeń).',
         historySettingInvalid: 'Podaj liczbę całkowitą w zakresie ustawionym przez serwer.',
         resourceHistoryFlowObservation: 'Zapisano przedział wejść i wyjść',
         resourceHistory: 'Historia zasobu',

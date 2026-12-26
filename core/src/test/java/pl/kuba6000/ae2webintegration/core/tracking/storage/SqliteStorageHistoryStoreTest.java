@@ -7,6 +7,8 @@ import static pl.kuba6000.ae2webintegration.core.tracking.storage.StorageHistory
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -20,10 +22,154 @@ import org.junit.jupiter.api.io.TempDir;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @Tag(SQLITE)
 class SqliteStorageHistoryStoreTest {
+
+    @Test
+    void deviceDetailsShareFlowAndUseTheLatestNameAcrossResourcesIncludingRemoval() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey item = StableKey.random();
+        StableKey other = StableKey.random();
+        long now = System.currentTimeMillis();
+        FlowDevice.Transfer newest = transfer(1, "Newest", 3);
+        FlowDevice.Transfer earlier = transfer(1, "Earlier", 1);
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    flow(item, now, newest, transfer(2, "Second", 2)),
+                    stock(item, now, 7),
+                    flow(other, now, earlier)));
+        }
+        try (WorldDatabase database = new WorldDatabase(
+            directory.resolve("database/history"),
+            new ConfigSettings.ResourceHistory())) {
+            assertEquals("Newest", scalar(database, "SELECT name FROM history_devices WHERE x = 1"));
+            assertEquals("2", scalar(database, "SELECT count(DISTINCT flow_id) FROM history_flow_devices"));
+            assertEquals("2", scalar(database, "SELECT count(*) FROM history_devices"));
+            assertEquals(
+                "3:6:9:12",
+                scalar(
+                    database,
+                    "SELECT sum(incoming) || ':' || sum(outgoing) || ':' || sum(ins) || ':' || sum(outs) FROM history_flow_devices"));
+            SqliteStorageHistoryStore store = new SqliteStorageHistoryStore(database);
+            store.append(
+                grid,
+                Collections.emptyMap(),
+                Collections.singletonList(flow(item, now + 1, transfer(1, null, 4))));
+            assertEquals("1", scalar(database, "SELECT name IS NULL FROM history_devices WHERE x = 1"));
+            assertEquals("2", scalar(database, "SELECT count(*) FROM history_devices"));
+        }
+    }
+
+    @Test
+    void detailBudgetDropsWholeOldestFlowsAndParentPruningReleasesTheLastDevice() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey item = StableKey.random();
+        long now = System.currentTimeMillis();
+        FlowDevice.Transfer shared = transfer(1, "Shared", 1);
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    flow(item, now + 1, shared),
+                    flow(item, now, transfer(1, "Stale", 5), transfer(2, null, 2))));
+        }
+        ConfigSettings.ResourceHistory policy = new ConfigSettings.ResourceHistory();
+        policy.historyMaxRowsPerGrid = 2;
+        policy.deviceHistoryMaxRowsPerGrid = 2;
+        try (WorldDatabase database = new WorldDatabase(directory.resolve("database/history"), policy)) {
+            SqliteStorageHistoryStore store = new SqliteStorageHistoryStore(database);
+            store.initialize();
+            assertEquals("1", scalar(database, "SELECT count(*) FROM history_flow_devices"));
+            assertEquals("Shared", scalar(database, "SELECT name FROM history_devices"));
+            assertEquals(
+                2,
+                store.read(grid, item, now, 10)
+                    .points()
+                    .size());
+            store.append(grid, Collections.emptyMap(), Arrays.asList(stock(item, now + 2, 1), stock(item, now + 3, 2)));
+            assertEquals("0", scalar(database, "SELECT count(*) FROM history_flow_devices"));
+            assertEquals("0", scalar(database, "SELECT count(*) FROM history_devices"));
+            assertEquals("0", scalar(database, "SELECT device_row_count FROM grids"));
+        }
+    }
+
+    @Test
+    void lateFlowRewindsTheDetailPruneBoundaryWithoutTouchingAnotherGrid() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey other = StableKey.random();
+        StableKey item = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(store, other, Collections.singletonList(flow(item, now - 2, transfer(1, "Other", 1))));
+            append(
+                store,
+                grid,
+                Arrays.asList(flow(item, now, transfer(2, null, 2)), flow(item, now + 1, transfer(1, "Kept", 3))));
+        }
+        ConfigSettings.ResourceHistory policy = new ConfigSettings.ResourceHistory();
+        policy.deviceHistoryMaxRowsPerGrid = 1;
+        try (WorldDatabase database = new WorldDatabase(directory.resolve("database/history"), policy)) {
+            SqliteStorageHistoryStore store = new SqliteStorageHistoryStore(database);
+            store.append(
+                grid,
+                Collections.emptyMap(),
+                Collections.singletonList(flow(item, now - 1, transfer(3, "Late", 4))));
+            assertEquals("2", scalar(database, "SELECT count(*) FROM history_flow_devices"));
+            assertEquals(
+                "2",
+                scalar(database, "SELECT count(*) FROM history_devices WHERE x = 1 AND name IN ('Kept', 'Other')"));
+            assertEquals(
+                3,
+                store.read(grid, item, now - 1, 10)
+                    .points()
+                    .size());
+        }
+    }
+
+    private static String scalar(WorldDatabase database, String query) throws IOException {
+        return database.read(db -> {
+            try (Statement sql = db.createStatement(); ResultSet rows = sql.executeQuery(query)) {
+                assertTrue(rows.next());
+                String value = rows.getString(1);
+                assertFalse(rows.next());
+                return value;
+            }
+        });
+    }
+
+    private static FlowDevice.Transfer transfer(int x, String name, long sequence) {
+        return new FlowDevice.Transfer(
+            new FlowDevice("test", x, 2, 3, "north", "test:bus"),
+            name,
+            1,
+            2,
+            3,
+            4,
+            sequence);
+    }
+
+    private static StorageHistoryPoint flow(StableKey item, long time, FlowDevice.Transfer... transfers) {
+        long count = transfers.length;
+        return new StorageHistoryPoint(
+            time,
+            1,
+            StorageHistoryPoint.Kind.FLOW,
+            item,
+            0,
+            count,
+            2 * count,
+            3 * count,
+            4 * count,
+            time - 1000,
+            Arrays.asList(transfers));
+    }
 
     @Test
     void startupMaintenanceDeletesOnlyFlowsExpiredByTheirOwnGridPolicy() throws Exception {

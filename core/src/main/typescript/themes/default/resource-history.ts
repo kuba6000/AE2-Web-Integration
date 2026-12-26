@@ -54,7 +54,8 @@ export function createResourceHistoryView(
     const reset = element('button');
     reset.type = 'button';
     reset.hidden = !full;
-    toolbar.append(rangeLabel, modeLabel, reset);
+    const devices = element('a');
+    toolbar.append(rangeLabel, modeLabel, reset, devices);
     const status = element('p', '', 'hint');
     status.role = 'status';
     const chartHost = element('div', '', 'tracking-chart');
@@ -123,6 +124,25 @@ export function createResourceHistoryView(
         back.hidden = !full;
         const catalog =
             state.route.view === 'tracking' && state.route.itemKey !== null ? state.route.catalog : undefined;
+        if (full && itemKey) {
+            const minutes = history.rangeMillis / 60000;
+            devices.textContent =
+                locale.t('trackingInitiators') + (minutes > 1440 ? ' (' + locale.duration(86400000) + ')' : '');
+            devices.href = trackingCatalogHref(state.route.gridKey!, {
+                devices: true,
+                resourceKey: itemKey,
+                scopeLabel: resource?.displayName,
+                minutes: minutes === 15 || minutes === 60 ? minutes : 1440,
+                until: history.status === 'ready' ? history.until : null,
+                back: trackingHref(
+                    state.route.gridKey!,
+                    itemKey,
+                    catalog,
+                    catalog && catalog.minutes === minutes ? undefined : history.rangeMillis
+                )
+            });
+            if (catalog?.deviceId) heading.textContent = locale.t('trackingGridHistory');
+        }
         back.textContent = `← ${catalog ? locale.t('trackingTab') : locale.common('terminal')}`;
         back.href = catalog
             ? trackingCatalogHref(state.route.gridKey!, catalog)

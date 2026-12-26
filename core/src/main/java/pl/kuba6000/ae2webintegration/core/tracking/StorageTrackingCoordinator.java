@@ -283,7 +283,9 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         boolean stock = configuration != null && configuration.isStorageTracked();
         boolean flow = configuration != null && configuration.isFlowTracked();
         Binding binding = bindings.get(key);
+        boolean devices = flow && configuration.isDeviceFlowTracked();
         boolean replace = binding == null || binding.grid.get() != grid
+            || binding.capture.tracksDevices() != devices
             || binding.history.stock != stock
             || binding.history.flow != flow;
         // A replaced capture retires its live topic. Only a current viewer can activate the new one.
@@ -307,7 +309,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 key,
                 id,
                 grid,
-                new StorageCapture(grid, settings.maxResourcesPerGrid, flow),
+                new StorageCapture(grid, settings.maxResourcesPerGrid, flow, devices),
                 new StorageHistoryListener(key, id, service, recent, stock, flow, nowMillis));
             Retained schedule = retained.remove(key);
             if (schedule != null) {
@@ -402,7 +404,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     Collections.emptyList());
             }
             if (active) terminals.observed(binding.key, binding.generation, observation);
-            binding.history.observed(observation, stock, active, terminals);
+            binding.history.observed(observation, stock, active, terminals, binding.capture);
             if (observation.stockObserved()) binding.nextViewerRead = nowMillis + settings.activeIntervalMillis;
             binding.lastFailure = null;
             // Last, so that nothing a listener does can affect this tick's own bookkeeping.
@@ -475,6 +477,8 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             try {
                 observation = binding.capture.flushFlow(nowMillis);
             } catch (RuntimeException failure) {
+                // Details include undrained transfers that are absent from the surviving interval.
+                binding.capture.detachDevices();
                 LOG.warn("Pending flow could not be captured for network {}", binding.key, failure);
                 // Already detached amounts survive even when final native metadata cannot be read.
                 observation = new StorageObservation(
@@ -487,7 +491,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     Collections.emptyMap(),
                     Collections.emptyList());
             }
-            binding.history.flushOnDetach(observation);
+            binding.history.flushOnDetach(observation, binding.capture);
         }
         IAEGrid grid = binding.grid.get();
         if (grid != null) {

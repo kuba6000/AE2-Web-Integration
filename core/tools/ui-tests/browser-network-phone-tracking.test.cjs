@@ -1444,6 +1444,7 @@ test('network history sliders use server policy and save exact independent value
             limits: {
                 stockSampleIntervalSeconds: { min: 5, max: 900, defaultValue: 120 },
                 historyMaxRowsPerGrid: 250000,
+                deviceHistoryMaxRowsPerGrid: 1000000,
                 flowFlushIntervalSeconds: { min: 7, max: 120, defaultValue: 60 },
                 historyRetentionDays: { min: 2, max: 45, defaultValue: 14 }
             }
@@ -1574,6 +1575,40 @@ test('history policy drafts survive navigation and stricter limits without leaki
         1,
         'Uncertain edits are never replayed'
     );
+});
+
+test('device history opt-in survives pausing network flow', async (t) => {
+    const { page, options, base } = await fixture(t);
+    await page.goto(`${base}#/grids/${gridA}/settings`);
+    const flow = page.locator('#network-flow-tracking');
+    const devices = page.locator('#network-device-flow-tracking');
+    const save = page.getByRole('button', { name: 'Save settings', exact: true });
+    await page.waitForFunction(() => document.querySelector('#network-flow-tracking')?.disabled === false);
+    assert.equal(await devices.isDisabled(), true);
+    assert.equal(await devices.isChecked(), false);
+    await flow.check();
+    await save.click();
+    await page.waitForFunction(() => document.querySelector('#network-device-flow-tracking')?.disabled === false);
+    assert.equal(options.settings[gridA].deviceFlowTracked, false);
+    await devices.check();
+    await save.click();
+    await page.waitForFunction(() => document.querySelector('#network-flow-tracking')?.disabled === false);
+    assert.equal(options.settings[gridA].deviceFlowTracked, true);
+    assert.equal(options.settings[gridB].deviceFlowTracked, false);
+    await flow.uncheck();
+    assert.equal(await devices.isDisabled(), true);
+    await save.click();
+    await page.waitForFunction(() => document.querySelector('#network-flow-tracking')?.disabled === false);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#network-flow-tracking')?.disabled === false);
+    assert.equal(await flow.isChecked(), false);
+    assert.equal(await devices.isChecked(), true);
+    assert.equal(await devices.isDisabled(), true);
+    await flow.check();
+    await devices.uncheck();
+    await save.click();
+    await page.waitForFunction(() => document.querySelector('#network-flow-tracking')?.disabled === false);
+    assert.equal(options.settings[gridA].deviceFlowTracked, false);
 });
 
 test('resource tracking is independent of CPU history and renders exact flow counts', async (t) => {

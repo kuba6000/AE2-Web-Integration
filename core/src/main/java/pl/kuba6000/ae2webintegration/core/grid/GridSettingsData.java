@@ -20,6 +20,8 @@ public final class GridSettingsData {
     private boolean isStorageTracked;
     /** Whether this grid records accepted resource input/output history. */
     private boolean isFlowTracked;
+    /** Stored preference for recording initiating devices while flow tracking is enabled. */
+    private boolean deviceFlowTracked;
     /** Whether this grid's standing orders may run; the global server switch still applies. */
     private boolean standingOrdersEnabled = true;
     /** Seconds between durable stock samples, independent of terminal refreshes. */
@@ -65,6 +67,7 @@ public final class GridSettingsData {
             result.standingOrdersEnabled = standingOrdersEnabled;
             result.isStorageTracked = isStorageTracked;
             result.isFlowTracked = isFlowTracked;
+            result.deviceFlowTracked = deviceFlowTracked;
             result.stockSampleIntervalSeconds = stockSampleIntervalSeconds;
             result.flowFlushIntervalSeconds = flowFlushIntervalSeconds;
             result.historyRetentionDays = historyRetentionDays;
@@ -177,6 +180,20 @@ public final class GridSettingsData {
         }
     }
 
+    public boolean isDeviceFlowTracked() {
+        synchronized (lock) {
+            return deviceFlowTracked;
+        }
+    }
+
+    public void setDeviceFlowTracked(boolean value) {
+        synchronized (lock) {
+            if (deviceFlowTracked == value) return;
+            deviceFlowTracked = value;
+            markDirty.run();
+        }
+    }
+
     public int getStockSampleIntervalSeconds() {
         synchronized (lock) {
             return stockSampleIntervalSeconds;
@@ -257,6 +274,7 @@ public final class GridSettingsData {
                 && standingOrdersEnabled
                 && !isStorageTracked
                 && !isFlowTracked
+                && !deviceFlowTracked
                 && stockSampleIntervalSeconds == policy.stockSampleIntervalSeconds.defaultValue
                 && flowFlushIntervalSeconds == policy.flowFlushIntervalSeconds.defaultValue
                 && historyRetentionDays == policy.historyRetentionDays.defaultValue

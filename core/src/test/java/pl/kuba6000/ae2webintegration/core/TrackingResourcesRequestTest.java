@@ -14,6 +14,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingDevices;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingResources;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -41,6 +42,27 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "BAD_PARAM",
                 request(user, gridKey, "&limit=101").get("status")
                     .getAsString());
+            assertEquals(
+                "NO_PERMISSIONS",
+                devices(stranger, gridKey, "").get("status")
+                    .getAsString());
+            for (String params : Arrays
+                .asList("&after=-1", "&sort=INPUT", "&limit=0", "&minutes=5", "&until=-2", "&itemKey=oops"))
+                assertEquals(
+                    "BAD_PARAM",
+                    devices(user, gridKey, params).get("status")
+                        .getAsString(),
+                    params);
+            for (String params : Arrays.asList("&deviceId=0", "&deviceId=02", "&deviceId=1&type=ITEM&sort=STOCK"))
+                assertEquals(
+                    "BAD_PARAM",
+                    request(user, gridKey, params).get("status")
+                        .getAsString(),
+                    params);
+            assertEquals(
+                0,
+                devices(user, gridKey, "&minutes=15&search=bus&sort=EXTRACTS").getAsJsonArray("data")
+                    .size());
             StorageTrackingService service = CoreEngine.getStorageTracking();
             assertNotNull(service);
             StableKey a = StableKey.random();
@@ -148,6 +170,13 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 !next.has("nextAfter") || next.get("nextAfter")
                     .isJsonNull());
         }
+    }
+
+    private static JsonObject devices(WebPrincipal user, StableKey grid, String params) {
+        GetTrackingDevices request = new GetTrackingDevices();
+        request.handle(TestGridFixtures.context(user, "grid=" + grid + params));
+        return new JsonParser().parse(request.getJSON())
+            .getAsJsonObject();
     }
 
     private static JsonObject request(WebPrincipal user, StableKey grid, String params) {

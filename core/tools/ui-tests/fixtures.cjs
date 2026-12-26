@@ -11,6 +11,7 @@ const gridA = 'AAAAAAAAAAAAAAAAAAAAAA';
 const gridB = 'BBBBBBBBBBBBBBBBBBBBBA';
 const defaultSettingsLimits = {
     historyMaxRowsPerGrid: 250000,
+    deviceHistoryMaxRowsPerGrid: 1000000,
     stockSampleIntervalSeconds: { min: 1, max: 86400, defaultValue: 300 },
     flowFlushIntervalSeconds: { min: 1, max: 86400, defaultValue: 60 },
     historyRetentionDays: { min: 1, max: 365, defaultValue: 7 }
@@ -301,6 +302,7 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 trackMachineCrafting: false,
                 isStorageTracked: false,
                 isFlowTracked: false,
+                deviceFlowTracked: false,
                 standingOrdersEnabled: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,
@@ -318,6 +320,7 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 trackMachineCrafting: false,
                 isStorageTracked: false,
                 isFlowTracked: false,
+                deviceFlowTracked: false,
                 standingOrdersEnabled: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,

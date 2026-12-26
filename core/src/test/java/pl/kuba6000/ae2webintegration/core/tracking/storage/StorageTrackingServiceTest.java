@@ -27,6 +27,40 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 class StorageTrackingServiceTest {
 
     @Test
+    void excessDevicesCannotRejectAnOtherwiseAdmissibleFlow() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey item = StableKey.random();
+        DeviceFlows devices = new DeviceFlows();
+        for (int i = 0; i < 3; i++) devices
+            .record(item, new FlowDevice.Description(new FlowDevice("0", i, 2, 3, "UP", "test:bus"), null), 1, 0, 3);
+        InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
+        try (StorageTrackingService service = new StorageTrackingService(store, 2)) {
+            service.open(grid, 1);
+            var observation = new StorageObservation(
+                1000,
+                false,
+                true,
+                false,
+                Collections.emptyList(),
+                Collections.singletonList(new StorageObservation.Flow(item, 3, 0, 3, 0)),
+                Collections.singletonMap(item, resource(item, 0).description()),
+                Collections.emptyList());
+            assertTrue(service.submit(grid, 1, observation, false, true, 0L, devices));
+            drain(service);
+            StorageHistoryPoint flow = store.read(grid, item, 1000, 100)
+                .points()
+                .stream()
+                .filter(p -> p.kind() == StorageHistoryPoint.Kind.FLOW)
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+            assertTrue(
+                flow.devices()
+                    .isEmpty());
+            assertEquals(3, flow.input());
+        }
+    }
+
+    @Test
     void liveQueueLimitChangesAdmissionWithoutReplacingTheWriter() throws Exception {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();

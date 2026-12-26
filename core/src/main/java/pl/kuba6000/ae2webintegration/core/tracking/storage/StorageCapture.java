@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.collect.MapMaker;
+
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -32,6 +34,9 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
+    private final @Nullable Map<Object, FlowDevice.Description> hosts;
+    private @Nullable DeviceFlows devices;
+    private boolean describing;
     private final WeakReference<IAEGrid> grid;
     private final Map<StableKey, Entry> resources = new HashMap<>();
     private final List<Entry> pending = new ArrayList<>();
@@ -51,6 +56,12 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled) {
+        this(grid, maxResources, flowEnabled, false);
+    }
+
+    public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled, boolean deviceFlow) {
+        this.hosts = flowEnabled && deviceFlow ? new MapMaker().weakKeys()
+            .makeMap() : null;
         this.grid = new WeakReference<>(grid);
         this.flowEnabled = flowEnabled;
         if (maxResources < 1) throw new IllegalArgumentException("Resource limit must be positive");
@@ -98,6 +109,8 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        if (hosts != null) hosts.clear();
+        devices = null;
         resources.clear();
         pending.clear();
         flowPending.clear();
@@ -156,6 +169,11 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     /** Called only for a completed real operation; rejected and simulated operations add nothing. */
     public void recordFlow(@NotNull IAEKey resource, long input, long output) {
+        recordFlow(resource, input, output, null, null);
+    }
+
+    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable Object source,
+        @Nullable FlowDevice.Resolver resolver) {
         if (input < 0 || output < 0) throw new IllegalArgumentException("Flow must be nonnegative");
         if (closed || input == 0 && output == 0 || !flowEnabled && stockDemand != StockDemand.LIVE) return;
         Entry entry = tryAdmit(resource);
@@ -169,10 +187,52 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             entry.output = add(entry, entry.output, output);
             entry.inputOperations = add(entry, entry.inputOperations, input > 0 ? 1 : 0);
             entry.outputOperations = add(entry, entry.outputOperations, output > 0 ? 1 : 0);
+            if (hosts != null && source != null && resolver != null && !describing)
+                attribute(entry.key, input, output, source, resolver, hosts);
         }
         if (stockDemand == StockDemand.LIVE) {
             dirty(entry);
             entry.hasAbsolute = false;
+        }
+    }
+
+    public boolean tracksDevices() {
+        return hosts != null;
+    }
+
+    /** The metadata cache spans only a recent drain. Counters survive until the durable Flow write. */
+    public @Nullable DeviceFlows detachDevices() {
+        if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
+        DeviceFlows batch = devices;
+        devices = null;
+        return batch;
+    }
+
+    private void attribute(StableKey key, long input, long output, Object source, FlowDevice.Resolver resolver,
+        Map<Object, FlowDevice.Description> cache) {
+        IAEGrid owner = grid.get();
+        if (owner == null) return;
+        describing = true;
+        try {
+            Object host = resolver.host(owner, source);
+            if (host == null) return;
+            FlowDevice.Description description = cache.get(host);
+            if (description == null) {
+                if (cache.size() >= maxResources) return;
+                description = resolver.describe(host);
+                if (description == null) return;
+                String name = description.name();
+                if (name != null && name.length() > 256) description = new FlowDevice.Description(
+                    description.device(),
+                    name.substring(0, Character.isHighSurrogate(name.charAt(255)) ? 255 : 256));
+                cache.put(host, description);
+            }
+            if (devices == null) devices = new DeviceFlows();
+            devices.record(key, description, input, output, maxResources);
+        } catch (RuntimeException unavailable) {
+            // Third-party host metadata cannot invalidate a transfer the network already accepted.
+        } finally {
+            describing = false;
         }
     }
 
@@ -418,6 +478,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             index++;
         }
         flowPending.clear();
+        if (hosts != null) hosts.clear();
         return flows;
     }
 
@@ -501,6 +562,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private void discard(Entry entry) {
+        if (devices != null) devices.discard(entry.key);
         resources.remove(entry.key);
         AE2Controller.itemIdentities.release(this, entry.key);
         pending.remove(entry);

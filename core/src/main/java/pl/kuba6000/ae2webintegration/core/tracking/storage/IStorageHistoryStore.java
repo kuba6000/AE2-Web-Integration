@@ -47,7 +47,37 @@ public interface IStorageHistoryStore extends AutoCloseable {
 
     @Desugar
     record ResourceFilter(@Nullable String search, @Nullable ResourceType type, @NotNull ResourceSort sort, long from,
+        long until, @Nullable Long deviceId) {
+
+        public ResourceFilter(@Nullable String search, @Nullable ResourceType type, @NotNull ResourceSort sort,
+            long from, long until) {
+            this(search, type, sort, from, until, null);
+        }
+    }
+
+    enum DeviceSort {
+        OPERATIONS,
+        INSERTS,
+        EXTRACTS
+    }
+
+    @Desugar
+    record DeviceFilter(@Nullable StableKey itemKey, @Nullable String search, @NotNull DeviceSort sort, long from,
         long until) {}
+
+    /** Quantities are meaningful only for a single resource. */
+    @Desugar
+    record DeviceActivity(@NotNull String deviceId, @NotNull String dimension, int x, int y, int z,
+        @NotNull String side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
+        @NotNull String outputOperations, @Nullable String input, @Nullable String output) {}
+
+    @Desugar
+    record DevicePage(@NotNull List<DeviceActivity> entries, @Nullable Long nextAfter) {}
+
+    default @NotNull DevicePage devices(@NotNull StableKey gridKey, @Nullable Long after, @NotNull DeviceFilter filter,
+        int limit) throws IOException {
+        throw new IOException("Device history unavailable");
+    }
 
     /** Recorded transfer totals, encoded exactly even when multiple long-valued intervals overflow a long. */
     @Desugar

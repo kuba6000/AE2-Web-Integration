@@ -81,7 +81,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         ConfigSettings.ResourceHistory current = database.policy();
         if (appliedPolicy != current) {
             WorldGridStore.normalizePolicy(db, current);
-            retention.enforceExistingBudgets(db, current.historyMaxRowsPerGrid);
+            retention.enforceExistingBudgets(db, current);
             retention.policyChanged();
         }
         return current;
@@ -96,8 +96,9 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             long gridId = gridId(db, gridKey);
             if (gridId == -1) throw new IOException("History requires a durable grid identity");
             updateDescriptions(db, descriptions, points);
-            insertPoints(db, gridId, points, resourceIds(db, points));
+            boolean details = insertPoints(db, gridId, points, resourceIds(db, points));
             retention.prune(db, gridId, false, current.historyMaxRowsPerGrid);
+            if (details) retention.pruneDevices(db, gridId, current.deviceHistoryMaxRowsPerGrid);
             return current;
         });
         // Optional expiry yields the fair gate after the atomic measurement transaction.
@@ -118,9 +119,11 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         }
     }
 
-    private static void insertPoints(@NotNull Connection db, long gridId, @NotNull List<StorageHistoryPoint> points,
+    private static boolean insertPoints(@NotNull Connection db, long gridId, @NotNull List<StorageHistoryPoint> points,
         @NotNull Map<StableKey, Long> resourceIds) throws SQLException {
-        long nextId = reserveEventIds(db, points.size());
+        long firstId = reserveEventIds(db, points.size());
+        long nextId = firstId;
+        SqliteFlowDevices devices = new SqliteFlowDevices();
         int inserted = 0;
         long firstObserved = Long.MAX_VALUE;
         try (PreparedStatement stock = db.prepareStatement("""
@@ -181,6 +184,8 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
                         insert.setLong(5, point.output());
                         insert.setLong(6, point.inputOperations());
                         insert.setLong(7, point.outputOperations());
+                        if (!point.devices()
+                            .isEmpty()) devices.collect(point);
                     }
                 }
                 insert.addBatch();
@@ -193,15 +198,22 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         try (PreparedStatement update = db.prepareStatement("""
             UPDATE grids
             SET row_count = row_count + ?,
+                device_row_count = device_row_count + ?,
+                device_prune_from = min(device_prune_from, ?),
                 first_observed = CASE WHEN first_observed > ? THEN ? ELSE first_observed END
             WHERE id = ?
             """)) {
             update.setInt(1, inserted);
-            update.setLong(2, firstObserved);
-            update.setLong(3, firstObserved);
-            update.setLong(4, gridId);
+            update.setLong(2, devices.count());
+            update.setLong(3, devices.firstObserved());
+            update.setLong(4, firstObserved);
+            update.setLong(5, firstObserved);
+            update.setLong(6, gridId);
             update.executeUpdate();
         }
+        if (devices.count() == 0) return false;
+        devices.insert(db, gridId, firstId, points);
+        return true;
     }
 
     /** The counter survives pruning and commits or rolls back with the events that reserve it. */
@@ -327,6 +339,15 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             throw new IllegalArgumentException("Invalid resource page");
         initialize();
         return database.read(db -> SqliteResourceExplorer.read(db, gridKey, after, filter, limit));
+    }
+
+    @Override
+    public @NotNull DevicePage devices(@NotNull StableKey gridKey, @Nullable Long after, @NotNull DeviceFilter filter,
+        int limit) throws IOException {
+        if (limit < 1 || limit > 100 || after != null && after < 1)
+            throw new IllegalArgumentException("Invalid device page");
+        initialize();
+        return database.read(db -> SqliteResourceExplorer.devices(db, gridKey, after, filter, limit));
     }
 
     /** Called only after registry admission stops and the history worker drains. */

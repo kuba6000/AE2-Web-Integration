@@ -122,7 +122,7 @@ test('Tracking distinguishes incoming volume from insertion frequency and scroll
     assert.match(await first.innerText(), /\b64\b/);
     const stock = (link) => link.getByRole('definition').first();
     assert.equal(await stock(first).innerText(), '0');
-    assert.equal(await stock(results.getByRole('link').nth(1)).innerText(), '—');
+    assert.equal(await stock(results.getByRole('link', { name: /Frequent transfer/ })).innerText(), '—');
     assert.equal(await first.locator('time').getAttribute('datetime'), '2026-01-01T00:00:00.000Z');
     await page.getByRole('combobox', { name: 'Sort by', exact: true }).selectOption('INSERTS');
     await results.getByRole('link').first().filter({ hasText: 'Frequent transfer' }).waitFor();
@@ -137,4 +137,135 @@ test('Tracking distinguishes incoming volume from insertion frequency and scroll
             })
         );
     }
+});
+
+test('Tracking ranks known initiators, scopes resources and keeps the grid chart separate', async (t) => {
+    const { page, base, options } = await fixture(t);
+    const deviceId = '9007199254740993';
+    const windowEnd = Date.now();
+    const device = {
+        deviceId,
+        dimension: 'Overworld',
+        x: -12,
+        y: 62,
+        z: 8,
+        side: 'NONE',
+        type: 'Interface',
+        name: 'Ore depot ' + 'X'.repeat(90),
+        inputOperations: '9007199254740993',
+        outputOperations: '2',
+        input: null,
+        output: null
+    };
+    const queries = [];
+    await page.route('**/tracking/devices?**', (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        queries.push(query);
+        const row =
+            query.get('itemKey') === iron.itemKey ? { ...device, side: 'NORTH', input: '23456', output: '7' } : device;
+        return route.fulfill({
+            json: { status: 'OK', data: [row], windowEnd, nextAfter: query.has('after') ? null : deviceId }
+        });
+    });
+    let resources;
+    await page.route('**/tracking/resources?**', (route) => {
+        resources = new URL(route.request().url()).searchParams;
+        return route.fulfill({ json: { status: 'OK', data: [iron], windowEnd, nextAfter: null } });
+    });
+    await page.goto(base + '#/grids/' + gridA + '/tracking?minutes=15&search=iron');
+    const catalog = page.locator('.tracking-catalog');
+    const open = (name) => catalog.getByRole('link', { name, exact: true }).click({ timeout: 3000 });
+    await open('Devices');
+    const row = catalog.getByRole('link', { name: /Ore depot/ });
+    await row.waitFor({ timeout: 3000 });
+    assert.match(await row.innerText(), /9,007,199,254,740,995/);
+    assert.doesNotMatch(await row.innerText(), /NONE|Units/);
+    assert.equal(queries[0].get('minutes'), '15');
+    assert.equal(queries[0].has('type') || queries[0].has('itemKey'), false);
+    await catalog.getByRole('searchbox').fill('depot');
+    await catalog.getByRole('combobox', { name: 'Sort by' }).selectOption('EXTRACTS');
+    await page.waitForURL(/sort=EXTRACTS/);
+    await open('Next page');
+    await catalog.getByRole('link', { name: 'First page' }).waitFor({ timeout: 3000 });
+    await row.waitFor();
+    assert.equal(queries.at(-1).get('until'), String(windowEnd));
+    assert.equal(queries.at(-1).get('after'), deviceId);
+    assert.equal(queries.at(-1).get('search'), 'depot');
+    await row.click();
+    const resource = catalog.getByRole('link', { name: /Iron Ingot/ });
+    await resource.waitFor();
+    assert.equal(resources.get('deviceId'), deviceId);
+    assert.equal(resources.get('sort'), 'EXTRACTS');
+    assert.equal(resources.get('until'), String(windowEnd));
+    assert.equal(await resource.getByRole('definition').count(), 4);
+    await resource.click();
+    const chart = page.locator('.tracking-view');
+    await chart.getByRole('heading', { name: 'Grid-wide resource history' }).waitFor({ timeout: 3000 });
+    await chart.getByRole('link', { name: /Tracking/ }).click();
+    await resource.waitFor();
+    await open('← Devices');
+    await row.waitFor();
+    assert.equal(await catalog.getByRole('searchbox').inputValue(), 'depot');
+    await open('← Tracking');
+    await resource.waitFor();
+    assert.equal(await catalog.getByRole('searchbox').inputValue(), 'iron');
+    await resource.click();
+    await chart.getByRole('combobox', { name: 'Period' }).selectOption('86400000');
+    await chart.getByRole('link', { name: 'Known initiators' }).click();
+    await row.waitFor();
+    assert.equal(queries.at(-1).get('itemKey'), iron.itemKey);
+    assert.equal(queries.at(-1).get('minutes'), '1440');
+    assert.match(await row.innerText(), /NORTH/);
+    assert.match(await row.innerText(), /23,456/);
+    for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        assert.ok(
+            await catalog.evaluate(
+                (el) =>
+                    document.documentElement.scrollWidth <= innerWidth &&
+                    Array.from(el.querySelectorAll('.terminal-scroll, form')).every(
+                        (node) => node.scrollWidth <= node.clientWidth
+                    )
+            )
+        );
+    }
+    await open('← Tracking');
+    assert.equal(await chart.getByRole('combobox', { name: 'Period' }).inputValue(), '86400000');
+    assert.equal(
+        options.requests.some((request) => request.path.endsWith('/items')),
+        false
+    );
+});
+
+test('Polish mobile catalog links to known initiators without inferring zero activity', async (t) => {
+    const { page, base } = await fixture(t);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.addInitScript(() =>
+        localStorage.setItem('ae2web:/:ui', JSON.stringify({ language: 'pl', autoRefresh: false }))
+    );
+    const windowEnd = Date.now();
+    const itemKey = 'stable/key?variant=1&damage=0';
+    await page.route('**/tracking/resources?**', (route) =>
+        route.fulfill({ json: { status: 'OK', data: [{ ...iron, itemKey }], windowEnd } })
+    );
+    let query;
+    await page.route('**/tracking/devices?**', (route) => {
+        query = new URL(route.request().url()).searchParams;
+        return route.fulfill({ json: { status: 'OK', data: [], windowEnd } });
+    });
+    await page.goto(base + '#/grids/' + gridA + '/tracking');
+    const catalog = page.locator('.tracking-catalog');
+    await catalog.getByRole('link', { name: 'Znani inicjatorzy' }).click({ timeout: 3000 });
+    await catalog.getByText(/Brak znanych inicjatorów/).waitFor({ timeout: 3000 });
+    assert.equal(query.get('itemKey'), itemKey);
+    assert.equal(query.get('until'), String(windowEnd));
+    assert.equal(query.get('sort'), 'OPERATIONS');
+    assert.equal(query.has('back') || query.has('scopeLabel'), false);
+    assert.equal(await catalog.getByRole('definition').count(), 0);
+    assert.equal(await catalog.getByRole('combobox').count(), 2);
+    assert.ok(
+        await catalog.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth
+        )
+    );
 });

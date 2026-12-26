@@ -127,6 +127,7 @@ export type GridSettings = {
     trackMachineCrafting: boolean;
     isStorageTracked: boolean;
     isFlowTracked: boolean;
+    deviceFlowTracked: boolean;
     standingOrdersEnabled: boolean;
     stockSampleIntervalSeconds: number;
     flowFlushIntervalSeconds: number;
@@ -137,7 +138,10 @@ export type GridSettings = {
 export type ResourceHistorySetting = 'stockSampleIntervalSeconds' | 'flowFlushIntervalSeconds' | 'historyRetentionDays';
 export type HistorySetting = ResourceHistorySetting | 'craftingHistoryRetentionDays';
 export type SettingRange = { min: number; max: number; defaultValue: number };
-export type GridSettingsLimits = Record<ResourceHistorySetting, SettingRange> & { historyMaxRowsPerGrid: number };
+export type GridSettingsLimits = Record<ResourceHistorySetting, SettingRange> & {
+    historyMaxRowsPerGrid: number;
+    deviceHistoryMaxRowsPerGrid: number;
+};
 export type CraftingHistoryLimits = { historyRetentionDays: SettingRange; historyMaxJobsPerGrid: number };
 export type GridSettingsResponse = GridSettings & {
     limits: GridSettingsLimits;
@@ -244,6 +248,21 @@ export type CraftingHistory = {
 };
 
 /** Tracking counters use decimal strings so long values are never rounded by JSON parsing. */
+export type TrackingDevice = {
+    deviceId: string;
+    dimension: string;
+    x: number;
+    y: number;
+    z: number;
+    side: string;
+    type: string;
+    name: string | null;
+    inputOperations: string;
+    outputOperations: string;
+    input: string | null;
+    output: string | null;
+};
+
 export type ActivityTotals = {
     input: string;
     output: string;

@@ -30,6 +30,7 @@ public final class StorageTrackingService implements AutoCloseable {
     private final IStorageHistoryStore store;
     private final Map<StableKey, State> states = new ConcurrentHashMap<>();
     private final AtomicLong queuedRows = new AtomicLong();
+    private final AtomicLong queuedDevices = new AtomicLong();
     private volatile int maxQueuedRows;
     private final ThreadPoolExecutor worker;
     private volatile boolean closed;
@@ -72,6 +73,11 @@ public final class StorageTrackingService implements AutoCloseable {
     /** Observed stock, durable sampling and flow buckets have independent schedules. */
     public boolean submit(@NotNull StableKey gridKey, long generation, @NotNull StorageObservation observation,
         boolean persistStock, boolean persistFlow, long flowFrom) {
+        return submit(gridKey, generation, observation, persistStock, persistFlow, flowFrom, null);
+    }
+
+    public boolean submit(@NotNull StableKey gridKey, long generation, @NotNull StorageObservation observation,
+        boolean persistStock, boolean persistFlow, long flowFrom, @Nullable DeviceFlows devices) {
         if (persistStock && !observation.stockObserved())
             throw new IllegalArgumentException("A stock sample requires observed stock");
         State state = states.get(gridKey);
@@ -87,11 +93,14 @@ public final class StorageTrackingService implements AutoCloseable {
             invalidate(gridKey, generation);
             return false;
         }
+        // Detail bursts cannot crowd ordinary stock and flow out of the writer queue.
+        DeviceFlows accepted = admitDevices(devices);
         try {
             long lossEpoch = state.lossEpoch.get();
             worker.execute(() -> {
                 try {
-                    if (!closed) apply(gridKey, state, observation, persistStock, persistFlow, flowFrom, lossEpoch);
+                    if (!closed)
+                        apply(gridKey, state, observation, persistStock, persistFlow, flowFrom, lossEpoch, accepted);
                 } catch (RuntimeException failed) {
                     if (!state.workerFailureLogged) {
                         state.workerFailureLogged = true;
@@ -103,15 +112,24 @@ public final class StorageTrackingService implements AutoCloseable {
                     }
                     invalidate(gridKey, generation);
                 } finally {
+                    if (accepted != null) queuedDevices.addAndGet(-accepted.size());
                     queuedRows.addAndGet(-cost);
                 }
             });
             return true;
         } catch (RejectedExecutionException rejected) {
+            if (accepted != null) queuedDevices.addAndGet(-accepted.size());
             queuedRows.addAndGet(-cost);
             invalidate(gridKey, generation);
             return false;
         }
+    }
+
+    private @Nullable DeviceFlows admitDevices(@Nullable DeviceFlows devices) {
+        if (devices == null) return null;
+        if (queuedDevices.addAndGet(devices.size()) <= maxQueuedRows) return devices;
+        queuedDevices.addAndGet(-devices.size());
+        return null;
     }
 
     /** Blocking detached-store query: call on HTTP/background threads, never the game thread. */
@@ -138,6 +156,11 @@ public final class StorageTrackingService implements AutoCloseable {
     public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey gridKey, @Nullable Long after,
         @NotNull IStorageHistoryStore.ResourceFilter filter, int limit) throws IOException {
         return store.resources(gridKey, after, filter, limit);
+    }
+
+    public @NotNull IStorageHistoryStore.DevicePage devices(@NotNull StableKey gridKey, @Nullable Long after,
+        @NotNull IStorageHistoryStore.DeviceFilter filter, int limit) throws IOException {
+        return store.devices(gridKey, after, filter, limit);
     }
 
     /** Records a history coverage gap without affecting live terminal subscriptions. */
@@ -173,14 +196,14 @@ public final class StorageTrackingService implements AutoCloseable {
     }
 
     private void apply(StableKey gridKey, State state, StorageObservation observation, boolean persistStock,
-        boolean persistFlow, long flowFrom, long lossEpoch) {
+        boolean persistFlow, long flowFrom, long lossEpoch, @Nullable DeviceFlows devices) {
         boolean gap = lossEpoch != state.handledLossEpoch;
         if (gap || !observation.flowComplete() || persistFlow && !state.flowStarted) state.needsStockBaseline = true;
         Map<StableKey, StorageObservation.Row> next = state.mergeStock(observation);
         boolean persistence = state.persistenceComplete;
         if (persistStock || persistFlow) {
             List<StorageHistoryPoint> points = state
-                .historyPoints(observation, next, persistStock, persistFlow, flowFrom, gap, !persistence);
+                .historyPoints(observation, next, persistStock, persistFlow, flowFrom, gap, !persistence, devices);
             if (!persistence && state.persistenceGapFrom != observation.observedAt()) points.add(
                 0,
                 new StorageHistoryPoint(
@@ -273,7 +296,7 @@ public final class StorageTrackingService implements AutoCloseable {
 
         private List<StorageHistoryPoint> historyPoints(StorageObservation observation,
             Map<StableKey, StorageObservation.Row> next, boolean persistStock, boolean persistFlow, long flowFrom,
-            boolean gap, boolean persistenceGap) {
+            boolean gap, boolean persistenceGap, @Nullable DeviceFlows devices) {
             List<StorageHistoryPoint> points = new ArrayList<>();
             boolean initialStock = persistStock && sampledQuantities == null;
             boolean initialFlow = persistFlow && !flowStarted;
@@ -285,7 +308,7 @@ public final class StorageTrackingService implements AutoCloseable {
                 || persistStock && !completeStock)
                 points.add(point(observation, StorageHistoryPoint.Kind.GAP, null, 0));
             if (persistStock) appendStockPoints(points, observation, next, gap);
-            if (persistFlow) appendFlowPoints(points, observation, flowFrom, gap);
+            if (persistFlow) appendFlowPoints(points, observation, flowFrom, gap, devices);
             return points;
         }
 
@@ -308,7 +331,7 @@ public final class StorageTrackingService implements AutoCloseable {
         }
 
         private void appendFlowPoints(List<StorageHistoryPoint> points, StorageObservation observation, long flowFrom,
-            boolean gap) {
+            boolean gap, @Nullable DeviceFlows devices) {
             boolean complete = observation.flowComplete() && !gap;
             for (StorageObservation.Flow flow : observation.flows()) {
                 points.add(
@@ -322,7 +345,8 @@ public final class StorageTrackingService implements AutoCloseable {
                         flow.output(),
                         flow.inputOperations(),
                         flow.outputOperations(),
-                        flowFrom));
+                        flowFrom,
+                        devices == null ? java.util.Collections.emptyList() : devices.transfers(flow.itemKey())));
             }
             if (complete) points.add(
                 new StorageHistoryPoint(

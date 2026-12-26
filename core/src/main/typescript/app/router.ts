@@ -1,13 +1,24 @@
 import type { HistoricalResource } from './api-types.js';
 
 const catalogSorts = ['INPUT', 'OUTPUT', 'STOCK', 'INSERTS', 'EXTRACTS', 'RECENT', 'NAME', 'NAME_DESC'] as const;
+const deviceSorts = ['OPERATIONS', 'INSERTS', 'EXTRACTS'] as const;
+
+export function isDeviceSort(value: string) {
+    return deviceSorts.some((sort) => sort === value);
+}
+
 const catalogTypes = ['ITEM', 'FLUID', 'OTHER'] as const satisfies readonly HistoricalResource['resourceType'][];
 
 export type TrackingCatalogLocation = {
     search: string;
     after: string | null;
     type: HistoricalResource['resourceType'] | null;
-    sort: (typeof catalogSorts)[number];
+    sort: (typeof catalogSorts)[number] | (typeof deviceSorts)[number];
+    devices: boolean;
+    resourceKey: string | null;
+    deviceId: string | null;
+    scopeLabel: string | null;
+    back: string | null;
     minutes: 15 | 60 | 1440;
     until: number | null;
 };
@@ -19,14 +30,25 @@ export function catalogSortRequiresType(sort: TrackingCatalogLocation['sort']) {
 function readCatalog(params: URLSearchParams): TrackingCatalogLocation {
     const requestedType = params.get('type');
     const requestedSort = params.get('sort');
-    const sort = catalogSorts.find((value) => value === requestedSort) ?? 'INPUT';
+    const devices = params.get('devices') === '1';
+    const id = params.get('deviceId');
+    const deviceId = !devices && id && /^[1-9]\d*$/.test(id) ? id : null;
+    const sort = devices
+        ? (deviceSorts.find((value) => value === requestedSort) ?? 'OPERATIONS')
+        : (catalogSorts.find((value) => value === requestedSort && !(deviceId && value === 'STOCK')) ??
+          (deviceId ? 'NAME' : 'INPUT'));
     const defaultType = catalogSortRequiresType(sort) ? 'ITEM' : null;
     const minutes = params.get('minutes');
     const until = Number(params.get('until'));
     return {
+        devices,
+        deviceId,
+        resourceKey: devices ? params.get('itemKey') : null,
+        scopeLabel: params.get('scopeLabel'),
+        back: params.get('back'),
         search: params.get('search') ?? '',
         after: params.get('after'),
-        type: catalogTypes.find((value) => value === requestedType) ?? defaultType,
+        type: devices ? null : (catalogTypes.find((value) => value === requestedType) ?? defaultType),
         sort,
         minutes: minutes === '15' ? 15 : minutes === '1440' ? 1440 : 60,
         until: Number.isSafeInteger(until) && until > 0 ? until : null
@@ -35,6 +57,8 @@ function readCatalog(params: URLSearchParams): TrackingCatalogLocation {
 
 export function trackingCatalogParams(options: Partial<TrackingCatalogLocation>) {
     const params = new URLSearchParams();
+    if (options.devices && options.resourceKey) params.set('itemKey', options.resourceKey);
+    if (options.deviceId) params.set('deviceId', options.deviceId);
     if (options.search) params.set('search', options.search);
     if (options.type) params.set('type', options.type);
     if (options.sort) params.set('sort', options.sort);
@@ -47,7 +71,7 @@ export function trackingCatalogParams(options: Partial<TrackingCatalogLocation>)
 export type Route =
     | { view: 'home' | 'missing' | 'web-settings' | 'server-settings' | 'about'; gridKey: null }
     | { view: 'items' | 'settings'; gridKey: string }
-    | { view: 'tracking'; gridKey: string; itemKey: string; catalog?: TrackingCatalogLocation }
+    | { view: 'tracking'; gridKey: string; itemKey: string; catalog?: TrackingCatalogLocation; chartRange?: number }
     | ({ view: 'tracking'; gridKey: string; itemKey: null } & TrackingCatalogLocation)
     | { view: 'cpus'; gridKey: string; cpuKey: string | null }
     | { view: 'history'; gridKey: string; entryId: string | null }
@@ -80,10 +104,12 @@ export function readRoute(): Route {
     if (tracking) {
         try {
             const params = new URLSearchParams(tracking[3]);
+            const chartRange = Number(params.get('chartRange'));
             return {
                 view: 'tracking',
                 gridKey: decodeURIComponent(tracking[1]),
                 itemKey: decodeURIComponent(tracking[2]),
+                ...([900000, 3600000, 86400000, 604800000, 1296000000].includes(chartRange) ? { chartRange } : {}),
                 ...(params.has('catalog') ? { catalog: readCatalog(params) } : {})
             };
         } catch {
@@ -171,16 +197,35 @@ export function navigateToGrid(key: string | null) {
     location.hash = key ? `/grids/${encodeURIComponent(key)}/items` : '/';
 }
 
-export function trackingCatalogHref(gridKey: string, options: Partial<TrackingCatalogLocation> = {}) {
+function catalogRouteParams(options: Partial<TrackingCatalogLocation>) {
     const params = trackingCatalogParams(options);
+    if (options.devices) params.set('devices', '1');
+    if (options.scopeLabel) params.set('scopeLabel', options.scopeLabel);
+    if (options.back) {
+        // Repeated chart → initiators → resources visits can nest older return links.
+        let back = options.back;
+        if (back.length > 4096 && back.includes('?')) {
+            const [path, query] = back.split('?', 2);
+            const parent = new URLSearchParams(query);
+            parent.delete('back');
+            back = path + '?' + parent;
+        }
+        params.set('back', back);
+    }
+    return params;
+}
+
+export function trackingCatalogHref(gridKey: string, options: Partial<TrackingCatalogLocation> = {}) {
+    const params = catalogRouteParams(options);
     return `#/grids/${encodeURIComponent(gridKey)}/tracking${params.size ? '?' + params : ''}`;
 }
 
-export function trackingHref(gridKey: string, itemKey: string, catalog?: TrackingCatalogLocation) {
+export function trackingHref(gridKey: string, itemKey: string, catalog?: TrackingCatalogLocation, chartRange?: number) {
     const href = `#/grids/${encodeURIComponent(gridKey)}/tracking/${encodeURIComponent(itemKey)}`;
-    if (!catalog) return href;
-    const params = trackingCatalogParams(catalog);
-    params.set('catalog', '1');
+    if (!catalog && !chartRange) return href;
+    const params = catalogRouteParams(catalog ?? {});
+    if (catalog) params.set('catalog', '1');
+    if (chartRange) params.set('chartRange', String(chartRange));
     return href + '?' + params;
 }
 

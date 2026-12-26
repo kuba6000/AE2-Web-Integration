@@ -102,6 +102,10 @@ public final class GetTrackingResources extends IAsyncRequest {
     @QueryParam("until")
     long until = System.currentTimeMillis();
 
+    /** Optional initiating device ID. Restricts activity to that device in the window and omits network stock. */
+    @QueryParam("deviceId")
+    String deviceId;
+
     /** Include resource icons and atlas metadata; defaults to false. */
     @QueryParam("icons")
     boolean icons;
@@ -138,7 +142,7 @@ public final class GetTrackingResources extends IAsyncRequest {
         @NotNull Map<String, Long> lastObservedAt, @NotNull Map<String, Activity> activity,
         @NotNull Map<String, Stock> stock, long windowEnd, @Nullable IconMappings icons) implements IResponseBody {}
 
-    private @Nullable Long cursor() {
+    static @Nullable Long positiveId(@Nullable String after) {
         if (after == null) return null;
         long parsed = Long.parseLong(after);
         if (parsed < 1 || !Long.toString(parsed)
@@ -146,16 +150,23 @@ public final class GetTrackingResources extends IAsyncRequest {
         return parsed;
     }
 
-    private ResourceFilter filter() {
+    static long windowStart(int limit, @Nullable String search, int minutes, long until) {
         if (limit < 1 || limit > MAX_LIMIT || search != null && search.length() > MAX_SEARCH)
             throw new IllegalArgumentException("Invalid page size or search");
         if (until < 0 || minutes != QUARTER_HOUR && minutes != HOUR && minutes != DAY)
             throw new IllegalArgumentException("Invalid activity window");
+        return until - TimeUnit.MINUTES.toMillis(minutes);
+    }
+
+    private ResourceFilter filter() {
+        long from = windowStart(limit, search, minutes, until);
         ResourceType category = type == null ? null : ResourceType.valueOf(type);
         ResourceSort order = ResourceSort.valueOf(sort);
         if (category == null && order.requiresType())
             throw new IllegalArgumentException("Quantity ranking requires a type");
-        return new ResourceFilter(search, category, order, until - TimeUnit.MINUTES.toMillis(minutes), until);
+        if (deviceId != null && order == ResourceSort.STOCK)
+            throw new IllegalArgumentException("Device stock unavailable");
+        return new ResourceFilter(search, category, order, from, until, positiveId(deviceId));
     }
 
     @Override
@@ -163,7 +174,7 @@ public final class GetTrackingResources extends IAsyncRequest {
         Long cursor;
         ResourceFilter filter;
         try {
-            cursor = cursor();
+            cursor = positiveId(after);
             filter = filter();
         } catch (IllegalArgumentException invalid) {
             deny(ApiStatus.BAD_PARAM);

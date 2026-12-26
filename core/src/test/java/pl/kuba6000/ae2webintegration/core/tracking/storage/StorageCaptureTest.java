@@ -39,6 +39,65 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 class StorageCaptureTest {
 
     @Test
+    void deviceCountersSpanRecentDrainsButResetAtTheDurableFlowBoundary() {
+        IAEGrid grid = grid();
+        IAEKey item = resource(new AtomicInteger());
+        AtomicInteger metadata = new AtomicInteger();
+        Object host = new Object();
+        FlowDevice device = new FlowDevice("0", 1, 2, 3, "NORTH", "test:bus");
+        FlowDevice.Resolver resolver = new FlowDevice.Resolver() {
+
+            @Override
+            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
+                assertSame(grid, owner);
+                if (source != host) throw new IllegalStateException("detached");
+                return host;
+            }
+
+            @Override
+            public FlowDevice.Description describe(@NotNull Object source) {
+                return new FlowDevice.Description(device, metadata.incrementAndGet() == 1 ? "First" : null);
+            }
+        };
+        try (StorageCapture capture = new StorageCapture(grid, 20, true, true)) {
+            capture.recordFlow(item, 3, 0, host, resolver);
+            capture.recordFlow(item, 1, 0, host, resolver);
+            capture.recordFlow(item, 0, 9, new Object(), resolver);
+            StorageObservation.Flow first = capture.flushFlow(5000)
+                .flows()
+                .get(0);
+            assertEquals(9, first.output());
+            assertEquals(1, metadata.get());
+            capture.recordFlow(item, 0, 5, host, resolver);
+            capture.flushFlow(10000);
+            DeviceFlows pending = capture.detachDevices();
+            capture.recordFlow(item, 7, 0, host, resolver);
+            assertNotNull(pending);
+            assertEquals(1, pending.size());
+            FlowDevice.Transfer row = pending.transfers(first.itemKey())
+                .get(0);
+            assertEquals(device, row.device());
+            assertNull(row.name());
+            assertEquals(4, row.input());
+            assertEquals(2, row.inputOperations());
+            assertEquals(5, row.output());
+            assertEquals(1, row.outputOperations());
+            DeviceFlows next = capture.detachDevices();
+            assertNotNull(next);
+            assertEquals(
+                7,
+                next.transfers(first.itemKey())
+                    .get(0)
+                    .input());
+        }
+        try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
+            capture.recordFlow(item, 1, 0, host, resolver);
+            assertEquals(3, metadata.get());
+            assertNull(capture.detachDevices());
+        }
+    }
+
+    @Test
     void reloadedResourceLimitPreservesAcceptedFlowAndAllowsLaterAdmission() {
         IAEGrid grid = grid();
         try (StorageCapture capture = new StorageCapture(grid, 2)) {

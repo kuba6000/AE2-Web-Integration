@@ -17,6 +17,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEStack;
 import appeng.me.cache.GridStorageCache;
 import appeng.me.cache.NetworkMonitor;
+import pl.kuba6000.ae2webintegration.ae2interface.implementations.FlowDeviceResolver;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
@@ -48,8 +49,9 @@ public abstract class NetworkMonitorTrackingMixin<T extends IAEStack<T>> {
             T remainder = original.call(input, mode, source);
             long accepted = requested - (remainder == null ? 0 : remainder.getStackSize());
             if (accepted > 0) {
-                if (input instanceof IAEKey) capture.recordFlow((IAEKey) input, accepted, 0);
-                else capture.markGap();
+                if (input instanceof IAEKey key) {
+                    capture.recordFlow(key, accepted, 0, source, FlowDeviceResolver.INSTANCE);
+                } else capture.markGap();
             }
             return remainder;
         } catch (RuntimeException | Error failure) {
@@ -76,8 +78,9 @@ public abstract class NetworkMonitorTrackingMixin<T extends IAEStack<T>> {
         try {
             T extracted = original.call(request, mode, source);
             if (extracted != null && extracted.getStackSize() > 0) {
-                if (extracted instanceof IAEKey) capture.recordFlow((IAEKey) extracted, 0, extracted.getStackSize());
-                else capture.markGap();
+                if (extracted instanceof IAEKey key) {
+                    capture.recordFlow(key, 0, extracted.getStackSize(), source, FlowDeviceResolver.INSTANCE);
+                } else capture.markGap();
             }
             return extracted;
         } catch (RuntimeException | Error failure) {

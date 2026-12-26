@@ -15,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 final class DatabaseMigrations {
 
     private static final List<DatabaseMigration> MIGRATIONS = Arrays
-        .asList(new HomePinGroupsMigration(), new StandingOrdersMigration());
+        .asList(new HomePinGroupsMigration(), new StandingOrdersMigration(), new FlowDevicesMigration());
 
     private DatabaseMigrations() {}
 

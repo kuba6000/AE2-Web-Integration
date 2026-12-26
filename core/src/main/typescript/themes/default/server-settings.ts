@@ -329,6 +329,10 @@ export function createServerSettingsView(root: HTMLElement, application: ThemeAp
         min: 1,
         help: 'serverRecordCapHelp'
     });
+    control(history, 'resourceHistory', 'deviceHistoryMaxRowsPerGrid', 'serverDeviceRecordCap', 'number', {
+        min: 1,
+        help: 'serverDeviceRecordCapHelp'
+    });
     const crafting = group('serverCraftingHistory', 'serverCraftingHistoryHelp');
     range(
         crafting,

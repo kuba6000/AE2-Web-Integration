@@ -285,7 +285,9 @@ class ConfigFileTest {
         CommentedConfig document = new TomlParser().parse(new String(Files.readAllBytes(file), UTF_8));
         assertEquals(7, (Integer) document.get("resource_history.history_retention_days.default"));
         assertTrue(document.contains("resource_history.history_max_rows_per_grid"));
-        for (String key : new String[] { "history_retention_days.default", "history_max_rows_per_grid" }) {
+        assertEquals(1000000, (Integer) document.get("resource_history.device_history_max_rows_per_grid"));
+        for (String key : new String[] { "history_retention_days.default", "history_max_rows_per_grid",
+            "device_history_max_rows_per_grid" }) {
             Object original = document.get("resource_history." + key);
             document.set("resource_history." + key, 0);
             Files.write(
@@ -297,6 +299,7 @@ class ConfigFileTest {
         }
         document.set("resource_history.history_retention_days.default", 3);
         document.set("resource_history.history_max_rows_per_grid", 5000);
+        document.set("resource_history.device_history_max_rows_per_grid", 1234);
         Files.write(
             file,
             new TomlWriter().writeToString(document)
@@ -306,6 +309,7 @@ class ConfigFileTest {
         CommentedConfig reloaded = new TomlParser().parse(new String(Files.readAllBytes(file), UTF_8));
         assertEquals(3, (Integer) reloaded.get("resource_history.history_retention_days.default"));
         assertEquals(5000, (Integer) reloaded.get("resource_history.history_max_rows_per_grid"));
+        assertEquals(1234, (Integer) reloaded.get("resource_history.device_history_max_rows_per_grid"));
     }
 
     @Test

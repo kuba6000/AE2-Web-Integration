@@ -1,10 +1,17 @@
 import type { Api, ApiFailure } from './api.js';
-import type { ActivityTotals, HistoricalResource, IconMetadata, StockObservation } from './api-types.js';
+import type {
+    ActivityTotals,
+    HistoricalResource,
+    IconMetadata,
+    StockObservation,
+    TrackingDevice
+} from './api-types.js';
 import type { Route } from './router.js';
 
 export type TrackingCatalogState = {
     status: 'idle' | 'loading' | 'ready' | 'error';
     resources: HistoricalResource[];
+    devices: TrackingDevice[];
     icons: IconMetadata | null;
     activity: Record<string, ActivityTotals>;
     stock: Record<string, StockObservation>;
@@ -15,13 +22,14 @@ export type TrackingCatalogState = {
 };
 
 export function createTrackingCatalog(
-    api: Pick<Api, 'historicalResources'>,
+    api: Pick<Api, 'historicalResources' | 'trackingDevices'>,
     changed: () => void,
     showIcons: () => boolean
 ) {
     const empty = (error: string | null = null): TrackingCatalogState => ({
         status: error ? 'error' : 'idle',
         resources: [],
+        devices: [],
         icons: null,
         activity: {},
         stock: {},
@@ -52,6 +60,17 @@ export function createTrackingCatalog(
             state.error = null;
             changed();
             try {
+                if (route.devices) {
+                    const page = await api.trackingDevices(route.gridKey, route, current.signal);
+                    if (!current.signal.aborted)
+                        Object.assign(state, {
+                            status: 'ready',
+                            devices: page.data,
+                            windowEnd: page.windowEnd ?? null,
+                            nextAfter: page.nextAfter ?? null
+                        });
+                    return;
+                }
                 const page = await api.historicalResources(route.gridKey, route, current.signal, showIcons());
                 if (!current.signal.aborted)
                     Object.assign(state, {

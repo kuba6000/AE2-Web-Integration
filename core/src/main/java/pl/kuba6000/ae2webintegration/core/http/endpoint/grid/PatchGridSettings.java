@@ -77,6 +77,7 @@ public final class PatchGridSettings extends IAsyncRequest {
      *                                     enabled
      * @param isStorageTracked             whether the network should collect periodic resource quantities
      * @param isFlowTracked                whether the network should collect accepted input/output history
+     * @param deviceFlowTracked            whether to record initiating devices when flow tracking is enabled
      * @param standingOrdersEnabled        whether this network's standing orders may run
      * @param stockSampleIntervalSeconds   seconds between stock samples, within the active server bounds
      * @param flowFlushIntervalSeconds     seconds between saved flow totals, within the server bounds
@@ -92,7 +93,7 @@ public final class PatchGridSettings extends IAsyncRequest {
     @Desugar
     public record Input(@OptionalInput @Nullable Boolean isTracked, @OptionalInput @Nullable String name,
         @OptionalInput @Nullable Boolean isStorageTracked, @OptionalInput @Nullable Boolean isFlowTracked,
-        @OptionalInput @Nullable Integer stockSampleIntervalSeconds,
+        @OptionalInput @Nullable Boolean deviceFlowTracked, @OptionalInput @Nullable Integer stockSampleIntervalSeconds,
         @OptionalInput @Nullable Integer flowFlushIntervalSeconds,
         @OptionalInput @Nullable Integer historyRetentionDays, @OptionalInput @Nullable Boolean trackMachineCrafting,
         @OptionalInput @Nullable Integer craftingHistoryRetentionDays,
@@ -150,6 +151,7 @@ public final class PatchGridSettings extends IAsyncRequest {
                     settings.setStandingOrdersEnabled(input.standingOrdersEnabled());
                 if (input.isStorageTracked() != null) settings.setStorageTracked(input.isStorageTracked());
                 if (input.isFlowTracked() != null) settings.setFlowTracked(input.isFlowTracked());
+                if (input.deviceFlowTracked() != null) settings.setDeviceFlowTracked(input.deviceFlowTracked());
                 if (input.stockSampleIntervalSeconds() != null)
                     settings.setStockSampleIntervalSeconds(input.stockSampleIntervalSeconds());
                 if (input.flowFlushIntervalSeconds() != null)
@@ -163,6 +165,7 @@ public final class PatchGridSettings extends IAsyncRequest {
                     || input.standingOrdersEnabled() != null
                     || input.isStorageTracked() != null
                     || input.isFlowTracked() != null
+                    || input.deviceFlowTracked() != null
                     || input.stockSampleIntervalSeconds() != null
                     || input.flowFlushIntervalSeconds() != null
                     || input.historyRetentionDays() != null

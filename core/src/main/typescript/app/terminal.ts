@@ -613,11 +613,12 @@ export function createTerminal(
             pins.route(route);
             if (route.view === 'tracking') {
                 const catalog = route.itemKey === null ? undefined : route.catalog;
+                const chartRange = route.itemKey === null ? undefined : route.chartRange;
                 void resourceHistory.select(
                     route.gridKey,
                     route.itemKey,
-                    catalog ? catalog.minutes * 60000 : undefined,
-                    catalog?.until
+                    chartRange ?? (catalog ? catalog.minutes * 60000 : undefined),
+                    chartRange ? null : catalog?.until
                 );
             } else if (related) resourceHistory.clear();
             const needsDiscovery =

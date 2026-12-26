@@ -47,7 +47,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "11");
+                    assertScalar(db, "SELECT version FROM world_schema", "12");
                     assertScalar(db, "SELECT identities_imported FROM world_schema", "1");
                     assertScalar(
                         db,
@@ -63,6 +63,10 @@ class WorldSchemaMigrationTest {
                     assertScalar(db, "SELECT home_group_key IS NULL FROM resource_pins", "1");
                     assertScalar(db, "SELECT count(*) FROM home_pin_groups", "0");
                     assertScalar(db, "SELECT standing_orders_enabled FROM grids", "1");
+                    assertScalar(db, "SELECT device_flow_tracked FROM grids", "0");
+                    assertScalar(db, "SELECT device_row_count FROM grids", "0");
+                    assertScalar(db, "SELECT count(*) FROM history_flow_devices", "0");
+                    assertScalar(db, "SELECT count(*) FROM history_devices", "0");
                     assertScalar(db, "SELECT count(*) FROM standing_orders", "0");
                     return null;
                 });
@@ -78,7 +82,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "11");
+                    assertScalar(db, "SELECT version FROM world_schema", "12");
                     assertScalar(
                         db,
                         "SELECT name || ':' || stock_seconds || ':' || flow_seconds || ':' || standing_orders_enabled FROM grids",
@@ -99,7 +103,7 @@ class WorldSchemaMigrationTest {
     }
 
     @Test
-    void migratedSchemaTenIsEquivalentToAFreshSchemaEleven() throws Exception {
+    void migratedSchemaTenIsEquivalentToAFreshSchemaTwelve() throws Exception {
         Path migrated = directory.resolve("migrated.sqlite");
         createReleasedDatabase(migrated, 10, false);
         try (WorldDatabase database = new WorldDatabase(migrated, new ConfigSettings.ResourceHistory())) {
@@ -235,7 +239,7 @@ class WorldSchemaMigrationTest {
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
             database.read(db -> {
-                assertScalar(db, "SELECT version FROM world_schema", "11");
+                assertScalar(db, "SELECT version FROM world_schema", "12");
                 assertScalar(db, "SELECT extension FROM resource_pins", "Preserved extension");
                 assertScalar(db, "SELECT home_group_key IS NULL FROM resource_pins", "1");
                 return null;
@@ -260,7 +264,7 @@ class WorldSchemaMigrationTest {
             assertThrows(IOException.class, database::open);
         }
         try (Connection db = connect(file)) {
-            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "11");
+            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "12");
             assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'crafting_provider_intervals'", "0");
             if (upgrade) {
                 assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'home_pin_groups'", "0");

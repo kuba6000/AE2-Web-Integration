@@ -11,6 +11,7 @@ import type {
     CpuDelta,
     HistoryEntry,
     HistoricalResource,
+    TrackingDevice,
     CraftingHistory,
     GridSettings,
     GridSettingsResponse,
@@ -190,6 +191,11 @@ export type Api = {
         signal?: AbortSignal,
         icons?: boolean
     ) => Promise<ResourceResponse<CraftingHistory>>;
+    trackingDevices: (
+        gridKey: string,
+        options: TrackingCatalogLocation,
+        signal: AbortSignal
+    ) => Promise<ResourceResponse<TrackingDevice[]>>;
     historicalResources: (
         gridKey: string,
         options: TrackingCatalogLocation,
@@ -528,6 +534,11 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
             read(`api/grids/${encodeURIComponent(gridKey)}/crafting-history/${entryId}${icons ? '?icons=true' : ''}`, {
                 signal
             }),
+        trackingDevices: (gridKey, options, signal) => {
+            const query = trackingCatalogParams(options);
+            query.set('limit', '50');
+            return read(`api/grids/${encodeURIComponent(gridKey)}/tracking/devices?${query}`, { signal });
+        },
         historicalResources: (gridKey, options, signal, icons = false) => {
             const query = trackingCatalogParams(options);
             if (icons) query.set('icons', 'true');

@@ -52,6 +52,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.FlowDevice;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.InMemoryStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
@@ -1138,6 +1139,20 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         assertNotNull(data);
         data.getSettings()
             .setFlowTracked(true);
+        data.getSettings()
+            .setDeviceFlowTracked(true);
+        FlowDevice.Resolver resolver = new FlowDevice.Resolver() {
+
+            @Override
+            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
+                return source;
+            }
+
+            @Override
+            public FlowDevice.Description describe(@NotNull Object host) {
+                return new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "NONE", "test:interface"), null);
+            }
+        };
         ConfigSettings.ResourceTracking settings = new ConfigSettings.ResourceTracking();
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()
@@ -1153,10 +1168,11 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt);
                 StorageCapture capture = grid.web$getStorageCapture();
                 assertNotNull(capture);
-                capture.recordFlow(iron, 7, 2);
+                capture.recordFlow(iron, 7, 2, grid, resolver);
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt + 5000);
-                IAEKey finalResource = finalDrainFails
-                    ? new ItemIdentityRequestTest.Resource("broken-description", 0, false) {
+                capture.recordFlow(iron, 3, 1, grid, resolver);
+                if (finalDrainFails) {
+                    IAEKey finalResource = new ItemIdentityRequestTest.Resource("broken-description", 0, false) {
 
                         @Override
                         public @NotNull IAEKey web$copyIdentity() {
@@ -1167,9 +1183,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                         public @NotNull String web$getDisplayName() {
                             throw new IllegalStateException("Native description unavailable during shutdown");
                         }
-                    }
-                    : iron;
-                capture.recordFlow(finalResource, 3, 1);
+                    };
+                    capture.recordFlow(finalResource, 1, 0);
+                }
                 capture.markFlowGap();
                 stoppedAfter = System.currentTimeMillis();
             }
@@ -1180,6 +1196,20 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .filter(point -> point.kind() == StorageHistoryPoint.Kind.FLOW)
             .collect(Collectors.toList());
         assertEquals(1, flows.size());
+        List<FlowDevice.Transfer> details = flows.get(0)
+            .devices();
+        if (finalDrainFails) assertTrue(details.isEmpty(), "Undrained device amounts must never exceed the saved flow");
+        else {
+            assertEquals(1, details.size());
+            assertEquals(
+                10,
+                details.get(0)
+                    .input());
+            assertEquals(
+                3,
+                details.get(0)
+                    .output());
+        }
         assertEquals(
             finalDrainFails ? 7 : 10,
             flows.get(0)
