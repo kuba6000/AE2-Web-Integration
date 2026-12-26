@@ -773,7 +773,7 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     @Tag(GSON)
-    void historyRetainsEachResourcesProviderGroupsAcrossDeliveriesAndJobTermination(boolean cancelled) {
+    void historyRetainsProvidersAndCountsOnlyReturnedOutputsWhenJobsEnd(boolean cancelled) {
         EqualCpu cpu = new EqualCpu();
         AE2JobTracker.addJob(cpu, grid, false, CraftingRequester.automation());
         Resource first = new Resource(1, 0);
@@ -795,6 +795,9 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
         update(cpu, second, 4);
         AE2JobTracker.pushedPattern(cpu, null, pattern(unknownProvider));
         update(cpu, unknownProvider, 2);
+        // Only two of the three additional units return. Neither output from the unknown provider arrives.
+        update(cpu, first, 1);
+        update(cpu, second, 0);
         if (cancelled) AE2JobTracker.cancelCrafting(grid, cpu);
         else AE2JobTracker.completeCrafting(grid, cpu);
 
@@ -813,6 +816,7 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
             history.get("wasCancelled")
                 .getAsBoolean());
         HashMap<String, Set<String>> providersByResource = new HashMap<>();
+        HashMap<String, Long> craftedByResource = new HashMap<>();
         for (JsonElement element : history.getAsJsonArray("items")) {
             JsonObject item = element.getAsJsonObject();
             Set<String> names = new LinkedHashSet<>();
@@ -822,11 +826,29 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
                 names.size(),
                 item.getAsJsonArray("providers")
                     .size());
-            providersByResource.put(
-                item.get("itemKey")
-                    .getAsString(),
-                names);
+            String key = item.get("itemKey")
+                .getAsString();
+            providersByResource.put(key, names);
+            craftedByResource.put(
+                key,
+                item.get("craftedTotal")
+                    .getAsLong());
         }
+        assertEquals(
+            12L,
+            craftedByResource.get(
+                first.web$getKey()
+                    .toString()));
+        assertEquals(
+            24L,
+            craftedByResource.get(
+                second.web$getKey()
+                    .toString()));
+        assertEquals(
+            0L,
+            craftedByResource.get(
+                unknownProvider.web$getKey()
+                    .toString()));
         assertEquals(
             new LinkedHashSet<>(Arrays.asList("Aa", "BB")),
             providersByResource.get(
