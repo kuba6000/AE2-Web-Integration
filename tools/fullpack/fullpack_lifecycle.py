@@ -95,6 +95,14 @@ def stop_process(process, role, timeout, group):
     process.wait(timeout=10)
 
 
+def start_game(group, command, cwd, lease_fd, **options):
+    from minecraft_runtime import clean_environment
+    return group.start(command, cwd=cwd, stdin=subprocess.PIPE, text=True,
+                       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0,
+                       start_new_session=os.name != 'nt', env=clean_environment(),
+                       pass_fds=(lease_fd,) if os.name != 'nt' and lease_fd is not None else (), **options)
+
+
 def run_process(command, cwd, role, stop_timeout=20, max_seconds=None, lease_fd=None):
     if not isinstance(command, list) or not command or any(not isinstance(value, str) for value in command):
         raise ValueError('Launch plan command must be a nonempty string array')
@@ -106,11 +114,7 @@ def run_process(command, cwd, role, stop_timeout=20, max_seconds=None, lease_fd=
     process = None
     group = ProcessGroup()
     try:
-        from minecraft_runtime import clean_environment
-        process = group.start(command, cwd=cwd, stdin=subprocess.PIPE, text=True,
-                                   creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0,
-                                   start_new_session=os.name != 'nt', env=clean_environment(),
-                                   pass_fds=(lease_fd,) if os.name != 'nt' and lease_fd is not None else ())
+        process = start_game(group, command, cwd, lease_fd)
 
         def console():
             try:

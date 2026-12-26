@@ -31,12 +31,18 @@ def setupRuntime = tasks.register('setupFullPackRuntime', Exec) {
 }
 
 ['prepareFullPack': ['client', 'prepare'], 'prepareFullServer': ['server', 'prepare'],
- 'runFullPack': ['client', 'run'], 'runFullServer': ['server', 'run']].each { taskName, target ->
+ 'runFullPack': ['client', 'run'], 'runFullServer': ['server', 'run'],
+ 'testFullServer': ['server', 'test'], 'surveyFullServer': ['server', 'survey']].each { taskName, target ->
     tasks.register(taskName, Exec) {
         group = 'Fullpack'
-        description = "${target[1] == 'run' ? 'Runs' : 'Prepares'} the pinned ${profileName} ${target[0]} with this checkout's production artifacts."
+        def action = target[1]
+        def qa = action in ['test', 'survey']
+        def jar = qa ? setting('fullpackModJar', '').replace('{adapter}', projectDir.name) : ''
+        description = [run: 'Runs', prepare: 'Prepares', test: 'Tests three AE2 grids on',
+                       survey: 'Surveys a copied world on'][action] + " the pinned ${profileName} ${target[0]}."
         notCompatibleWithConfigurationCache('Resolves local game/runtime settings at execution time.')
-        dependsOn mainArtifact, setupRuntime
+        dependsOn setupRuntime
+        if (!jar) dependsOn mainArtifact
         if (target[0] == 'client') dependsOn generatorArtifact
         standardInput = System.in
         workingDir repository
@@ -56,7 +62,7 @@ def setupRuntime = tasks.register('setupFullPackRuntime', Exec) {
                 '--runtime-config', runtimeFile.path, '--cache', new File(home, 'objects').path,
                 '--runtime-cache', new File(home, 'minecraft').path, '--runtime-root', new File(home, 'runtimes').path,
                 '--profile', setting('fullpackSlot', profileName), '--role', target[0], '--java', java.path,
-                '--mod-jar', mainArtifact.get().archiveFile.get().asFile.path,
+                '--mod-jar', jar ? path(jar).path : mainArtifact.get().archiveFile.get().asFile.path,
                 '--memory-mib', setting('fullpackMemoryMiB', target[0] == 'client' ? '6144' : '4096'),
                 '--port', setting('fullpackPort', '25585'),
                 '--web-port', setting('fullpackWebPort', target[0] == 'client' ? '23241' : '23240')]
@@ -75,9 +81,13 @@ def setupRuntime = tasks.register('setupFullPackRuntime', Exec) {
                 }
             }
             def world = setting('fullpackWorld', '')
+            if (qa) {
+                command.addAll(['--server-timeout', setting('fullpackServerTimeout', '600'), '--stop-timeout', '120'])
+                if (setting('fullpackStandingOrders', 'false') == 'true') command.add('--standing-orders')
+            }
             if (world) {
                 command.addAll(['--world', path(world).path])
-            } else {
+            } else if (!qa) {
                 def archive = new File(repository, ".worlds/${profileName}.zip")
                 if (archive.isFile()) command.addAll(['--world', archive.path])
             }

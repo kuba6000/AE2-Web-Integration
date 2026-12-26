@@ -145,19 +145,33 @@ def prepare_slot(args, slot):
         config.parent.mkdir(parents=True, exist_ok=True)
         web_port = args.web_port if args.web_port is not None else (23240 if args.role == 'server' else 23241)
         password = secrets.token_urlsafe(32)
+        automated = args.command in ('test', 'survey')
         config.write_text('[general]\n'
                           f'port = {web_port}\n'
                           f'password = "{password}"\n'
                           'public_mode = false\n'
-                          'allow_no_password_on_localhost = true\n'
+                          f'allow_no_password_on_localhost = {str(not automated).lower()}\n'
                           'check_for_updates = false\n\n'
                           '[telemetry]\n'
-                          'enabled = false\n', encoding='utf-8', newline='')
+                          'enabled = false\n' + ('\n[standing_orders]\nenabled = false\n' if args.command == 'survey' else ''),
+                          encoding='utf-8', newline='')
     if args.role == 'server':
         properties = game / 'server.properties'
         settings = {'server-ip': '127.0.0.1', 'server-port': str(args.port), 'online-mode': 'false',
                     'white-list': 'false', 'enforce-whitelist': 'false',
                     'level-name': 'world', 'enable-rcon': 'false', 'enable-query': 'false', 'enable-status': 'true'}
+        if args.command == 'test':
+            modern = args.runtime['minecraft'] in ('1.20.1', '1.21.1')
+            settings.update({'level-type': 'minecraft:flat' if modern else 'FLAT', 'level-seed': '42',
+                             'generate-structures': 'false', 'generator-settings': '{}' if modern else '',
+                             'gamemode': 'creative' if modern else '1', 'difficulty': 'peaceful' if modern else '0',
+                             'spawn-monsters': 'false', 'spawn-animals': 'false'})
+            if modern:
+                from fixture_modern import world_settings
+                settings.update(world_settings(args.runtime['minecraft']))
+            elif args.runtime['minecraft'] == '1.12.2' and args.world:
+                from fixture_legacy import enable_nomi_tickets
+                enable_nomi_tickets(game)
         previous = properties.read_text(encoding='utf-8') if properties.exists() else ''
         lines = [line for line in previous.splitlines() if line.split('=', 1)[0].strip() not in settings]
         lines.extend(key + '=' + value for key, value in settings.items())
@@ -183,7 +197,8 @@ def prepare_slot(args, slot):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['prepare', 'run', 'execute'])
+    parser.add_argument('command', choices=['prepare', 'run', 'execute', 'test', 'survey'])
+    parser.add_argument('--standing-orders', action='store_true', help='Also verify automatic crafting and restart in test')
     parser.add_argument('--plan', type=Path, help='Trusted local command JSON; execute only')
     parser.add_argument('--lock', type=Path)
     parser.add_argument('--cache', type=Path)
@@ -210,8 +225,21 @@ def main():
     args = parser.parse_args()
     try:
         status(f'{args.command}: {args.profile} ({args.role})')
-        if args.role == 'server':
-            require_eula(args.runtime_root, args.accept_eula)
+        if args.standing_orders and args.command != 'test':
+            raise ValueError('--standing-orders requires test')
+        if args.command in ('test', 'survey'):
+            if args.role != 'server' or not args.mod_jar:
+                raise ValueError('Automated runs require --role server and --mod-jar')
+            if args.command == 'test' and args.world:
+                raise ValueError('test builds a dedicated fixture. Use survey for an existing world')
+            if args.command == 'survey' and not args.world:
+                raise ValueError('survey requires an explicit --world or fullpackWorld')
+            if args.web_port is None:
+                args.web_port = 23240
+        if args.command == 'survey':
+            for output in (args.runtime_root, args.cache, args.runtime_cache, args.runtime_root.absolute().parent / 'eula.txt'):
+                if output:
+                    disjoint(args.world, output)
         if not math.isfinite(args.server_timeout) or args.server_timeout <= 0:
             raise ValueError('--server-timeout must be positive and finite')
         if args.join_server:
@@ -219,7 +247,8 @@ def main():
             endpoint(args.join_server)
             if args.role != 'client':
                 raise ValueError('--join-server requires the client role')
-        if args.max_seconds is not None and args.max_seconds <= 0 or args.stop_timeout <= 0:
+        if (args.max_seconds is not None and (not math.isfinite(args.max_seconds) or args.max_seconds <= 0)
+                or not math.isfinite(args.stop_timeout) or args.stop_timeout <= 0):
             raise ValueError('Process deadlines must be positive')
         if not 1024 <= args.memory_mib <= 1048576:
             raise ValueError('--memory-mib must be between 1024 and 1048576')
@@ -264,8 +293,15 @@ def main():
                 else:
                     from minecraft_runtime import preflight
                 args.java = preflight(args.java, args.runtime)
-        with owned_slot(args.runtime_root, args.profile, args.role) as (slot, lease_fd):
+        if args.role == 'server':
+            require_eula(args.runtime_root, args.accept_eula)
+        # Manual server names are arbitrary. Isolate QA by role, including its lock and ownership marker.
+        slot_role = args.command if args.command in ('test', 'survey') else args.role
+        with owned_slot(args.runtime_root, args.profile, slot_role) as (slot, lease_fd):
             game = slot / 'game'
+            if args.command in ('test', 'survey'):
+                from server_qa import run_suite
+                return run_suite(args, slot, lease_fd, prepare_slot, check_world)
             if args.command == 'execute':
                 reject_links(game)
                 game.mkdir(exist_ok=True)

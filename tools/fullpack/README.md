@@ -36,6 +36,72 @@ client menu. `runFullServer` installs only the main mod and starts a dedicated s
 `prepareFullPack` or `prepareFullServer` to prepare without starting Minecraft. A supplied client
 world appears in Singleplayer; select it there. No automated test suite is run by these commands.
 
+## Dedicated-server QA
+
+`testFullServer` runs the production mod in the pinned modpack with zero players. The first run
+creates a world, checks the controllers, stock, patterns and CPUs through the HTTP API, stops
+the server cleanly and saves a reusable ZIP. Every test starts from a separate restored copy.
+No client, icon exporter, player account or pre-existing save is needed.
+
+Run one pack or all four in sequence. Use `gradlew.bat` on Windows. The packs share the default
+ports, so use one worker for the matrix. `--continue` lets the remaining adapters run after a failure.
+
+```bash
+./gradlew :forge-1.20.1:testFullServer
+./gradlew --max-workers=1 --continue :forge-1.7.10:testFullServer :forge-1.12.2:testFullServer :forge-1.20.1:testFullServer :neoforge-1.21.1:testFullServer
+```
+
+The world has three disconnected networks on a 15 by 15 platform. Offsets are relative to the
+assembly controller. All machines stay in the same chunk.
+
+| Network | Position | CPU | Scenario |
+| --- | --- | --- | --- |
+| Assembly | Center | Assembly 1k | A molecular assembler uses one log for two GTNH or four Nomi planks. Modern packs use four clay balls for one clay block. |
+| Processing | Z +5 | Forge 4k and Forge 16k | Smelter feeds a coal furnace. A hopper and interface return stone. Hold sends iron to a chest with no output to exercise pause and cancellation. A second synthetic pattern requests absent gold. |
+| Fluids | Z −5 | Hydro 16k | Two Ender IO tanks fill water and lava buckets. GTNH and modern packs consume 1,000 mB per pattern. Nomi sends empty buckets to prefilled tanks and leaves the ME fluid cell unchanged. |
+
+GTNH uses a Witchery poppet shelf to keep the spawn chunk ticking. Nomi uses the AE2WTLib
+controller ticket in the generated world and enables the corresponding pack option on restore.
+Modern packs use `forceload`. Monifactory uses a higher flat surface for Lost Cities spawn checks.
+
+The suite uses a random admin password with local bypass disabled. It checks settings revisions,
+themes, pin lifecycle and groups when available, stock and crafting history, missing inputs, plan
+trees, CPU selection by ID, two concurrent item streams, CPU events and cancellation. Pause is
+capability-dependent. Offline registration, skipping an invalid update tag and absent icon pages
+exercise rejection paths. Successful player registration and client icon generation need separate
+coverage. The HTTP listener uses the mod's normal bind address. Run on a trusted host.
+
+For a JAR that includes Standing Orders, add `-PfullpackStandingOrders=true`. The suite orders a
+batch, checks that a refresh does not duplicate it, restarts the server with the same database,
+checks the stock again and raises the target. It requires another automatic batch before deleting
+the order and submitting a manual craft. To test production
+JARs from another checkout, supply `-PfullpackModJar`. The optional `{adapter}` placeholder expands
+to the Gradle project name.
+
+```bash
+./gradlew :forge-1.20.1:testFullServer -PfullpackStandingOrders=true \
+  '-PfullpackModJar=/path/to/builds/{adapter}/build/libs/ae2webintegration-VERSION.jar'
+```
+
+Archives live at `<fullpackHome>/fixtures/qa-test-<slot>/network-v2-<lock hash>.zip`.
+The generated archive excludes the web database and session lock. Use a new `fullpackSlot` to
+build a separate baseline. Results, JUnit XML and the logs for each server start are under
+`<fullpackHome>/runtimes/<slot>/test/` in `result.json`, `TEST-fullpack.xml` and
+`builder.log`, `test.log` or `restart.log`. The JSON includes hashes and the HTTP operations
+observed. Keep raw logs and instance credentials private.
+
+`surveyFullServer` requires an explicit world folder or ZIP. It boots a copy in its own
+`runtimes/<slot>/survey/` instance, disables standing orders and reports loaded grids, CPU activity,
+resource counts and craftable types. It sends no construction or crafting requests. Normal world
+ticks can change the copy. A remote base needs working offline chunk loading. A survey with no
+online grid times out. Both QA tasks ignore the manual launcher's implicit `.worlds` archive.
+
+```bash
+./gradlew :neoforge-1.21.1:surveyFullServer -PfullpackWorld=/path/to/world.zip
+```
+
+## Local instances and settings
+
 Missing modpack files, configuration, scripts, Minecraft assets and loader libraries are downloaded
 and cached. Every prepare/run replaces its own client or server game directory with a fresh copy.
 Preparation prints its current stage, file/byte progress and elapsed activity during longer waits.
@@ -46,14 +112,15 @@ a second process cannot reset an instance that is already running. These instanc
 of Prism Launcher and personal account tokens.
 
 Clients start muted under the offline name `FullpackTest`. Servers bind the game port to localhost,
-disable whitelist enforcement and use offline mode. Our HTTP API has a generated administrator
-password and allow password-free access over loopback. Connections through a LAN address require
-login. Its default port is23240 on the server and23241 in the
-client's local world; the HTTP listener binds all interfaces. Find its password in the instance's
+disable whitelist enforcement and use offline mode. The HTTP API has a generated administrator
+password. Manual instances allow password-free access over loopback. Automated tests and surveys
+require authentication on all interfaces. The HTTP listener binds all interfaces and defaults
+to port 23240 on the server or 23241 in the client's local world. Find its password in the instance's
 `config/ae2webintegration/config.toml`. Our telemetry and update checker are disabled.
 
 The default cache is `<checkout>/.gradle/fullpack`; prepared games are under
-`runtimes/<profile>/<client-or-server>/game`. `stop` in the server console saves and shuts down;
+`runtimes/<slot>/<client|server|test|survey>/game`. Each has its own lock and ownership marker.
+`stop` in the manual server console saves and shuts down the game.
 Ctrl+C requests shutdown before enforcing the process deadline.
 
 The first server preparation or launch asks for EULA acceptance. The answer is saved as
@@ -78,10 +145,13 @@ runtimes and saved launch commands contain platform-specific paths.
 | `fullpackMemoryMiB` | Heap limit; default6144 for clients and4096 for servers |
 | `fullpackPort` | Game server port; default25585 |
 | `fullpackWebPort` | HTTP port; default23240 server /23241 client |
+| `fullpackModJar` | Production JAR override for test or survey, relative to the repository or absolute |
+| `fullpackStandingOrders` | Include automatic crafting and restart checks in test, default false |
+| `fullpackServerTimeout` | QA startup timeout for each server launch in seconds, default 600 |
 | `fullpackUser` | Offline client name; default `FullpackTest` |
 | `fullpackJoinServer` | Optional localhost address for modern/1.12.2 multiplayer startup |
 
-By default both roles restore `.worlds/<fullpackProfile>.zip` from the checkout, when present.
+By default both manual roles restore `.worlds/<fullpackProfile>.zip` from the checkout, when present.
 This directory is local and ignored by Git. Profiles without an archive use the pack's normal startup.
 For example, `.worlds/atm10-8.5.zip` supplies the same starting world for every ATM10 slot.
 Relative paths are resolved from the repository root. Client tasks do not require EULA acceptance.
