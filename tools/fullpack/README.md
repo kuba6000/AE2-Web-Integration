@@ -80,6 +80,20 @@ pattern occupies the 4k CPU while a stone order waits for that exact CPU, even t
 CPU with the same name is idle. After a restart, the test cancels the stalled job and checks
 the queued smelt, stock and order attribution in history.
 
+ATM10 also places an Advanced AE Quantum Core above the processing grid's energy cell in the
+restored copy. Two jobs share its free capacity while both Forge CPUs remain available. The test
+pauses, resumes and cancels the stalled job over HTTP, observes its events and checks that the
+other job returns exactly one stone. Both virtual CPU keys must retire and the original slot
+must regain all 256 MiB. The default run submits both jobs through the web API.
+
+With `-PfullpackStandingOrders=true`, the first virtual CPU must survive the existing restart.
+Submitting a plan to that busy key must fail. The stone order selects the free slot, reports its
+own executing CPU and returns to idle after one smelt. A new job on the released slot provides
+cancellation history since tracking data is held in memory across the lifetime of a server.
+The `advancedAE` section of `result.json` includes CPU keys, capacity, requester, provider and
+the tracked cancellation. A nonzero `cancelledDiamond.craftedTotal` produces a warning because
+the Hold chest cannot produce a diamond. Actual diamond stock must remain zero.
+
 To test production JARs from another checkout, supply `-PfullpackModJar`. The optional `{adapter}` placeholder expands
 to the Gradle project name.
 

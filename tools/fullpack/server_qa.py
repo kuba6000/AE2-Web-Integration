@@ -22,6 +22,7 @@ from process_containment import ProcessGroup
 from progress import Activity, status
 from qa_api import Api, CheckFailed, Network, Recipe, until
 from server_readiness import status_ready
+import qa_advanced
 import qa_endpoints
 import qa_orders
 import qa_processing
@@ -291,12 +292,24 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
             with report.step('Plan, submit and verify inventory and idle CPU'):
                 grid.craft(product)
                 report.data['history'] = qa_endpoints.after_craft(api, grid.path, product, recipe.produced, 0)
+        quantum = None
+        if args.runtime.get('testScenario') == 'advanced_ae':
+            with report.step('Place a Quantum Core and dispatch a held job to its free slot'):
+                place(process, [qa_advanced.PLACE_CORE], slot / 'test.log')
+                quantum = qa_advanced.start(api, paths['furnace'])
+            if not args.standing_orders:
+                with report.step('Run two manual Advanced AE jobs and release their virtual CPUs'):
+                    report.data['advancedAE'] = qa_advanced.finish(api, quantum, False)
     if args.standing_orders:
         with server(args, slot, lease_fd, plan, 'restart', report) as (api, _):
             with report.step('Recover the running craft and release its CPU to the waiting order'):
                 report.data['contention'] = qa_orders.resume(api, pending)
+            if quantum:
+                with report.step('Restore the virtual CPU and run a concurrent Quantum standing order'):
+                    report.data['advancedAE'] = qa_advanced.finish(api, quantum, True)
             with report.step('Verify saved order and unchanged stock after restart'):
-                grid = Network(api, recipe, qa_processing.discover(api)['assembly'])
+                restored = qa_processing.discover(api, quantum.capacity if quantum else None)
+                grid = Network(api, recipe, restored['assembly'])
                 grid.order_idle(order, 0)
                 product = grid.inventory(1)
             with report.step('Raise the target, require a second automatic batch, disable and delete'):

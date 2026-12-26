@@ -71,9 +71,12 @@ def resources(rows):
     return {row['registryPath']: row for row in rows if row['registryNamespace'] == 'minecraft'}
 
 
-def discover(api):
+def discover(api, quantum_capacity=None):
     """Controller IDs and enumeration order can change when a fresh world is loaded."""
-    expected = {('Assembly',): 'assembly', ('Forge', 'Forge'): 'furnace', ('Hydro',): 'fluids'}
+    furnace = (('Forge', 4096), ('Forge', 16384))
+    if quantum_capacity is not None:
+        furnace += (('Quantum', quantum_capacity),)
+    expected = {(('Assembly', 1024),): 'assembly', furnace: 'furnace', (('Hydro', 16384),): 'fluids'}
 
     def online():
         grids = api.request('/grids')
@@ -83,17 +86,13 @@ def discover(api):
         for grid in grids:
             path = '/grids/' + grid['key']
             cpus = api.request(path + '/cpus')
-            role = expected.get(tuple(sorted(cpu['name'] or '' for cpu in cpus.values())))
+            role = expected.get(tuple(sorted((c['name'] or '', c['availableStorage']) for c in cpus.values())))
             if not role or role in paths or any(cpu['isBusy'] for cpu in cpus.values()):
-                return
-            capacities = sorted(cpu['availableStorage'] for cpu in cpus.values())
-            expected_sizes = {'assembly': [1024], 'furnace': [4096, 16384], 'fluids': [16384]}
-            if capacities != expected_sizes[role]:
                 return
             paths[role] = path
         return paths
 
-    return until('three isolated grids with idle Assembly, Forge + Forge and Hydro CPUs', online)
+    return until(f'three isolated grids with idle Assembly, {furnace} and Hydro CPUs', online)
 
 
 def stock(api, path, expected, craftable):
@@ -202,12 +201,12 @@ def submit(api, path, target, key):
     return cpu
 
 
-def stalled_job(api, cpu, diamond):
+def stalled_job(api, cpu, diamond, other_cpu=None):
     def waiting():
         detail = api.request(cpu)
         return detail['isBusy'] and any(row['itemKey'] == diamond and row['active'] == 1 for row in detail['items'])
 
-    until('selected Forge CPU waiting for one diamond', waiting)
+    until('selected CPU waiting for one diamond', waiting)
     with live(api, cpu) as busy:
         require(busy.data['isBusy'] and busy.data['finalOutput'] and busy.data['finalOutput']['itemKey'] == diamond
                 and not busy.data['isPaused'], 'Expected active diamond job after reconnect')
@@ -217,6 +216,9 @@ def stalled_job(api, cpu, diamond):
                 busy.wait(f'CPU paused={paused}', 'delta',
                           lambda d: d['cpu'] and d['cpu']['isBusy'] and d['cpu']['isPaused'] == paused)
                 require(api.request(cpu)['isPaused'] == paused, 'Pause state disagrees with SSE')
+                if other_cpu:
+                    other = api.request(other_cpu)
+                    require(other['isBusy'] and not other['isPaused'], 'Pause affected the other virtual CPU')
         else:
             api.request(cpu + '/pause', {'paused': True}, expected=409, api_status='CPU_PAUSE_UNSUPPORTED')
         api.request(cpu + '/cancel', method='POST')

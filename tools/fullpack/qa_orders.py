@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import gzip
 
-from qa_api import keep_stocked, require, until
+from qa_api import CheckFailed, keep_stocked, require, until
 from qa_processing import resources
 
 
@@ -10,6 +10,7 @@ from qa_processing import resources
 class Pending:
     path: str
     cpu: str
+    forge: frozenset[str]
     hold: str
     queued: str
     emerald: str
@@ -42,24 +43,36 @@ def create(api, path, cpu, name, item, target):
 
 
 def wait_status(api, path, key, expected, timeout=90):
+    observed = None
+
     def check():
+        nonlocal observed
         listing = api.request(path + '/standing-orders')
         order = next((o for o in listing['orders'] if o['orderKey'] == key), None)
         require(order and not order['invalid'] and order['definition']['enabled'], f'Order {key} missing or invalid')
         state = order['status']
+        observed = state
         if state:
             require(state['status'] not in ('SUBMIT_FAILED', 'UNAVAILABLE', 'DISABLED', 'SWITCHED_OFF'),
                     f'Order {key} failed while waiting for {expected}: {state}')
             if state['status'] == expected:
                 return state
-    return until(f'{key} to reach {expected}', check, timeout)
+    try:
+        return until(f'{key} to reach {expected}', check, timeout)
+    except CheckFailed as error:
+        raise CheckFailed(f'{error} (last status for {key}: {observed})') from error
+
+
+def forge_cpus(api, pending):
+    # Other clusters can run independent jobs on this grid during the restart.
+    return {k: c for k, c in api.request(pending.path + '/cpus').items() if k in pending.forge}
 
 
 def check_queue(api, pending):
     waiting = wait_status(api, pending.path, pending.queued, 'WAITING_FOR_CPU')
     require(waiting['reason'] == 'SELECTED_CPU_UNAVAILABLE' and waiting['lastSubmittedAmount'] == 0,
             f'Expected waiting on the selected CPU: {waiting}')
-    cpus = api.request(pending.path + '/cpus')
+    cpus = forge_cpus(api, pending)
     require(len(cpus) == 2 and sum(c['isBusy'] for c in cpus.values()) == 1 and cpus[pending.cpu]['isBusy'],
             'Expected the other Forge CPU to remain idle')
     detail = api.request(pending.path + '/cpus/' + pending.cpu)
@@ -98,7 +111,7 @@ def start(api, path, process, world, version):
     require(active['activeCpuKey'] == cpu and active['lastSubmittedAmount'] == 1,
             f'Expected automatic recovery on the selected CPU: {active}')
     queued = create(api, path, cpu, 'Queued stone', stone, 2)
-    pending = Pending(path, cpu, hold, queued, emerald, stone)
+    pending = Pending(path, cpu, frozenset(cpus), hold, queued, emerald, stone)
     check_queue(api, pending)
     return pending
 
@@ -106,7 +119,7 @@ def start(api, path, process, world, version):
 def resume(api, pending):
     path = pending.path
     until('the restored Forge grid', lambda: any('/grids/' + g['key'] == path for g in api.request('/grids')))
-    until('the restored Forge CPUs', lambda: len(api.request(path + '/cpus')) == 2)
+    until('the restored Forge CPUs', lambda: len(forge_cpus(api, pending)) == 2)
     observed = wait_status(api, path, pending.hold, 'WAITING_FOR_CRAFTING')
     require(observed['activeCpuKey'] == pending.cpu and observed['lastSubmittedAmount'] == 0,
             f'Expected the order to observe its existing job after restart: {observed}')
@@ -125,9 +138,10 @@ def resume(api, pending):
 
     def complete():
         stock = resources(api.request(path + '/items'))
+        cpus = forge_cpus(api, pending)
         return (stock['stone']['quantity'] == 2 and stock['cobblestone']['quantity'] == 30
                 and stock['emerald']['quantity'] == 0 and not stock.get('gold_ingot', {}).get('quantity')
-                and all(not c['isBusy'] for c in api.request(path + '/cpus').values()))
+                and len(cpus) == 2 and all(not c['isBusy'] for c in cpus.values()))
 
     until('exactly one additional smelt and both CPUs idle', complete)
     api.request(orders + pending.queued + '/run', {}, expected=202, api_status='OK')
