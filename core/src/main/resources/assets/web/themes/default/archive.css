@@ -1,0 +1,137 @@
+.server-archive {
+    container-type: inline-size;
+}
+.server-archive > .hint,
+.archive-search {
+    margin: 8px var(--grid-inset, 22px) 12px;
+}
+.archive-search {
+    display: flex;
+    gap: 8px;
+}
+.archive-search input {
+    flex: 1;
+    min-width: 0;
+}
+.archive-list {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.archive-list li {
+    padding: 16px 10px 18px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    gap: 11px;
+    overflow-wrap: anywhere;
+}
+.archive-list li:nth-child(odd) {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.archive-identity,
+.archive-dates,
+.archive-context {
+    display: flex;
+    align-items: baseline;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+}
+.archive-identity a {
+    font-weight: bold;
+    font-size: 17px;
+}
+.archive-identity code {
+    margin-inline-start: auto;
+    font-size: 11px;
+    color: var(--muted);
+}
+.archive-badge {
+    border: 1px solid var(--border);
+    padding: 2px 6px;
+    font-size: 11px;
+}
+.archive-badge.available {
+    background: var(--selected);
+}
+.archive-dates {
+    margin: 0;
+    gap: 6px 22px;
+    font-size: 12px;
+}
+.archive-dates dt,
+.archive-dates dd {
+    display: inline;
+    margin: 0;
+}
+.archive-dates dt,
+.archive-list small,
+.archive-context small {
+    color: var(--muted);
+}
+.archive-dates dd {
+    margin-inline-start: 8px;
+}
+.archive-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    font-size: 13px;
+}
+.archive-metrics > div {
+    display: grid;
+    grid-template-rows: 1fr auto auto auto;
+    gap: 5px;
+    min-width: 0;
+}
+.archive-metrics a {
+    align-self: start;
+    justify-self: start;
+}
+.archive-metrics meter {
+    width: 100%;
+    height: 10px;
+    accent-color: var(--accent);
+}
+.archive-context {
+    flex: none;
+    padding: 2px 6px 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.archive-context strong {
+    max-width: min(100%, 32ch);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.archive-context small {
+    margin-inline-end: auto;
+}
+@container (max-width: 610px) {
+    .archive-metrics {
+        grid-template-columns: 1fr;
+    }
+    .archive-metrics > div {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+    }
+    .archive-identity code {
+        width: 100%;
+        margin: 0;
+    }
+    .archive-search {
+        margin-inline: 0;
+    }
+}
+@media (max-width: 640px) {
+    .archive-context {
+        gap: 5px 9px;
+        font-size: 12px;
+    }
+    .archive-context small {
+        width: 100%;
+    }
+}

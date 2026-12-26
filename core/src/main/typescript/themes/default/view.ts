@@ -1,3 +1,5 @@
+import { createArchiveView } from './archive.js';
+import { isArchive } from '../../app/router.js';
 import { createTrackingCatalogView } from './tracking-catalog.js';
 import { createResourceTerminal, resourceMetadata } from './resource-terminal.js';
 import { createTooltips } from './tooltips.js';
@@ -105,6 +107,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
     workspace.insertBefore(resourceTerminal.panel, windowFrame.nextSibling);
     const cpuView = createCpuView(windowFrame, application, { workspace: workspace, settings, lifetime });
     lifetime.onCleanup(() => cpuView.dispose());
+    const archiveView = createArchiveView(windowFrame);
     const historyView = createHistoryView(windowFrame, application, tooltips.bind, settings);
     lifetime.onCleanup(() => historyView.dispose());
     const standingOrdersView = createStandingOrdersView(windowFrame, application);
@@ -114,7 +117,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
     const aboutView = createAboutView(windowFrame, modVersion);
     const trackingCatalog = createTrackingCatalogView(windowFrame, application);
     lifetime.onCleanup(trackingCatalog.dispose);
-    const trackingView = createResourceHistoryView(windowFrame, application, settings, true);
+    const trackingView = createResourceHistoryView(trackingCatalog.detailHost, application, settings, true);
     lifetime.onCleanup(trackingView.dispose);
     function updateLabels() {
         locale = i18n.forLanguage(language);
@@ -142,7 +145,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
         else if (state.gridError) networkMessage = locale.common(state.gridError);
         else if (!state.grids.length)
             networkMessage = `${locale.common('noNetworks')}. ${locale.common('noNetworksHelp')}`;
-        networkStatus.textContent = networkMessage;
+        networkStatus.textContent = isArchive(state.route) ? '' : networkMessage;
         networkStatus.classList.toggle('api-error', !!state.gridError);
     }
     function renderDisplay() {
@@ -181,6 +184,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
         renderNetworks();
         tooltips.refresh();
         cpuView.render(state.route, state.cpus, locale);
+        archiveView.render(state, locale);
         historyView.render(state, locale);
         trackingCatalog.render(state, locale, effectiveDisplay !== 'names');
         trackingView.render(state, locale, effectiveDisplay !== 'names');

@@ -125,7 +125,7 @@ export function createHistoryView(
                 lastDetail = undefined;
                 return;
             }
-            const currentRoute = historyHref(route.gridKey, route.entryId);
+            const currentRoute = historyHref(route.gridKey, route.entryId, route.archive);
             if (currentRoute !== lastRoute) {
                 scroll.scrollTop = 0;
                 lastRoute = currentRoute;
@@ -136,7 +136,7 @@ export function createHistoryView(
                 applicationState.gridStatus === 'ready'
                     ? applicationState.grids.find((grid) => grid.key === route.gridKey)
                     : undefined;
-            trackingNotice.hidden = state.status !== 'ready' || grid?.isTrackingEnabled !== false;
+            trackingNotice.hidden = !!route.archive || state.status !== 'ready' || grid?.isTrackingEnabled !== false;
             trackingNotice.querySelector('span')!.textContent = t('trackingDisabledHistory');
             const settingsLink = trackingNotice.querySelector('a')!;
             settingsLink.textContent = t('enableTracking');
@@ -166,7 +166,7 @@ export function createHistoryView(
             const current: Map<HistoryEntry['id'], HistoryRow> = new Map();
             state.entries.forEach((entry, index) => {
                 const row = entries.get(entry.id) || createRow();
-                row.link.href = historyHref(route.gridKey, entry.id);
+                row.link.href = historyHref(route.gridKey, entry.id, route.archive);
                 row.name.replaceChildren(renderMinecraftText(entry.finalOutput.displayName));
                 row.link.setAttribute(
                     'aria-label',

@@ -25,6 +25,7 @@ import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.persistence.GridArchive;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore;
@@ -71,6 +72,12 @@ class LiveDataPolicyTest {
                 tighter.historyRetentionDays = new ConfigSettings.Range(1, 2, 2);
                 tighter.historyMaxRowsPerGrid = 1;
                 assertTrue(database.applyPolicy(tighter));
+                // A history GET must remain read-only while scheduled policy maintenance is pending.
+                assertEquals(
+                    2,
+                    history.read(grid, item, now, 100)
+                        .points()
+                        .size());
                 assertEquals(2, stockRows(database));
                 scheduler.runSubmitted();
                 assertEquals(2, stockRows(database));
@@ -87,6 +94,24 @@ class LiveDataPolicyTest {
                     history.read(grid, item, now, 100)
                         .points()
                         .size());
+                GridArchive archive = new GridArchive(database);
+                assertTrue(
+                    archive.list(grid, null, "item", 1)
+                        .networks()
+                        .get(0)
+                        .resourceMatch());
+                // Simulate time passing before the next maintenance pass. The stock row still exists.
+                database.write(db -> {
+                    try (Statement sql = db.createStatement()) {
+                        sql.executeUpdate("UPDATE history_measurements SET observed_at = 1");
+                    }
+                    return null;
+                });
+                assertTrue(
+                    archive.list(grid, null, "item", 1)
+                        .networks()
+                        .isEmpty());
+                assertEquals(1, stockRows(database));
                 Runnable dispatched = scheduler.dispatch();
                 database.stopGridFlush();
                 database.finishGridIdentities();
@@ -189,6 +214,13 @@ class LiveDataPolicyTest {
                     new StorageHistoryPoint(old, 1, StorageHistoryPoint.Kind.FLOW, item, 0, 5, 2, 0, 0, old - 1000)));
             registry.controllerRemoved(live.position());
             registry.saveIfDirty();
+            GridArchive archive = new GridArchive(database);
+            GridArchive.Network match = archive.list(null, null, "item", 1)
+                .networks()
+                .get(0);
+            assertEquals(grid, match.key());
+            assertEquals(old, match.lastObserved());
+            assertTrue(match.resourceMatch());
             ConfigSettings.ResourceHistory shorter = new ConfigSettings.ResourceHistory();
             shorter.historyRetentionDays = new ConfigSettings.Range(1, 2, 2);
             assertTrue(database.applyPolicy(shorter));
@@ -197,6 +229,15 @@ class LiveDataPolicyTest {
                 history.read(grid, item, 0, 100)
                     .points()
                     .isEmpty());
+            assertTrue(
+                archive.list(null, null, "item", 1)
+                    .networks()
+                    .isEmpty());
+            assertEquals(
+                1,
+                archive.list(grid, null, "", 1)
+                    .networks()
+                    .size());
             assertTrue(database.applyPolicy(new ConfigSettings.ResourceHistory()));
             history.initialize();
             assertTrue(

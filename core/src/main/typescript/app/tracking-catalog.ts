@@ -56,7 +56,7 @@ export function createTrackingCatalog(
         async load(route: Extract<Route, { itemKey: null }>, manual: boolean) {
             if (request || (state.status !== 'idle' && !manual)) return;
             const current = (request = new AbortController());
-            state.status = 'loading';
+            if (state.status !== 'ready') state.status = 'loading';
             state.error = null;
             changed();
             try {

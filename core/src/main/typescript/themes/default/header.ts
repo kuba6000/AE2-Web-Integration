@@ -1,7 +1,7 @@
 import type { ApiError } from '../../app/api.js';
 import type { ThemeApplication, ThemeContext, ThemeState } from '../../app/theme-api.js';
 import type { Translator } from '../../app/i18n.js';
-import { cpuHref, historyHref, standingOrdersHref, trackingCatalogHref } from '../../app/router.js';
+import { isArchive, cpuHref, historyHref, standingOrdersHref, trackingCatalogHref } from '../../app/router.js';
 import { networkLabel } from './network.js';
 import { craftingHammer } from './icons/pixel/terminal.js';
 import { userIcon } from './icons/hackernoon/user.js';
@@ -44,6 +44,7 @@ export function createHeader(
                 <a id="tracking-link" data-view="tracking" data-theme-text="trackingTab" hidden></a>
                 <a id="history-link" data-view="history" data-text="history" hidden></a>
                 <a id="standing-orders-link" data-view="standing-orders" data-text="standingOrders" hidden></a>
+                <a href="#/archive" data-view="archive" data-text="archive"></a>
                 <a href="#/server-settings" data-view="server-settings" data-text="serverSettings"></a>
                 <a href="#/web-settings" data-view="web-settings" data-text="webSettings"></a>
                 <a href="#/about" data-view="about" data-text="about"></a>
@@ -72,6 +73,7 @@ export function createHeader(
     };
     const navigation = panel.querySelector<HTMLElement>('.view-tabs')!;
     navigation.querySelector<HTMLAnchorElement>('[data-view="server-settings"]')!.hidden = !user.isAdmin;
+    navigation.querySelector<HTMLAnchorElement>('[data-view="archive"]')!.hidden = !user.isAdmin;
     const links = navigation.querySelectorAll<HTMLAnchorElement>('[data-view]');
     controls.username.textContent = user.username;
     let state: ThemeState;
@@ -120,7 +122,7 @@ export function createHeader(
         const gridKey = state.route.gridKey;
         const grid = state.grids.find((grid) => grid.key === gridKey);
         const selectedNetwork = controls.selectedNetwork;
-        selectedNetwork.hidden = !gridKey;
+        selectedNetwork.hidden = !gridKey || isArchive(state.route);
         const label = grid ? networkLabel(grid) : gridKey || '';
         if (selectedNetwork.textContent !== label) selectedNetwork.textContent = label;
         selectedNetwork.setAttribute('aria-label', `${locale.common('currentNetwork')}: ${label}`);
@@ -129,13 +131,13 @@ export function createHeader(
     function renderNavigation(state: ThemeState) {
         links.forEach((link) => {
             if (
-                link.dataset.view === state.route.view ||
+                link.dataset.view === (isArchive(state.route) ? 'archive' : state.route.view) ||
                 (link.dataset.view === 'items' && state.route.view === 'plan')
             )
                 link.setAttribute('aria-current', 'page');
             else link.removeAttribute('aria-current');
         });
-        const navigationGridKey = state.route.gridKey || state.selectedGridKey;
+        const navigationGridKey = (isArchive(state.route) ? null : state.route.gridKey) || state.selectedGridKey;
         controls.cpuLink.hidden = !navigationGridKey;
         controls.terminalLink.hidden = !navigationGridKey;
         controls.terminalLink.href = `#/grids/${encodeURIComponent(String(navigationGridKey))}/items`;
@@ -162,6 +164,7 @@ export function createHeader(
             (state.route.view === 'standing-orders' && state.standingOrders.pending) ||
             (state.route.view === 'server-settings' && state.serverSettings.saving);
         const viewLoading =
+            state.archive.status === 'loading' ||
             (state.route.view === 'cpus' && (state.cpus.reading || state.cpus.status === 'loading')) ||
             (craftingVisible && ['loading', 'calculating'].includes(state.crafting.status)) ||
             (state.route.view === 'history' && (state.history.reading || state.history.status === 'loading')) ||

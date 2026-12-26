@@ -19,7 +19,8 @@ export type ResourceHistoryState = {
 export function createResourceHistory(
     api: Pick<Api, 'resourceHistory'>,
     changed: () => void,
-    iconsEnabled: () => boolean
+    iconsEnabled: () => boolean,
+    onWindow?: (range: number, until: number) => void
 ) {
     const state: ResourceHistoryState = {
         rangeMillis: 900000,
@@ -35,7 +36,7 @@ export function createResourceHistory(
         error: null
     };
     let preferredRangeMillis = state.rangeMillis;
-    let selected: { gridKey: string; itemKey: string; until: number | null } | null = null;
+    let selected: { gridKey: string; itemKey: string; until: number | null; archive: boolean } | null = null;
     let request: AbortController | undefined;
     let generation = 0;
     let reading = false;
@@ -52,13 +53,15 @@ export function createResourceHistory(
         try {
             const until = current.until ?? Date.now();
             const from = Math.max(0, until - state.rangeMillis);
+            onWindow?.(state.rangeMillis, until);
             const history = await api.resourceHistory(
                 current.gridKey,
                 current.itemKey,
                 request.signal,
                 from,
                 iconsEnabled(),
-                current.until
+                until,
+                current.archive
             );
             if (version !== generation) return;
             Object.assign(state, history.data, { icons: history.icons, status: 'ready', error: null, from, until });
@@ -107,7 +110,8 @@ export function createResourceHistory(
             gridKey: string | null,
             itemKey: string | null,
             rangeMillis?: number,
-            until: number | null = null
+            until: number | null = null,
+            archive = false
         ) {
             clear();
             state.rangeMillis =
@@ -115,7 +119,7 @@ export function createResourceHistory(
                     ? rangeMillis
                     : preferredRangeMillis;
             if (gridKey && itemKey) {
-                selected = { gridKey, itemKey, until };
+                selected = { gridKey, itemKey, until, archive };
                 await refresh();
             } else changed();
         },
@@ -127,7 +131,7 @@ export function createResourceHistory(
             const current = selected;
             clear();
             state.rangeMillis = millis;
-            selected = current ? { ...current, until: null } : null;
+            selected = current?.archive ? current : current ? { ...current, until: null } : null;
             await refresh();
         },
         clear,

@@ -8,13 +8,21 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
+import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetGridSettings;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetArchive;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetResourceHistory;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTracking;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingDevices;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingHistory;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingResources;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -23,6 +31,116 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingServic
 
 class TrackingResourcesRequestTest extends GridTestScope {
 
+    @Tag(CompatibilityTags.SQLITE)
+    @Test
+    void archiveReadsPersistedNetworksOnlyAndKeepsLiveChecksSeparate() throws Exception {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
+            TestGridFixtures.TestGrid removed = TestGridFixtures.grid(41, 42);
+            StableKey grid = GRID_IDENTITIES.getKey(removed);
+            assertNotNull(grid);
+            WebPrincipal member = TestGridFixtures.principal(42);
+            WebPrincipal admin = WebPrincipal.admin();
+            assertEquals(
+                "NO_PERMISSIONS",
+                request(member, grid, "&archive=true").get("status")
+                    .getAsString());
+            assertEquals(
+                "NO_PERMISSIONS",
+                read(new GetArchive(), member, "").get("status")
+                    .getAsString());
+            GridPersistentData data = GRID_IDENTITIES.getPersistentData(grid);
+            assertNotNull(data);
+            data.getSettings()
+                .setName("Factory");
+            removed.web$getControllers()
+                .forEach(GRID_IDENTITIES::controllerRemoved);
+            StableKey other = GRID_IDENTITIES.getKey(TestGridFixtures.grid(43));
+            assertNotNull(other);
+            GRID_IDENTITIES.saveIfDirty();
+            String query = "grid=" + grid + "&archive=true";
+            assertEquals(
+                "GRID_NOT_FOUND",
+                request(admin, grid, "").get("status")
+                    .getAsString());
+            assertEquals(
+                "GRID_NOT_FOUND",
+                read(new GetGridSettings(), admin, query).get("status")
+                    .getAsString());
+            assertEquals(
+                "GRID_NOT_FOUND",
+                request(admin, StableKey.random(), "&archive=true").get("status")
+                    .getAsString());
+            for (IAsyncRequest endpoint : Arrays.<IAsyncRequest>asList(
+                new GetTrackingResources(),
+                new GetTrackingDevices(),
+                new GetTrackingHistory(),
+                new GetResourceHistory()))
+                assertEquals(
+                    "OK",
+                    read(endpoint, WebPrincipal.localhost(), query).get("status")
+                        .getAsString());
+            assertEquals(
+                "TRACKING_NOT_FOUND",
+                read(new GetTracking(), admin, query + "&id=1").get("status")
+                    .getAsString());
+            for (String invalid : Arrays.asList(
+                "limit=101",
+                "limit=0",
+                "after=bad",
+                "key=bad",
+                "key=" + grid + "&after=" + other,
+                "search=" + String.join("", Collections.nCopies(257, "x"))))
+                assertEquals(
+                    "BAD_PARAM",
+                    read(new GetArchive(), admin, invalid).get("status")
+                        .getAsString());
+            JsonObject first = read(new GetArchive(), admin, "limit=1");
+            assertEquals(
+                1,
+                first.getAsJsonArray("data")
+                    .size());
+            JsonObject next = read(
+                new GetArchive(),
+                admin,
+                "limit=1&after=" + first.get("nextAfter")
+                    .getAsString());
+            assertTrue(
+                next.get("nextAfter")
+                    .isJsonNull());
+            assertNotEquals(first.get("data"), next.get("data"));
+            JsonObject row = read(new GetArchive(), WebPrincipal.localhost(), "search=FaCt").getAsJsonArray("data")
+                .get(0)
+                .getAsJsonObject();
+            assertEquals(
+                grid.toString(),
+                row.get("key")
+                    .getAsString());
+            assertFalse(
+                row.get("resourceMatch")
+                    .getAsBoolean());
+            assertTrue(
+                row.get("firstObserved")
+                    .isJsonNull());
+            assertTrue(
+                row.get("lastObserved")
+                    .isJsonNull());
+            assertEquals(
+                other.toString(),
+                read(new GetArchive(), admin, "key=" + other).getAsJsonArray("data")
+                    .get(0)
+                    .getAsJsonObject()
+                    .get("key")
+                    .getAsString());
+        }
+    }
+
+    private static JsonObject read(IAsyncRequest endpoint, WebPrincipal user, String query) {
+        endpoint.handle(TestGridFixtures.context(user, query));
+        return new JsonParser().parse(endpoint.getJSON())
+            .getAsJsonObject();
+    }
+
+    @Tag(CompatibilityTags.SQLITE)
     @Test
     void authorizedPagingAndInvalidRequests() throws Exception {
         try (CraftingHistoryWorld world = new CraftingHistoryWorld(gridSave)) {
@@ -91,6 +209,36 @@ class TrackingResourcesRequestTest extends GridTestScope {
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
             while (request(user, gridKey, "").getAsJsonArray("data")
                 .size() < 2 && System.nanoTime() < deadline) Thread.sleep(10);
+            JsonObject archive = read(new GetArchive(), WebPrincipal.admin(), "search=TEST%3Aal");
+            assertEquals(
+                1,
+                archive.getAsJsonArray("data")
+                    .size());
+            JsonObject match = archive.getAsJsonArray("data")
+                .get(0)
+                .getAsJsonObject();
+            assertTrue(
+                match.get("resourceMatch")
+                    .getAsBoolean());
+            assertEquals(
+                gridKey.toString(),
+                match.get("key")
+                    .getAsString());
+            assertEquals(
+                observedAt,
+                match.get("lastObserved")
+                    .getAsLong());
+            assertEquals(
+                observedAt,
+                match.get("firstObserved")
+                    .getAsLong());
+            assertTrue(
+                match.get("rowCount")
+                    .getAsLong() >= 2);
+            assertEquals(
+                0,
+                read(new GetArchive(), WebPrincipal.admin(), "search=unmatched").getAsJsonArray("data")
+                    .size());
             JsonObject filtered = request(user, gridKey, "&type=FLUID&sort=RECENT");
             assertEquals(
                 1,

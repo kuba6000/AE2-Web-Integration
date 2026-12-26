@@ -320,6 +320,11 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         ResourceCatalogue.upsert(db, descriptions, referenced);
     }
 
+    // World startup initializes before publication. Leave later policy changes to writers and scheduled maintenance.
+    private void initializeForRead() throws IOException {
+        if (appliedPolicy == null) initialize();
+    }
+
     @Override
     public @NotNull StorageHistory read(@NotNull StableKey gridKey, @Nullable StableKey itemKey, long fromMillis,
         long untilMillis, int limit) throws IOException {
@@ -328,7 +333,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             throw new IllegalArgumentException("History query limit must be between 1 and 10000");
         if (Thread.currentThread()
             .isInterrupted()) throw new IOException("Interrupted while waiting to read history");
-        initialize();
+        initializeForRead();
         return database.read(db -> SqliteHistoryReader.read(db, gridKey, itemKey, fromMillis, untilMillis, limit));
     }
 
@@ -337,7 +342,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         @NotNull ResourceFilter filter, int limit) throws IOException {
         if (limit < 1 || limit > 100 || after != null && after < 1)
             throw new IllegalArgumentException("Invalid resource page");
-        initialize();
+        initializeForRead();
         return database.read(db -> SqliteResourceExplorer.read(db, gridKey, after, filter, limit));
     }
 
@@ -346,7 +351,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
         int limit) throws IOException {
         if (limit < 1 || limit > 100 || after != null && after < 1)
             throw new IllegalArgumentException("Invalid device page");
-        initialize();
+        initializeForRead();
         return database.read(db -> SqliteResourceExplorer.devices(db, gridKey, after, filter, limit));
     }
 

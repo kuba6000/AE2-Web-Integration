@@ -10,6 +10,7 @@ export function isDeviceSort(value: string) {
 const catalogTypes = ['ITEM', 'FLUID', 'OTHER'] as const satisfies readonly HistoricalResource['resourceType'][];
 
 export type TrackingCatalogLocation = {
+    archive?: boolean;
     search: string;
     after: string | null;
     type: HistoricalResource['resourceType'] | null;
@@ -27,7 +28,7 @@ export function catalogSortRequiresType(sort: TrackingCatalogLocation['sort']) {
     return sort === 'INPUT' || sort === 'OUTPUT' || sort === 'STOCK';
 }
 
-function readCatalog(params: URLSearchParams): TrackingCatalogLocation {
+function readCatalog(params: URLSearchParams, archive = false): TrackingCatalogLocation {
     const requestedType = params.get('type');
     const requestedSort = params.get('sort');
     const devices = params.get('devices') === '1';
@@ -36,11 +37,12 @@ function readCatalog(params: URLSearchParams): TrackingCatalogLocation {
     const sort = devices
         ? (deviceSorts.find((value) => value === requestedSort) ?? 'OPERATIONS')
         : (catalogSorts.find((value) => value === requestedSort && !(deviceId && value === 'STOCK')) ??
-          (deviceId ? 'NAME' : 'INPUT'));
+          (deviceId || archive ? 'NAME' : 'INPUT'));
     const defaultType = catalogSortRequiresType(sort) ? 'ITEM' : null;
     const minutes = params.get('minutes');
     const until = Number(params.get('until'));
     return {
+        ...(archive ? { archive } : {}),
         devices,
         deviceId,
         resourceKey: devices ? params.get('itemKey') : null,
@@ -68,49 +70,77 @@ export function trackingCatalogParams(options: Partial<TrackingCatalogLocation>)
     return params;
 }
 
+export function archiveHref(search = '', after: string | null = null) {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (after) params.set('after', after);
+    return '#/archive' + (params.size ? '?' + params : '');
+}
+
 export type Route =
+    | { view: 'archive'; gridKey: null; search: string; after: string | null }
     | { view: 'home' | 'missing' | 'web-settings' | 'server-settings' | 'about'; gridKey: null }
     | { view: 'items' | 'settings'; gridKey: string }
-    | { view: 'tracking'; gridKey: string; itemKey: string; catalog?: TrackingCatalogLocation; chartRange?: number }
+    | {
+          view: 'tracking';
+          gridKey: string;
+          archive?: boolean;
+          itemKey: string;
+          catalog?: TrackingCatalogLocation;
+          chartRange?: number;
+      }
     | ({ view: 'tracking'; gridKey: string; itemKey: null } & TrackingCatalogLocation)
     | { view: 'cpus'; gridKey: string; cpuKey: string | null }
-    | { view: 'history'; gridKey: string; entryId: string | null }
+    | { view: 'history'; gridKey: string; archive?: boolean; entryId: string | null }
     | { view: 'plan'; gridKey: string; planId: string; tree?: boolean }
     | { view: 'standing-orders'; gridKey: string; editor: StandingOrderEditorRoute | null };
 /** `order` is null for a new standing order, whose `itemKey` optionally prefills its resource. */
 export type StandingOrderEditorRoute = { order: string | null; itemKey: string | null };
 
+export function isArchive(route: Route) {
+    return route.view === 'archive' || ((route.view === 'history' || route.view === 'tracking') && !!route.archive);
+}
+
 export function readRoute(): Route {
     const hash = location.hash.replace(/^#/, '');
+    if (hash === '/archive' || hash.startsWith('/archive?')) {
+        const params = new URLSearchParams(hash.slice('/archive'.length));
+        return { view: 'archive', gridKey: null, search: params.get('search') ?? '', after: params.get('after') };
+    }
+    const archive = hash.startsWith('/archive/');
+    const historyPath = archive ? '/grids/' + hash.slice('/archive/'.length) : hash;
+    const scope = archive ? { archive } : {};
     if (!hash || hash === '/' || hash === '/home') return { view: 'home', gridKey: null };
     if (hash === '/web-settings') return { view: 'web-settings', gridKey: null };
     if (hash === '/server-settings') return { view: 'server-settings', gridKey: null };
     if (hash === '/about') return { view: 'about', gridKey: null };
-    const catalog = /^\/grids\/([^/]+)\/tracking(?:\?([^#]*))?$/.exec(hash);
+    const catalog = /^\/grids\/([^/]+)\/tracking(?:\?([^#]*))?$/.exec(historyPath);
     if (catalog) {
         try {
             const params = new URLSearchParams(catalog[2]);
             return {
                 view: 'tracking',
+                ...scope,
                 gridKey: decodeURIComponent(catalog[1]),
                 itemKey: null,
-                ...readCatalog(params)
+                ...readCatalog(params, archive)
             };
         } catch {
             return { view: 'missing', gridKey: null };
         }
     }
-    const tracking = /^\/grids\/([^/]+)\/tracking\/([^/?]+)(?:\?([^#]*))?$/.exec(hash);
+    const tracking = /^\/grids\/([^/]+)\/tracking\/([^/?]+)(?:\?([^#]*))?$/.exec(historyPath);
     if (tracking) {
         try {
             const params = new URLSearchParams(tracking[3]);
             const chartRange = Number(params.get('chartRange'));
             return {
                 view: 'tracking',
+                ...scope,
                 gridKey: decodeURIComponent(tracking[1]),
                 itemKey: decodeURIComponent(tracking[2]),
                 ...([900000, 3600000, 86400000, 604800000, 1296000000].includes(chartRange) ? { chartRange } : {}),
-                ...(params.has('catalog') ? { catalog: readCatalog(params) } : {})
+                ...(params.has('catalog') ? { catalog: readCatalog(params, archive) } : {})
             };
         } catch {
             return { view: 'missing', gridKey: null };
@@ -124,10 +154,10 @@ export function readRoute(): Route {
             // Malformed URL encoding falls through to the missing-route view.
         }
     }
-    const history = /^\/grids\/([^/]+)\/history(?:\/(\d+))?$/.exec(hash);
+    const history = /^\/grids\/([^/]+)\/history(?:\/(\d+))?$/.exec(historyPath);
     if (history) {
         try {
-            return { view: 'history', gridKey: decodeURIComponent(history[1]), entryId: history[2] ?? null };
+            return { view: 'history', ...scope, gridKey: decodeURIComponent(history[1]), entryId: history[2] ?? null };
         } catch {
             // Malformed URL encoding falls through to the missing-route view.
         }
@@ -189,8 +219,8 @@ export function cpuHref(gridKey: string | null, cpuKey: string | null = null) {
     return `#/grids/${encodeURIComponent(String(gridKey))}/cpus${cpuKey ? '/' + encodeURIComponent(cpuKey) : ''}`;
 }
 
-export function historyHref(gridKey: string | null, entryId: string | number | null = null) {
-    return `#/grids/${encodeURIComponent(String(gridKey))}/history${entryId === null ? '' : '/' + entryId}`;
+export function historyHref(gridKey: string | null, entryId: string | number | null = null, archive = false) {
+    return `#/${archive ? 'archive' : 'grids'}/${encodeURIComponent(String(gridKey))}/history${entryId === null ? '' : '/' + entryId}`;
 }
 
 export function navigateToGrid(key: string | null) {
@@ -215,13 +245,57 @@ function catalogRouteParams(options: Partial<TrackingCatalogLocation>) {
     return params;
 }
 
-export function trackingCatalogHref(gridKey: string, options: Partial<TrackingCatalogLocation> = {}) {
-    const params = catalogRouteParams(options);
-    return `#/grids/${encodeURIComponent(gridKey)}/tracking${params.size ? '?' + params : ''}`;
+export function trackingMinutes(range: number) {
+    return range === 900000 ? 15 : range === 3600000 ? 60 : 1440;
 }
 
-export function trackingHref(gridKey: string, itemKey: string, catalog?: TrackingCatalogLocation, chartRange?: number) {
-    const href = `#/grids/${encodeURIComponent(gridKey)}/tracking/${encodeURIComponent(itemKey)}`;
+export function resourceDevices(
+    gridKey: string,
+    itemKey: string,
+    range: number,
+    until: number,
+    archive?: boolean
+): Extract<Route, { itemKey: null }> {
+    const minutes = trackingMinutes(range);
+    return {
+        view: 'tracking',
+        gridKey,
+        itemKey: null,
+        ...readCatalog(new URLSearchParams('devices=1'), archive),
+        resourceKey: itemKey,
+        minutes,
+        until
+    };
+}
+
+export function parentDevices(route: Extract<Route, { itemKey: null }>): TrackingCatalogLocation {
+    const root = trackingCatalogHref(route.gridKey, { archive: route.archive });
+    const back = route.back;
+    if (back?.startsWith(root + '?')) {
+        const parent = readCatalog(new URLSearchParams(back.slice(root.length + 1)), route.archive);
+        if (parent.devices) return { ...parent, minutes: route.minutes, until: route.until ?? parent.until };
+    }
+    return {
+        ...readCatalog(new URLSearchParams('devices=1'), route.archive),
+        minutes: route.minutes,
+        until: route.until,
+        back: back?.startsWith(root + '/') ? back : null
+    };
+}
+
+export function trackingCatalogHref(gridKey: string, options: Partial<TrackingCatalogLocation> = {}) {
+    const params = catalogRouteParams(options);
+    return `#/${options.archive ? 'archive' : 'grids'}/${encodeURIComponent(gridKey)}/tracking${params.size ? '?' + params : ''}`;
+}
+
+export function trackingHref(
+    gridKey: string,
+    itemKey: string,
+    catalog?: TrackingCatalogLocation,
+    chartRange?: number,
+    archive = catalog?.archive
+) {
+    const href = `#/${archive ? 'archive' : 'grids'}/${encodeURIComponent(gridKey)}/tracking/${encodeURIComponent(itemKey)}`;
     if (!catalog && !chartRange) return href;
     const params = catalogRouteParams(catalog ?? {});
     if (catalog) params.set('catalog', '1');

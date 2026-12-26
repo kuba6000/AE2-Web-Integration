@@ -1,6 +1,7 @@
 import type { ThemeApplication, ThemeSettings, ThemeState, Translator } from '../../app/theme-api.js';
 import { createPinActions } from './pin-actions.js';
-import { trackingCatalogHref, trackingHref } from '../../app/router.js';
+import { resourceDevices, trackingCatalogHref, trackingHref } from '../../app/router.js';
+import { deviceRow } from './tracking-catalog.js';
 import { createTrackingChart } from './tracking-chart.js';
 import { renderMinecraftText } from './minecraft-text.js';
 import { element } from './dom.js';
@@ -20,7 +21,7 @@ export function createResourceHistoryView(
     const resourceIcon = createResourceIcon();
     const iconHost = element('div', '', 'tracking-resource');
     iconHost.append(resourceIcon, resourceName);
-    const resourceKey = element('p');
+    const resourceKey = element('p', '', 'tracking-key');
     resourceKey.hidden = true;
     const toolbar = element('div', '', 'tracking-toolbar');
     toolbar.hidden = !full;
@@ -55,7 +56,26 @@ export function createResourceHistoryView(
     reset.type = 'button';
     reset.hidden = !full;
     const devices = element('a');
-    toolbar.append(rangeLabel, modeLabel, reset, devices);
+    toolbar.append(rangeLabel, modeLabel, reset);
+    const breakdown = element('section', '', 'tracking-breakdown');
+    const breakdownHeading = element('h3');
+    const breakdownBar = element('div', '', 'terminal-heading');
+    const breakdownHelp = element('p', '', 'catalog-help');
+    const breakdownStatus = element('p', '', 'history-status');
+    breakdownStatus.role = 'status';
+    const initiators = element('ol', '', 'history-list catalog-list');
+    breakdownBar.append(breakdownHeading, devices);
+    breakdown.append(breakdownBar, breakdownHelp, breakdownStatus, initiators);
+    let shownDevices: ThemeState['trackingCatalog']['devices'] | undefined;
+    let shownBack = '';
+    let shownLocale: Translator | undefined;
+    let shownItem: string | undefined;
+    let chartOffset = 0;
+    let restoreOffset = false;
+    function rememberOffset() {
+        if (!restoreOffset && !section.hidden) chartOffset = host.scrollTop;
+    }
+    if (full) host.addEventListener('scroll', rememberOffset);
     const status = element('p', '', 'hint');
     status.role = 'status';
     const chartHost = element('div', '', 'tracking-chart');
@@ -65,10 +85,21 @@ export function createResourceHistoryView(
     const link = element('a', '', 'tracking-open');
     const back = element('a', '', 'tracking-back');
     const headingBar = element('div', '', 'terminal-heading');
+    const jump = element('button', '', 'tracking-jump');
+    jump.type = 'button';
+    breakdownHeading.tabIndex = -1;
+    jump.onclick = () => {
+        breakdownHeading.focus({ preventScroll: true });
+        breakdown.scrollIntoView({ block: 'start' });
+    };
     headingBar.append(heading, back);
+    if (full) headingBar.append(jump);
     section.append(headingBar, iconHost, resourceKey, toolbar, status, totals, chartHost, help, link);
     const pins = createPinActions(application);
-    if (full) iconHost.after(pins.element);
+    if (full) {
+        iconHost.append(pins.element);
+        chartHost.after(breakdown);
+    }
     host.append(section);
     let displayInterval = 5000;
     const updateHelp = () => {
@@ -95,13 +126,17 @@ export function createResourceHistoryView(
             ? state.route.view === 'tracking' && state.route.itemKey !== null
             : state.route.view === 'items' && !!state.selected?.itemKey;
         section.hidden = !active;
-        if (!active) return;
+        if (!active) {
+            restoreOffset = chartOffset > 0;
+            return;
+        }
         const itemKey = state.route.view === 'tracking' ? state.route.itemKey : state.selected?.itemKey;
         resourceKey.hidden = !full || !itemKey;
         if (full && itemKey)
             resourceKey.replaceChildren(element('span', `${locale.t('resourceKey')}:`), ' ', element('code', itemKey));
         const history = state.resourceHistory;
-        if (full) pins.render(state, locale, state.route.gridKey, history.error ? null : (itemKey ?? null));
+        const archive = state.route.view === 'tracking' && state.route.archive;
+        if (full) pins.render(state, locale, state.route.gridKey, archive || history.error ? null : (itemKey ?? null));
         const hasStock =
             !!history.baseline?.resource || history.points.some((point) => point.kind === 'STOCK' && point.resource);
         const historicalResource =
@@ -112,7 +147,7 @@ export function createResourceHistoryView(
             (history.status !== 'error' && state.selected?.itemKey === itemKey ? state.selected : null);
         const iconMetadata = historicalResource ? history.icons : state.itemIcons;
         heading.textContent = full
-            ? locale.t('trackingDetails')
+            ? locale.t('trackingGridHistory')
             : locale.t('trackingStockTrend', { period: locale.duration(3600000) });
         resourceName.hidden = !full;
         iconHost.hidden = !full;
@@ -124,29 +159,61 @@ export function createResourceHistoryView(
         back.hidden = !full;
         const catalog =
             state.route.view === 'tracking' && state.route.itemKey !== null ? state.route.catalog : undefined;
-        if (full && itemKey) {
+        if (full && itemKey && state.route.view === 'tracking') {
+            const identity = trackingHref(state.route.gridKey, itemKey, catalog, undefined, state.route.archive);
+            if (shownItem !== identity) {
+                restoreOffset = false;
+                chartOffset = host.scrollTop = 0;
+                shownItem = identity;
+            }
+            const { gridKey, archive } = state.route;
             const minutes = history.rangeMillis / 60000;
-            devices.textContent =
-                locale.t('trackingInitiators') + (minutes > 1440 ? ' (' + locale.duration(86400000) + ')' : '');
-            devices.href = trackingCatalogHref(state.route.gridKey!, {
-                devices: true,
-                resourceKey: itemKey,
-                scopeLabel: resource?.displayName,
-                minutes: minutes === 15 || minutes === 60 ? minutes : 1440,
-                until: history.status === 'ready' ? history.until : null,
-                back: trackingHref(
-                    state.route.gridKey!,
-                    itemKey,
-                    catalog,
-                    catalog && catalog.minutes === minutes ? undefined : history.rangeMillis
-                )
+            const parent = trackingHref(
+                gridKey,
+                itemKey,
+                catalog,
+                catalog?.minutes === minutes ? undefined : history.rangeMillis,
+                archive
+            );
+            const related = state.trackingRelated;
+            const scope = resourceDevices(gridKey, itemKey, history.rangeMillis, history.until, archive);
+            jump.textContent = breakdownHeading.textContent = locale.t('trackingInitiators');
+            breakdownHelp.textContent = locale.t('trackingBreakdown', {
+                period: locale.duration(scope.minutes * 60000)
             });
-            if (catalog?.deviceId) heading.textContent = locale.t('trackingGridHistory');
+            devices.textContent = locale.t('trackingAllInitiators');
+            devices.href = trackingCatalogHref(gridKey, {
+                ...scope,
+                devices: true,
+                scopeLabel: resource?.displayName,
+                until: history.status === 'ready' ? history.until : null,
+                back: parent
+            });
+            breakdownStatus.textContent = related.error
+                ? locale.common(related.error)
+                : related.status !== 'ready'
+                  ? locale.common('loading')
+                  : !related.devices.length
+                    ? locale.t('trackingDevicesEmpty')
+                    : '';
+            breakdownStatus.hidden = !breakdownStatus.textContent;
+            if (shownDevices !== related.devices || shownBack !== parent || shownLocale !== locale) {
+                shownDevices = related.devices;
+                shownBack = parent;
+                shownLocale = locale;
+                const numbers = new Intl.NumberFormat(state.preferences.language);
+                initiators.replaceChildren(
+                    ...related.devices.map((device) =>
+                        deviceRow(device, scope, parent, related.windowEnd, locale, numbers)
+                    )
+                );
+            }
+            back.textContent = '← ' + (catalog || archive ? locale.t('trackingTab') : locale.common('terminal'));
+            back.href =
+                catalog || archive
+                    ? trackingCatalogHref(gridKey, { ...catalog, archive })
+                    : `#/grids/${encodeURIComponent(gridKey)}/items`;
         }
-        back.textContent = `← ${catalog ? locale.t('trackingTab') : locale.common('terminal')}`;
-        back.href = catalog
-            ? trackingCatalogHref(state.route.gridKey!, catalog)
-            : `#/grids/${encodeURIComponent(state.route.gridKey ?? '')}/items`;
         link.hidden = full;
         link.textContent = locale.t('viewTracking');
         link.href = trackingHref(state.route.gridKey!, itemKey!);
@@ -162,7 +229,7 @@ export function createResourceHistoryView(
         else if (!history.points.length && !history.baseline?.resource) message = locale.common('resourceHistoryEmpty');
         else if (!full && !hasStock && history.status === 'ready') message = locale.t('trackingNoStock');
         if (history.status === 'ready') {
-            if (!history.enabled) message += ` ${locale.common('resourceHistoryDisabled')}`;
+            if (!archive && !history.enabled) message += ` ${locale.common('resourceHistoryDisabled')}`;
             if (history.truncated) message += ` ${locale.common('resourceHistoryTruncated')}`;
         }
         status.textContent = message.trim();
@@ -226,10 +293,21 @@ export function createResourceHistoryView(
         }
         if (!chartHost.hidden)
             chart.render(history, locale, settings.get('chartStroke', 'pixel') !== 'smooth', itemKey!);
+        // Both asynchronous results contribute to the chart pane's scroll height.
+        if (
+            full &&
+            restoreOffset &&
+            (history.status === 'ready' || history.status === 'error') &&
+            (state.trackingRelated.status === 'ready' || state.trackingRelated.status === 'error')
+        ) {
+            host.scrollTop = chartOffset;
+            restoreOffset = false;
+        }
     }
     return {
         render,
         dispose: () => {
+            host.removeEventListener('scroll', rememberOffset);
             chart.dispose();
             icons.dispose();
         }

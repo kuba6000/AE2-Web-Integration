@@ -215,8 +215,9 @@ Choose each network's storage sampling interval, input/output interval and histo
 within the server's allowed ranges. Input/output recording alone does not scan the inventory;
 accepted input includes resources consumed by void storage. Open **Tracking** for the selected network
 to search recorded resources by name or registry identifier, including resources no longer in storage.
-Select a result to open its stock and flow history. You can also open **Resource history** from a
-resource in the terminal.
+Select a result in **Resources** to open its stock and flow chart alongside the search results.
+Use **Known initiators** to jump to the devices behind the transfers. You can also open
+**Resource history** from a resource in the terminal.
 
 Input/output history saves aggregated totals every 60 seconds by default; storage sampling defaults
 to five minutes. Recent summaries show **two minutes of flow** and **one hour of stock changes**.
@@ -230,10 +231,10 @@ as one operation; these counts describe network transfers, not individual machin
 
 To attribute transfers to machines, enable **Record which devices initiate transfers** alongside
 input/output tracking in the network settings. This option is off by default. In **Tracking**, select
-**Devices** to rank known initiators by operation count. Select a device to browse its resources,
-or **Known initiators** on a resource to compare quantities. Stock and history charts cover the
-whole network. Player actions, unknown sources and transfers beyond the detail budget can contribute
-to network totals without a device entry.
+**Devices** to rank known initiators by operation count. Select a device to browse its resources.
+Opening a resource from this list shows the whole network's chart. The device breakdown below it
+covers up to 24 hours, even on a longer chart. Player actions, unknown sources and transfers beyond
+the detail budget can contribute to network totals without a device entry.
 
 Each device is identified within its network by dimension, block position, side and type.
 Renaming a device updates its name on the next observed transfer, including for past entries.
@@ -245,6 +246,14 @@ Device details share the input/output interval and expire with their parent flow
 `resource_history.device_history_max_rows_per_grid` limit defaults to 1,000,000 detail rows per
 network. Each active device and resource pair adds one row per interval. Reaching the limit drops
 older details while preserving network totals.
+
+Administrators and trusted localhost users can open **Server archive** to browse the current
+world's saved networks, including networks that are offline or no longer have a controller.
+Search by network name, key, resource name or registry identifier. If a resource matches, the
+network name opens the filtered results. The three counters show the entire network's stored
+resource rows, device transfers and crafting jobs against their limits. Select a counter's heading
+to browse that history. Archived resource and device views use the network's last measurement
+as the end of the selected period. The archive is read-only and respects history retention.
 
 History is stored in an embedded SQLite database at `ae2webintegration/grids.sqlite` in the world directory.
 No database installation is needed. Server startup fails if the database cannot be initialized.

@@ -18,16 +18,18 @@ public abstract class IAsyncRequest extends IRequest {
     @Override
     public boolean init(AE2Controller.RequestContext context) {
         if (!super.init(context)) return false;
-        if (gridKey != null) {
-            IAEGrid liveGrid = CoreEngine.GRID_IDENTITIES.getGrid(gridKey);
-            if (liveGrid == null) {
-                deny(ApiStatus.GRID_NOT_FOUND);
-                return false;
-            }
-            if (!GridAccess.allows(liveGrid, context.getPrincipal())) {
-                deny(ApiStatus.NO_PERMISSIONS);
-                return false;
-            }
+        return gridKey == null || authorizeGrid();
+    }
+
+    protected boolean authorizeGrid() {
+        IAEGrid liveGrid = CoreEngine.GRID_IDENTITIES.getGrid(gridKey);
+        if (liveGrid == null) {
+            deny(ApiStatus.GRID_NOT_FOUND);
+            return false;
+        }
+        if (!GridAccess.allows(liveGrid, context.getPrincipal())) {
+            deny(ApiStatus.NO_PERMISSIONS);
+            return false;
         }
         return true;
     }

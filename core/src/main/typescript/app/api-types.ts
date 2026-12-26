@@ -87,7 +87,25 @@ export type LiveDelta<Row, Update> = {
 };
 export type StoredResourceUpdate = { itemKey: string; quantity: number; craftable: boolean };
 export type TerminalDelta = LiveDelta<StoredResource, StoredResourceUpdate> & { recent?: RecentTracking };
+export type ArchivedGrid = {
+    key: string;
+    name: string;
+    firstObserved: number | null;
+    lastObserved: number | null;
+    rowCount: number;
+    deviceRowCount: number;
+    craftingCount: number;
+    retentionDays: number;
+    craftingRetentionDays: number;
+    resourceMatch: boolean;
+};
+export type ArchiveLimits = {
+    historyMaxRowsPerGrid: number;
+    deviceHistoryMaxRowsPerGrid: number;
+    historyMaxJobsPerGrid: number;
+};
 export type ResourceResponse<T> = {
+    limits?: ArchiveLimits;
     data: T;
     icons: IconMetadata | null;
     view?: TerminalView;

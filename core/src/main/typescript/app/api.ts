@@ -3,6 +3,7 @@ import type { TreeDocument, TreeQuery } from './crafting-tree.js';
 import type { ThemeManifest } from './theme-manifest.js';
 import type { ServerSettingsResponse, ServerSettingsUpdate } from './server-settings.js';
 import type {
+    ArchivedGrid,
     Grid,
     StoredResource,
     Plan,
@@ -179,17 +180,23 @@ export type Api = {
     ) => () => void;
     cancelCpu: (gridKey: string, cpuKey: string) => Promise<null>;
     pauseCpu: (gridKey: string, cpuKey: string, paused: boolean) => Promise<null>;
+    archive: (
+        query: { search?: string; after?: string | null; key?: string },
+        signal: AbortSignal
+    ) => Promise<ResourceResponse<ArchivedGrid[]>>;
     history: (
         gridKey: string,
         signal?: AbortSignal,
         icons?: boolean,
-        before?: string | null
+        before?: string | null,
+        archive?: boolean
     ) => Promise<ResourceResponse<HistoryEntry[]>>;
     historyEntry: (
         gridKey: string,
         entryId: string,
         signal?: AbortSignal,
-        icons?: boolean
+        icons?: boolean,
+        archive?: boolean
     ) => Promise<ResourceResponse<CraftingHistory>>;
     trackingDevices: (
         gridKey: string,
@@ -208,7 +215,8 @@ export type Api = {
         signal?: AbortSignal,
         from?: number,
         icons?: boolean,
-        until?: number | null
+        until?: number | null,
+        archive?: boolean
     ) => Promise<ResourceResponse<ResourceHistory>>;
     settings: (gridKey: string, signal?: AbortSignal) => Promise<GridSettingsResponse>;
     saveSettings: (gridKey: string, body: Partial<GridSettings>) => Promise<GridSettingsResponse>;
@@ -335,6 +343,7 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
         }
         return {
             data: envelope.data,
+            limits: envelope.limits,
             recent: envelope.recent,
             icons: envelope.icons ?? null,
             nextAfter: envelope.nextAfter ?? null,
@@ -524,29 +533,53 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
                 method: 'POST',
                 body: { paused }
             }),
-        history: (gridKey, signal, icons = false, before = null) => {
+        archive: ({ search, after, key }, signal) => {
+            const query = new URLSearchParams({ limit: '50' });
+            if (search) query.set('search', search);
+            if (after) query.set('after', after);
+            if (key) query.set('key', key);
+            return read('api/admin/archive?' + query, { signal });
+        },
+        history: (gridKey, signal, icons = false, before = null, archive = false) => {
             const query = new URLSearchParams({ limit: '50' });
             if (icons) query.set('icons', 'true');
             if (before !== null) query.set('before', before);
+            if (archive) query.set('archive', 'true');
             return read(`api/grids/${encodeURIComponent(gridKey)}/crafting-history?${query}`, { signal });
         },
-        historyEntry: (gridKey, entryId, signal, icons = false) =>
-            read(`api/grids/${encodeURIComponent(gridKey)}/crafting-history/${entryId}${icons ? '?icons=true' : ''}`, {
-                signal
-            }),
+        historyEntry: (gridKey, entryId, signal, icons = false, archive = false) => {
+            const query = new URLSearchParams();
+            if (icons) query.set('icons', 'true');
+            if (archive) query.set('archive', 'true');
+            return read(
+                `api/grids/${encodeURIComponent(gridKey)}/crafting-history/${entryId}${query.size ? '?' + query : ''}`,
+                { signal }
+            );
+        },
         trackingDevices: (gridKey, options, signal) => {
             const query = trackingCatalogParams(options);
+            if (options.archive) query.set('archive', 'true');
             query.set('limit', '50');
             return read(`api/grids/${encodeURIComponent(gridKey)}/tracking/devices?${query}`, { signal });
         },
         historicalResources: (gridKey, options, signal, icons = false) => {
             const query = trackingCatalogParams(options);
+            if (options.archive) query.set('archive', 'true');
             if (icons) query.set('icons', 'true');
             query.set('limit', '50');
             return read(`api/grids/${encodeURIComponent(gridKey)}/tracking/resources?${query}`, { signal });
         },
-        resourceHistory: (gridKey, itemKey, signal, from = Date.now() - 900000, icons = false, until = null) => {
+        resourceHistory: (
+            gridKey,
+            itemKey,
+            signal,
+            from = Date.now() - 900000,
+            icons = false,
+            until = null,
+            archive = false
+        ) => {
             const query = new URLSearchParams({ itemKey, from: String(from), limit: '10000' });
+            if (archive) query.set('archive', 'true');
             if (until !== null) query.set('until', String(until));
             if (icons) query.set('icons', 'true');
             return read(`api/grids/${encodeURIComponent(gridKey)}/resource-history?${query}`, { signal });

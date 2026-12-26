@@ -1870,6 +1870,13 @@ class ServerLifecycleHttpTest {
     }
 
     @Test
+    void archiveRequiresAuthenticationAndAnActiveWorld() throws Exception {
+        startApi();
+        assertEquals(HTTP_UNAUTHORIZED, get("/api/admin/archive", null).status());
+        assertEquals(503, get("/api/admin/archive", login()).status());
+    }
+
+    @Test
     void apiRoutingRejectsUnknownPathsAndUnsupportedMethods() throws Exception {
         startApi();
         for (String path : new String[] { "/api/grids/extra", "/api/gridsXYZ", "/api/openapi.json" }) {

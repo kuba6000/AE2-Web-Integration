@@ -71,6 +71,7 @@ import pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders.PatchStan
 import pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders.PostStandingOrder;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders.RunStandingOrder;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.themes.GetThemes;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetArchive;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetResourceHistory;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTracking;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTrackingDevices;
@@ -280,6 +281,7 @@ public class AE2Controller {
                 api.register(GetCraftingPlanTree.class);
                 api.register(SubmitCraftingPlan.class);
                 api.register(DeleteCraftingPlan.class);
+                api.register(GetArchive.class);
                 api.register(GetTrackingHistory.class);
                 api.register(GetTrackingResources.class);
                 api.register(GetTrackingDevices.class);

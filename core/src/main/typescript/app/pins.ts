@@ -38,7 +38,8 @@ export function createPins(api: Api, changed: () => void, iconsEnabled: () => bo
     let request: AbortController | undefined;
     let reading: Promise<void> | undefined;
     let disposed = false;
-    const active = () => !disposed && ['home', 'items', 'tracking'].includes(route.view);
+    const active = () =>
+        !disposed && (route.view === 'home' || route.view === 'items' || (route.view === 'tracking' && !route.archive));
     function cancel() {
         generation++;
         request?.abort();
