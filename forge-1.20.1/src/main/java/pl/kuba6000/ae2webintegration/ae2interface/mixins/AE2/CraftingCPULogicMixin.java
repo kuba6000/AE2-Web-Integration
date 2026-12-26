@@ -3,7 +3,6 @@ package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.player.Player;
 
-import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,12 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.IGrid;
-import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.api.networking.crafting.ICraftingRequester;
 import appeng.api.networking.crafting.ICraftingService;
 import appeng.api.networking.crafting.ICraftingSubmitResult;
 import appeng.api.networking.security.IActionSource;
@@ -50,26 +48,25 @@ public class CraftingCPULogicMixin implements ICraftingCPULogicAccessor {
     @Shadow
     private ExecutingCraftingJob job;
 
-    @Inject(method = "trySubmitJob", at = @At("RETURN"))
-    void ae2webintegration$onJobSubmit(IGrid grid, ICraftingPlan plan, IActionSource src,
-        @Nullable ICraftingRequester requester, CallbackInfoReturnable<ICraftingSubmitResult> ci) {
-        if (ci.getReturnValue()
-            .successful()) {
-            Player player = src.player()
-                .orElse(null);
-            PlayerIdentity nativeRequester = player == null ? null
-                : new PlayerIdentity(
-                    player.getUUID(),
-                    player.getGameProfile()
-                        .getName());
-            IAEMixinCallbacks.getInstance()
-                .jobStarted(
-                    (ICraftingCPUCluster) (Object) cluster,
-                    (IAEGrid) grid,
-                    false,
-                    player == null,
-                    nativeRequester);
-        }
+    // Cosmolite forwards the stock signature to an overload. Only the implementation
+    // creates a successful result, so either entry point reports the job exactly once.
+    @Inject(
+        method = "trySubmitJob*",
+        at = @At(
+            value = "INVOKE",
+            target = "Lappeng/crafting/execution/CraftingSubmitResult;successful(Lappeng/api/networking/crafting/ICraftingLink;)Lappeng/api/networking/crafting/ICraftingSubmitResult;"),
+        require = 1)
+    private void ae2webintegration$onJobSubmit(CallbackInfoReturnable<ICraftingSubmitResult> ci,
+        @Local(argsOnly = true) IGrid grid, @Local(argsOnly = true) IActionSource src) {
+        Player player = src.player()
+            .orElse(null);
+        PlayerIdentity nativeRequester = player == null ? null
+            : new PlayerIdentity(
+                player.getUUID(),
+                player.getGameProfile()
+                    .getName());
+        IAEMixinCallbacks.getInstance()
+            .jobStarted((ICraftingCPUCluster) (Object) cluster, (IAEGrid) grid, false, player == null, nativeRequester);
     }
 
     @WrapMethod(method = "postChange")
