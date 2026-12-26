@@ -40,6 +40,7 @@ import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldGridStore;
+import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderValidator;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore;
@@ -184,6 +185,7 @@ class CraftingHistoryStoreTest {
 
     private static Stream<Arguments> rejectedRequesterLists() {
         UUID player = UUID.randomUUID();
+        StableKey order = StableKey.random();
         return Stream.of(
             Arguments.of(
                 "the same player twice under different names",
@@ -194,14 +196,15 @@ class CraftingHistoryStoreTest {
                 .of("automation twice", Arrays.asList(CraftingRequester.automation(), CraftingRequester.automation())),
             Arguments.of("web twice", Arrays.asList(CraftingRequester.web(), CraftingRequester.web())),
             Arguments.of(
-                "player source without a player",
-                Collections.singletonList(new CraftingRequester(CraftingRequester.Source.PLAYER, null))),
+                "requester rejected by the history table after a valid requester",
+                Arrays.asList(
+                    CraftingRequester.web(),
+                    new CraftingRequester(CraftingRequester.Source.PLAYER, null, null, null))),
             Arguments.of(
-                "web source carrying a player",
-                Collections.singletonList(
-                    new CraftingRequester(
-                        CraftingRequester.Source.WEB,
-                        new PlayerIdentity(UUID.randomUUID(), "Alex")))));
+                "two standing orders",
+                Arrays.asList(
+                    CraftingRequester.standingOrder(order, "Keep plastic"),
+                    CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -222,11 +225,92 @@ class CraftingHistoryStoreTest {
             register(database, grid);
             SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
             assertThrows(RejectedCraftingException.class, () -> store.append(grid, invalid));
-            assertTrue(
+            store.append(grid, base);
+            // The history list joins products and would hide a partially written job.
+            database.read(db -> {
+                try (Statement sql = db.createStatement();
+                    ResultSet rows = sql.executeQuery(
+                        "SELECT COUNT(*), (SELECT COUNT(*) FROM crafting_requesters) FROM crafting_jobs")) {
+                    assertTrue(rows.next());
+                    assertEquals(1, rows.getInt(1));
+                    assertEquals(0, rows.getInt(2));
+                }
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void standingOrderRequestersKeepKeyAndNameAcrossReopenAndHistoryPages() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey circuits = StableKey.random();
+        CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
+        CompletedCrafting job = new CompletedCrafting(
+            base.finalOutput(),
+            base.timeStarted(),
+            base.timeDone(),
+            false,
+            base.resources(),
+            base.providers(),
+            Arrays.asList(CraftingRequester.web(), CraftingRequester.standingOrder(circuits, "Keep circuits")));
+        long id;
+        try (WorldDatabase database = database()) {
+            register(database, grid);
+            id = new SqliteCraftingHistoryStore(database).append(grid, job);
+        }
+        try (WorldDatabase database = database()) {
+            SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
+            CompletedCrafting read = store.read(grid, id);
+            assertNotNull(read);
+            assertEquals(job.requesters(), read.requesters());
+            assertEquals(
+                job.requesters(),
                 store.list(grid, null, 10)
                     .entries()
-                    .isEmpty());
-            assertTrue(store.append(grid, base) > 0);
+                    .get(0)
+                    .requesters());
+            CraftingRequester order = read.requesters()
+                .get(1);
+            assertEquals(CraftingRequester.Source.STANDING_ORDER, order.source());
+            assertEquals(circuits, order.orderKey());
+            assertEquals("Keep circuits", order.orderName());
+            assertNull(order.player());
+        }
+    }
+
+    @Test
+    void historyOfAStandingOrderWithAnOddButStorableNameStillLoads() throws Exception {
+        StableKey grid = StableKey.random();
+        String prefix = "  padded\tname\n";
+        String longest = prefix
+            + String.join("", Collections.nCopies(StandingOrderValidator.MAX_NAME_LENGTH - prefix.length(), "é"));
+        CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
+        // Names an earlier version of the definition rules may have accepted: untrimmed, with control characters.
+        CompletedCrafting job = new CompletedCrafting(
+            base.finalOutput(),
+            base.timeStarted(),
+            base.timeDone(),
+            false,
+            base.resources(),
+            base.providers(),
+            Collections.singletonList(CraftingRequester.standingOrder(StableKey.random(), longest)));
+        long id;
+        try (WorldDatabase database = database()) {
+            register(database, grid);
+            id = new SqliteCraftingHistoryStore(database).append(grid, job);
+        }
+        try (WorldDatabase database = database()) {
+            SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
+            assertEquals(
+                job.requesters(),
+                store.read(grid, id)
+                    .requesters());
+            assertEquals(
+                job.requesters(),
+                store.list(grid, null, 10)
+                    .entries()
+                    .get(0)
+                    .requesters());
         }
     }
 

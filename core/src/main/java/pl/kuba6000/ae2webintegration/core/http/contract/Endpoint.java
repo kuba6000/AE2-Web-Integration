@@ -15,4 +15,7 @@ public @interface Endpoint {
     String path();
 
     Authentication authentication() default Authentication.REQUIRED;
+
+    /** Maximum request body size, checked before parsing JSON. */
+    int maxBodyBytes() default 8 * 1024;
 }

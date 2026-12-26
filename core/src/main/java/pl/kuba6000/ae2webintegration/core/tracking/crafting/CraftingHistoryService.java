@@ -91,6 +91,8 @@ public final class CraftingHistoryService implements AutoCloseable {
                 try {
                     store.append(next.grid(), next.job());
                 } catch (RejectedCraftingException failure) {
+                    // A failed rollback leaves the transaction outcome uncertain. Keep the queue intact.
+                    if (failure.getSuppressed().length != 0) throw failure;
                     LOG.error(
                         "Crafting history rejected completed job for grid {}: {}",
                         next.grid(),

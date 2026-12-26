@@ -62,6 +62,7 @@ class GridAccessTest extends GridTestScope {
         assertEquals(key, view.key());
         assertTrue(view.allows(TestGridFixtures.principal(42)));
         grid.booting();
+        assertEquals(key, GRID_IDENTITIES.getKey(grid));
         assertNull(GridAccess.find(key));
     }
 

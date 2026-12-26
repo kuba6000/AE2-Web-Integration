@@ -36,6 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -66,6 +67,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IPatternProviderViewable;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 import pl.kuba6000.ae2webintegration.core.tracking.AE2JobTracker;
 import pl.kuba6000.ae2webintegration.core.tracking.AEMixinCallbacks;
+import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.CompletedCrafting;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.CraftingHistoryService;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.SqliteCraftingHistoryStore;
@@ -90,6 +92,64 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
     void tearDown() {
         AE2JobTracker.clearActiveJobs();
         historyWorld.close();
+    }
+
+    @Test
+    @Tag(GSON)
+    void playerJoiningAStandingOrderJobPreservesBothRequestersInHistory() {
+        EqualCpu cpu = new EqualCpu();
+        PlayerIdentity player = new PlayerIdentity(UUID.randomUUID(), "Alice");
+        StableKey plastic = StableKey.random();
+        AEMixinCallbacks callbacks = AEMixinCallbacks.INSTANCE;
+        try (CraftingRequesterContext ignored = CraftingRequesterContext.openStandingOrder(plastic, "Keep plastic")) {
+            callbacks.jobStarted(cpu, grid, false, true, null);
+        }
+        callbacks.jobStarted(cpu, grid, true, false, player);
+        CraftingRequester orderRequester = CraftingRequester.standingOrder(plastic, "Keep plastic");
+        AE2JobTracker.JobTrackingInfo info = AE2JobTracker.findActiveJob(cpu);
+        assertNotNull(info);
+        assertEquals(Arrays.asList(orderRequester, CraftingRequester.player(player)), info.getRequesters());
+        callbacks.jobCompleted(grid, cpu);
+        List<CraftingRequester> stored = completed(gridKey).requesters();
+        assertEquals(2, stored.size());
+        assertEquals(orderRequester, stored.get(0));
+        PlayerIdentity storedPlayer = stored.get(1)
+            .player();
+        assertNotNull(storedPlayer);
+        assertEquals(player.uuid, storedPlayer.uuid);
+        GetTracking detail = new GetTracking();
+        detail.handle(TestGridFixtures.context(OWNER_ID, "grid=" + gridKey + "&id=1"));
+        JsonArray requesters = new JsonParser().parse(detail.getJSON())
+            .getAsJsonObject()
+            .getAsJsonObject("data")
+            .getAsJsonArray("requesters");
+        JsonObject order = requesters.get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "STANDING_ORDER",
+            order.get("source")
+                .getAsString());
+        assertEquals(
+            plastic.toString(),
+            order.get("orderKey")
+                .getAsString());
+        assertEquals(
+            "Keep plastic",
+            order.get("orderName")
+                .getAsString());
+        assertTrue(
+            order.get("player")
+                .isJsonNull());
+        GetTrackingHistory list = new GetTrackingHistory();
+        list.handle(TestGridFixtures.context(OWNER_ID, "grid=" + gridKey));
+        assertEquals(
+            requesters,
+            new JsonParser().parse(list.getJSON())
+                .getAsJsonObject()
+                .getAsJsonArray("data")
+                .get(0)
+                .getAsJsonObject()
+                .getAsJsonArray("requesters"));
     }
 
     @Test

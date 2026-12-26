@@ -46,8 +46,8 @@ public final class GridAccess {
             if (!registry.isInitialized()) throw new IOException("Grid identities are not initialized for this save");
             List<View> result = new ArrayList<>();
             for (IAEGrid grid : ae.web$getGrids()) {
-                StableKey key = registry.getKey(grid);
-                if (key != null && GridFilter.isUsable(grid)) result.add(new View(grid, key));
+                StableKey key = registry.getUsableKey(grid);
+                if (key != null) result.add(new View(grid, key));
             }
             return result;
         }

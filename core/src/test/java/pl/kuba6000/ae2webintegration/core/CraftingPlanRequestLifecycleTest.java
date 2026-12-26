@@ -19,6 +19,7 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,6 +30,7 @@ import com.google.gson.JsonParser;
 
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.GridData;
@@ -361,6 +363,11 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
         }
 
         @Override
+        public boolean web$canEmitFor(IAEKey key) {
+            throw new AssertionError("Existing plan lifecycle must not query emitters");
+        }
+
+        @Override
         public int web$getCPUCount() {
             return 0;
         }
@@ -377,8 +384,9 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
         }
 
         @Override
-        public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower,
-            IAEGrid grid) {
+        public @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+            @NotNull IAEGrid grid, @NotNull CraftingSource source) {
+            assertEquals(CraftingSource.PLAYER, source, "Manual web submissions use the player source");
             submitAction.run();
             return submitResult;
         }
