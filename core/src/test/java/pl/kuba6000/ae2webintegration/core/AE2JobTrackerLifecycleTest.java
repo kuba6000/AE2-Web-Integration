@@ -773,7 +773,7 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     @Tag(GSON)
-    void historyRetainsEachResourcesProviderGroupsAcrossDeliveriesAndJobTermination(boolean cancelled) {
+    void historyRetainsProvidersAndCountsOnlyReturnedOutputsWhenJobsEnd(boolean cancelled) {
         EqualCpu cpu = new EqualCpu();
         AE2JobTracker.addJob(cpu, grid, false, CraftingRequester.automation());
         Resource first = new Resource(1, 0);
@@ -795,6 +795,9 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
         update(cpu, second, 4);
         AE2JobTracker.pushedPattern(cpu, null, pattern(unknownProvider));
         update(cpu, unknownProvider, 2);
+        // Only two of the three additional units return. Neither output from the unknown provider arrives.
+        update(cpu, first, 1);
+        update(cpu, second, 0);
         if (cancelled) AE2JobTracker.cancelCrafting(grid, cpu);
         else AE2JobTracker.completeCrafting(grid, cpu);
 
@@ -812,7 +815,19 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
             cancelled,
             history.get("wasCancelled")
                 .getAsBoolean());
+        assertEquals(
+            5L,
+            history.getAsJsonObject("finalOutput")
+                .get("quantity")
+                .getAsLong());
+        String firstKey = first.web$getKey()
+            .toString();
+        String secondKey = second.web$getKey()
+            .toString();
+        String unknownKey = unknownProvider.web$getKey()
+            .toString();
         HashMap<String, Set<String>> providersByResource = new HashMap<>();
+        HashMap<String, Long> craftedByResource = new HashMap<>();
         for (JsonElement element : history.getAsJsonArray("items")) {
             JsonObject item = element.getAsJsonObject();
             Set<String> names = new LinkedHashSet<>();
@@ -822,32 +837,34 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
                 names.size(),
                 item.getAsJsonArray("providers")
                     .size());
-            providersByResource.put(
-                item.get("itemKey")
-                    .getAsString(),
-                names);
+            String key = item.get("itemKey")
+                .getAsString();
+            assertEquals(
+                key.equals(unknownKey) ? 1 : 2,
+                item.getAsJsonArray("timings")
+                    .size());
+            providersByResource.put(key, names);
+            craftedByResource.put(
+                key,
+                item.get("craftedTotal")
+                    .getAsLong());
         }
-        assertEquals(
-            new LinkedHashSet<>(Arrays.asList("Aa", "BB")),
-            providersByResource.get(
-                first.web$getKey()
-                    .toString()));
-        assertEquals(
-            new LinkedHashSet<>(Arrays.asList("Aa", "Assembly")),
-            providersByResource.get(
-                second.web$getKey()
-                    .toString()));
-        assertEquals(
-            Collections.emptySet(),
-            providersByResource.get(
-                unknownProvider.web$getKey()
-                    .toString()));
+        assertEquals(12L, craftedByResource.get(firstKey));
+        assertEquals(24L, craftedByResource.get(secondKey));
+        assertEquals(0L, craftedByResource.get(unknownKey));
+        assertEquals(new LinkedHashSet<>(Arrays.asList("Aa", "BB")), providersByResource.get(firstKey));
+        assertEquals(new LinkedHashSet<>(Arrays.asList("Aa", "Assembly")), providersByResource.get(secondKey));
+        assertEquals(Collections.emptySet(), providersByResource.get(unknownKey));
         Set<String> groups = new LinkedHashSet<>();
         for (JsonElement element : history.getAsJsonArray("interfaceShare")) {
             JsonObject provider = element.getAsJsonObject();
             String name = provider.get("name")
                 .getAsString();
             groups.add(name);
+            assertEquals(
+                name.equals("Aa") ? 2 : 1,
+                provider.getAsJsonArray("timings")
+                    .size());
             if (name.equals("Aa")) assertEquals(
                 2,
                 provider.getAsJsonArray("location")
