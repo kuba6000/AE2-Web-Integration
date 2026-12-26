@@ -23,6 +23,7 @@ from progress import Activity, status
 from qa_api import Api, CheckFailed, Network, Recipe, until
 from server_readiness import status_ready
 import qa_advanced
+import qa_device_flow
 import qa_endpoints
 import qa_orders
 import qa_processing
@@ -226,6 +227,8 @@ def build_fixture(args, slot, lease_fd, plan, report, archive):
 def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
     slabs = args.command == 'test' and args.runtime.get('testScenario') == 'slabs'
     with report.step('Prepare pinned server'):
+        if slabs and args.device_flow:
+            raise ValueError('Device flow checks require the three-grid fullpack fixture')
         if slabs and not args.standing_orders:
             raise ValueError('The stock slab scenario requires --standing-orders and a Standing Orders build')
         args = copy(args)
@@ -275,14 +278,21 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
             if args.world != archive:
                 archive.parent.mkdir(parents=True, exist_ok=True)
                 args.world.replace(archive)
-        with report.step('Check admin, settings, pins, icons and stock history'):
-            report.data['endpoints'] = qa_endpoints.exercise(api, grid.path, product)
-        with report.step('Smelt stone, observe both streams, check missing inputs and cancel a stalled job'):
-            report.data['processing'] = qa_processing.exercise(api, paths['furnace'])
-            api.operations.update(report.data['processing']['sse'])
-        with report.step('Fill water and lava buckets and verify the untouched assembly grid'):
-            report.data['fluids'] = qa_processing.bottle(api, paths['fluids'], args.runtime['minecraft'])
-            grid.inventory(0)
+        if args.device_flow != 'only':
+            with report.step('Check admin, settings, pins, icons and stock history'):
+                report.data['endpoints'] = qa_endpoints.exercise(api, grid.path, product)
+            with report.step('Smelt stone, observe both streams, check missing inputs and cancel a stalled job'):
+                report.data['processing'] = qa_processing.exercise(api, paths['furnace'])
+                api.operations.update(report.data['processing']['sse'])
+            with report.step('Fill water and lava buckets and verify the untouched assembly grid'):
+                report.data['fluids'] = qa_processing.bottle(api, paths['fluids'], args.runtime['minecraft'])
+                grid.inventory(0)
+        if args.device_flow:
+            with report.step('Verify iron flow through two Hydro return interfaces in both tracking views'):
+                report.data['deviceFlow'] = qa_device_flow.exercise(
+                    api, paths['fluids'], process, slot / 'game/world', args.runtime['minecraft'])
+            if args.device_flow == 'only':
+                return
         if args.standing_orders:
             with report.step('Keep stocked, request a refresh and check for duplicate crafts'):
                 order = grid.order(product)

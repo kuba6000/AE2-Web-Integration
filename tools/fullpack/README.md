@@ -71,6 +71,30 @@ capability-dependent. Offline registration, skipping an invalid update tag and a
 exercise rejection paths. Successful player registration and client icon generation need separate
 coverage. The HTTP listener uses the mod's normal bind address. Run on a trusted host.
 
+For a JAR with device flow tracking, use `-PfullpackDeviceFlow=true` with `testFullServer` to
+include the device scenario. Use `-PfullpackDeviceFlow=only` to run it with fixture validation
+alone on any of the four modpacks. It validates the restored networks, enables 60-second flow history on Hydro
+and feeds one iron ingot through the water station's ME interface and two through the lava station's.
+The launcher waits for a live Flow observation before placing the hoppers. GTNH and Nomi-CEu
+must report two different interfaces called Return. On 1.20.1 and 1.21.1 the launcher also feeds
+four ingots through a named Intake Pattern Provider. The test waits up to 150 seconds for saved
+history, checks positions and quantities, then verifies each device's resource catalog and the
+network total using the same window end. The `deviceFlow` entry in `result.json` records the
+iron key, reported devices and totals. All changes affect only the restored copy.
+Use `--device-flow` to include these checks in the regular suite. Both flags default to off.
+
+After preparing Monifactory, set `GAME_JAVA` to the game Java executable and `MOD_JAR` to the
+tracking build. Use the existing fullpack home and profile to reuse its fixture.
+
+```bash
+home=.gradle/fullpack
+profile=monifactory-0.13.8
+"$home/python/bin/python" tools/fullpack/run_fullpack.py test --device-flow-only \
+  --role server --profile "$profile" --lock "tools/fullpack/profiles/$profile/server.lock.json" \
+  --cache "$home/objects" --runtime-cache "$home/minecraft" --runtime-root "$home/runtimes" \
+  --java "$GAME_JAVA" --mod-jar "$MOD_JAR" --memory-mib 4096 --server-timeout 600 --stop-timeout 120
+```
+
 For a JAR that includes Standing Orders, add `-PfullpackStandingOrders=true`. The suite orders a
 batch, checks that a refresh does not duplicate it, restarts the server with the same database,
 checks the stock again and raises the target. It requires another automatic batch before deleting

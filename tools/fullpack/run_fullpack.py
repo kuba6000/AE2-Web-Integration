@@ -199,6 +199,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['prepare', 'run', 'execute', 'test', 'survey'])
     parser.add_argument('--standing-orders', action='store_true', help='Also verify automatic crafting and restart in test')
+    flow = parser.add_mutually_exclusive_group()
+    flow.add_argument('--device-flow', action='store_const', const='include',
+                      help='Also verify accepted iron transfers through two Hydro interfaces in test')
+    flow.add_argument('--device-flow-only', dest='device_flow', action='store_const', const='only',
+                      help='Run only fixture validation and device flow checks in test')
     parser.add_argument('--plan', type=Path, help='Trusted local command JSON; execute only')
     parser.add_argument('--lock', type=Path)
     parser.add_argument('--cache', type=Path)
@@ -225,6 +230,10 @@ def main():
     args = parser.parse_args()
     try:
         status(f'{args.command}: {args.profile} ({args.role})')
+        if args.device_flow and args.command != 'test':
+            raise ValueError('Device flow checks require test')
+        if args.device_flow == 'only' and args.standing_orders:
+            raise ValueError('--device-flow-only cannot include --standing-orders')
         if args.standing_orders and args.command != 'test':
             raise ValueError('--standing-orders requires test')
         if args.command in ('test', 'survey'):

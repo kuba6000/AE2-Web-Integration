@@ -36,7 +36,7 @@ class ServerTests(unittest.TestCase):
         self.args = SimpleNamespace(command='survey', role='server', mod_jar=self.jar, icon_generator_jar=None,
                                     profile='qa', world=self.world, cache=self.root / 'objects', content_only=True,
                                     runtime_root=self.root / 'runtimes', runtime={'minecraft': '1.12.2', 'protocol': 340},
-                                    lock=lock, port=25585, web_port=23240, standing_orders=False,
+                                    lock=lock, port=25585, web_port=23240, standing_orders=False, device_flow=None,
                                     server_timeout=3, stop_timeout=2)
 
     def test_stock_profile_reports_missing_order_flag_before_preparing_a_world(self):

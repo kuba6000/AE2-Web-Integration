@@ -84,6 +84,10 @@ def setupRuntime = tasks.register('setupFullPackRuntime', Exec) {
             if (qa) {
                 command.addAll(['--server-timeout', setting('fullpackServerTimeout', '600'), '--stop-timeout', '120'])
                 if (setting('fullpackStandingOrders', 'false') == 'true') command.add('--standing-orders')
+                def deviceFlow = setting('fullpackDeviceFlow', 'false')
+                if (deviceFlow == 'true') command.add('--device-flow')
+                else if (deviceFlow == 'only') command.add('--device-flow-only')
+                else if (deviceFlow != 'false') throw new GradleException('fullpackDeviceFlow must be true, false or only.')
             }
             if (world) {
                 command.addAll(['--world', path(world).path])
