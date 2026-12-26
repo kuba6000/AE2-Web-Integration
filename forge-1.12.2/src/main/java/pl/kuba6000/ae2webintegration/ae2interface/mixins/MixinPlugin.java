@@ -59,7 +59,6 @@ public class MixinPlugin implements IMixinConfigPlugin {
                 "AE2.implementations.AECraftingJobMixin",
                 "AE2.implementations.AECraftingPatternDetailsMixin",
                 "AE2.implementations.AEGridMixin",
-                "AE2.implementations.AEMeInventoryItemMixin",
                 "AE2.implementations.AEPlayerDataMixin",
                 "AE2.implementations.PatternProviderViewableMixin",
                 "AE2.implementations.service.AECraftingGridMixin",
