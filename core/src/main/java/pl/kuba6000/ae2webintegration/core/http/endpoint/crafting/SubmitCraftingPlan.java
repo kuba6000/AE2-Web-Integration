@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.cpu.CpuReader;
 import pl.kuba6000.ae2webintegration.core.grid.CraftingPlanRegistry;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
@@ -139,7 +140,7 @@ public final class SubmitCraftingPlan extends ISyncedRequest {
                 try (CraftingRequesterContext ignored = CraftingRequesterContext.open(
                     context.getPrincipal()
                         .getPlayerIdentity())) {
-                    error = craftingGrid.web$submitJob(craftingJob, target, true, grid);
+                    error = craftingGrid.web$submitJob(craftingJob, target, grid, CraftingSource.PLAYER);
                 }
                 if (error != null) {
                     respond(HTTP_CONFLICT, new FailureResponse(ApiStatus.FAIL, error));

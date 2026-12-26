@@ -7,6 +7,7 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 
 import com.google.common.collect.ImmutableSet;
@@ -23,6 +24,7 @@ import pl.kuba6000.ae2webintegration.ae2interface.accessors.ICraftingCPUNameInde
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.ChatCapturingPlayerSource;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAECraftingJob;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -31,6 +33,12 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 
 @Mixin(value = ICraftingGrid.class)
 public interface AECraftingGridMixin extends IAECraftingGrid {
+
+    @Override
+    default boolean web$canEmitFor(IAEKey key) {
+        // AE2UEL level emitters register item stacks only; fluid level emitters are not crafting providers.
+        return key instanceof IAEItemStack item && ((ICraftingGrid) (Object) this).canEmitFor(item);
+    }
 
     @Override
     default int web$getCPUCount() {
@@ -70,13 +78,15 @@ public interface AECraftingGridMixin extends IAECraftingGrid {
     }
 
     @Override
-    default String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean prioritizePower,
-        IAEGrid grid) {
-        ChatCapturingPlayerSource source = (ChatCapturingPlayerSource) ((IGridPlayerSource) grid).web$getPlayerSource();
-        source.clearLastMessage();
+    default @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+        @NotNull IAEGrid grid, @NotNull CraftingSource source) {
+        if (source == CraftingSource.MACHINE)
+            throw new UnsupportedOperationException("Machine CPU selection is unavailable");
+        ChatCapturingPlayerSource player = (ChatCapturingPlayerSource) ((IGridPlayerSource) grid).web$getPlayerSource();
+        player.clearLastMessage();
         ICraftingLink link = ((ICraftingGrid) (Object) this)
-            .submitJob((ICraftingJob) job, null, (ICraftingCPU) target, prioritizePower, source);
-        String msg = source.takeLastMessage();
+            .submitJob((ICraftingJob) job, null, (ICraftingCPU) target, true, player);
+        String msg = player.takeLastMessage();
         if (link != null) return null;
         return msg == null ? "Submission failed" : msg;
     }

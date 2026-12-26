@@ -120,7 +120,7 @@ async function openRecipe(page) {
     await card(page, 'Plate').first().waitFor();
 }
 
-test('tree cards show resource icons and recipes show only their craft count', async (t) => {
+test('tree cards show resource icons, recipe craft counts and ingredient children without duplicate outputs', async (t) => {
     const page = await openTree(t);
     await openRecipe(page);
     const icon = page.locator('.tree-card .resource-icon').first();
@@ -133,6 +133,12 @@ test('tree cards show resource icons and recipes show only their craft count', a
     const details = await card(page, 'Recipe').locator('.tree-details').textContent();
     assert.match(details, /2/);
     assert.doesNotMatch(details, /Plate|Machine/);
+    const titles = await page.locator('.tree-card strong').allTextContents();
+    assert.equal(titles.filter((title) => title === 'Ingredient alternatives').length, 1, 'only the two-way group');
+    assert.deepEqual(
+        titles.filter((title) => title !== 'Ingredient alternatives'),
+        ['Machine', 'Recipe', 'Plate']
+    );
 });
 
 test('a visible resource icon stays painted while a branch opens and closes', async (t) => {
@@ -171,19 +177,6 @@ test('a visible resource icon stays painted while a branch opens and closes', as
     );
     const samples = await page.evaluate(() => window.stopTreeIconSamples());
     assert.ok(samples.every(Boolean), `resource icon remained painted: ${samples}`);
-});
-
-test('a recipe has only ingredient children and a single-candidate group shows its candidate directly', async (t) => {
-    const page = await openTree(t);
-    await openRecipe(page);
-    const titles = await page.locator('.tree-card strong').allTextContents();
-    assert.equal(titles.filter((title) => title === 'Ingredient alternatives').length, 1, 'only the two-way group');
-    assert.ok(titles.includes('Plate'), 'the single candidate stands in for its group');
-    assert.equal(titles.filter((title) => title === 'Machine').length, 1, 'outputs are not child cards');
-    assert.deepEqual(
-        titles.filter((title) => title !== 'Ingredient alternatives'),
-        ['Machine', 'Recipe', 'Plate']
-    );
 });
 
 test('the wheel zooms around the cursor and ctrl+wheel zooms too, only inside the viewport', async (t) => {

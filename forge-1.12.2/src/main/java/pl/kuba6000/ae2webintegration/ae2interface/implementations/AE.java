@@ -17,15 +17,12 @@ import org.jetbrains.annotations.NotNull;
 
 import appeng.api.AEApi;
 import appeng.api.storage.channels.IItemStorageChannel;
-import appeng.api.storage.data.IAEStack;
 import appeng.hooks.TickHandler;
 import appeng.me.Grid;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.PlayerSourceLifecycle;
 import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAE;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 
 public class AE implements IAE {
@@ -76,13 +73,6 @@ public class AE implements IAE {
             .storage()
             .getStorageChannel(IItemStorageChannel.class)
             .createList();
-    }
-
-    @Override
-    public IAEGenericStack web$stackOf(IAEKey key, long amount) {
-        IAEStack<?> stack = ((IAEStack<?>) (Object) key).copy();
-        stack.setStackSize(amount);
-        return (IAEGenericStack) stack;
     }
 
 }

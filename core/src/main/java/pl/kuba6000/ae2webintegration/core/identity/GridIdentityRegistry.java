@@ -10,18 +10,19 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.MapMaker;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridData;
+import pl.kuba6000.ae2webintegration.core.grid.GridFilter;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
@@ -37,7 +38,8 @@ public final class GridIdentityRegistry {
     private final Set<StableKey> dirtyKeys = new HashSet<>();
     private @NotNull ConfigSettings.ResourceHistory dataPolicy = Config.INSTANCE.resourceHistory;
     private @NotNull ConfigSettings.CraftingHistory craftingPolicy = Config.INSTANCE.craftingHistory;
-    private final WeakHashMap<IAEGrid, StableKey> keys = new WeakHashMap<>();
+    private final Map<IAEGrid, StableKey> keys = new MapMaker().weakKeys()
+        .makeMap();
     private final Map<StableKey, IAEGrid> grids = new MapMaker().weakValues()
         .makeMap();
     private Map<StableKey, GridPersistentData> records = new HashMap<>();
@@ -81,10 +83,23 @@ public final class GridIdentityRegistry {
         grids.clear();
     }
 
+    /** Server thread only: requires an online controller and a network that has finished booting. */
+    public synchronized @Nullable StableKey getUsableKey(@NotNull IAEGrid grid) {
+        return GridFilter.isUsable(grid) ? getBoundKey(grid) : null;
+    }
+
     /** Reads the validated binding, or null when unavailable, without discovering controllers or changing maps. */
     public synchronized @Nullable StableKey getKey(@NotNull IAEGrid grid) {
         IAEPathingGrid pathing = grid.web$getPathingGrid();
         if (pathing == null || pathing.web$getControllerState() != AEControllerState.CONTROLLER_ONLINE) return null;
+        return getBoundKey(grid);
+    }
+
+    /**
+     * The last validated binding, even during a controller outage. Only for recording events such as job
+     * completion. Use {@link #getKey} to check eligibility for a new operation.
+     */
+    public synchronized @Nullable StableKey getBoundKey(@NotNull IAEGrid grid) {
         StableKey key = keys.get(grid);
         return records.containsKey(key) && grids.get(key) == grid ? key : null;
     }
@@ -134,8 +149,13 @@ public final class GridIdentityRegistry {
         next.put(selected, data);
         publish(next);
         StableKey oldKey = keys.put(grid, selected);
-        if (oldKey != null && !oldKey.equals(selected) && grids.get(oldKey) == grid) grids.remove(oldKey);
-        grids.put(selected, grid);
+        if (oldKey != null && !oldKey.equals(selected)) {
+            // The same native object can now represent a different network.
+            AE2Controller.itemIdentities.release(grid);
+            if (grids.get(oldKey) == grid) grids.remove(oldKey);
+        }
+        IAEGrid displaced = grids.put(selected, grid);
+        if (displaced != null && displaced != grid) AE2Controller.itemIdentities.release(displaced);
         for (StableKey key : previous) {
             if (!key.equals(selected)) {
                 grids.remove(key);

@@ -1,5 +1,9 @@
 package pl.kuba6000.ae2webintegration.core.terminal;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
+
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -10,9 +14,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 
+import pl.kuba6000.ae2webintegration.core.AE2Controller;
+import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.auth.AuthSession;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
 import pl.kuba6000.ae2webintegration.core.live.LiveSubscription;
 import pl.kuba6000.ae2webintegration.core.live.LiveTopic;
@@ -23,12 +32,16 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageSnapshot;
 
 /**
- * Storage terminals of all grids, one {@link StorageTopic} each, on the shared {@link LiveHub}. Every method takes the
- * hub monitor, which is never held across encoding, native reads or socket writes.
+ * One live topic per grid. Never hold the hub monitor across native reads, encoding or socket writes.
  */
 public final class TerminalRegistry {
 
     private final LiveHub hub;
+    // Throttle repeated failed native traversals. Successful listings need no terminal state.
+    private final Cache<IAEGrid, StableKey> failedReads = CacheBuilder.newBuilder()
+        .weakKeys()
+        .expireAfterWrite(30, SECONDS)
+        .build();
     private final AtomicLong recentTokens = new AtomicLong();
 
     @Desugar
@@ -42,11 +55,12 @@ public final class TerminalRegistry {
 
     /** Returns true when a new baseline is needed. Called only while acquiring/renewing a viewer. */
     public boolean activate(@NotNull StableKey key, long generation, long now) {
+        IAEGrid owner = CoreEngine.GRID_IDENTITIES.getGrid(key);
         return hub.activate(
             StorageTopic.keyOf(key),
             generation,
             now,
-            () -> new StorageTopic(key, generation, recentTokens::incrementAndGet));
+            () -> new StorageTopic(key, owner, generation, recentTokens::incrementAndGet));
     }
 
     /** Applies only observed keys except for a full reconciliation, which must also find removed rows. */
@@ -75,13 +89,45 @@ public final class TerminalRegistry {
         hub.cancel(token);
     }
 
-    /** Detached current membership for pin admission, without copying the entire inventory or reading native state. */
-    public @Nullable ResourceDescriptor description(@NotNull StableKey key, @NotNull StableKey item) {
+    public boolean backingOff(@NotNull IAEGrid grid, @NotNull StableKey key) {
+        return key.equals(failedReads.getIfPresent(grid));
+    }
+
+    public void readFailed(@NotNull IAEGrid grid, @NotNull StableKey key) {
+        failedReads.put(grid, key);
+    }
+
+    public void readSucceeded(@NotNull IAEGrid grid) {
+        failedReads.invalidate(grid);
+    }
+
+    /** Pins and standing orders can use a selection after the live view closes. */
+    public @Nullable ResourceDescriptor description(@NotNull StableKey key, @Nullable IAEGrid grid,
+        @NotNull StableKey item) {
+        return descriptions(key, grid, Collections.singleton(item)).get(item);
+    }
+
+    /** Prefer the live view and fill missing descriptions from this grid's last completed inventory. */
+    public @NotNull Map<StableKey, ResourceDescriptor> descriptions(@NotNull StableKey key, @Nullable IAEGrid grid,
+        @NotNull Set<StableKey> items) {
+        if (grid == null) return Collections.emptyMap();
+        Map<StableKey, ResourceDescriptor> result = new HashMap<>();
         synchronized (hub) {
             hub.expire(System.currentTimeMillis());
             StorageTopic topic = topic(key);
-            return topic == null || !topic.initialized() ? null : topic.description(item);
+            if (topic != null && topic.initialized()) {
+                for (StableKey item : items) {
+                    ResourceDescriptor current = topic.description(grid, item);
+                    if (current != null) result.put(item, current);
+                }
+            }
         }
+        for (StableKey item : items) {
+            if (result.containsKey(item)) continue;
+            ResourceDescriptor listed = AE2Controller.itemIdentities.getDescription(grid, item);
+            if (listed != null) result.put(item, listed);
+        }
+        return CoreEngine.GRID_IDENTITIES.getGrid(key) == grid ? result : Collections.emptyMap();
     }
 
     public @Nullable StorageSnapshot snapshot(@NotNull StableKey key) {

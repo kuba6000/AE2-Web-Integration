@@ -840,22 +840,20 @@ test('terminal item and fluid switches intersect filters and preserve other reso
     assert.equal(await fluids.getAttribute('aria-pressed'), 'false');
 });
 
-// Missing or invalid saved directions use the current default, independent of the criterion.
+// Use different orders for name, quantity and registry ID. Each filter removes a different row.
 for (const saved of [
-    { sort: 'quantity', filter: 'craftable', expected: ['Certus Quartz Crystal', 'Iron Ingot'] },
-    { sort: 'quantity', filter: 'craftable', sortOrder: 'sideways', expected: ['Certus Quartz Crystal', 'Iron Ingot'] },
-    {
-        sort: 'quantity',
-        filter: 'craftable',
-        sortOrder: 'descending',
-        expected: ['Iron Ingot', 'Certus Quartz Crystal']
-    },
-    { sort: 'name', filter: 'stored', expected: ['Certus Quartz Crystal', 'Iron Ingot'] },
-    { sort: 'id', filter: 'all', expected: ['Certus Quartz Crystal', 'Iron Ingot'] }
+    { sort: 'quantity', filter: 'craftable', expected: ['Zinc Dust', 'Iron Ingot'] },
+    { sort: 'name', filter: 'stored', sortOrder: 'sideways', expected: ['Certus Quartz Crystal', 'Iron Ingot'] },
+    { sort: 'quantity', filter: 'craftable', sortOrder: 'descending', expected: ['Iron Ingot', 'Zinc Dust'] },
+    { sort: 'id', filter: 'all', expected: ['Iron Ingot', 'Zinc Dust', 'Certus Quartz Crystal'] }
 ]) {
     test(`terminal restores current ${saved.sort} preferences with ${saved.sortOrder ?? 'missing'} direction`, async (t) => {
         const { page, options, base } = await fixture(t, '/ae2');
-        options.itemsA = [iron, { ...quartz, craftable: true }];
+        options.itemsA = [
+            iron,
+            { ...quartz, registryNamespace: 'storage', quantity: 250000 },
+            { ...iron, displayName: 'Zinc Dust', registryPath: 'zinc_dust', itemKey: 'zinc', quantity: 0 }
+        ];
         await page.addInitScript(({ sort, filter, sortOrder }) => {
             const key = 'ae2web:/ae2/:ui';
             const stored = JSON.parse(localStorage.getItem(key));

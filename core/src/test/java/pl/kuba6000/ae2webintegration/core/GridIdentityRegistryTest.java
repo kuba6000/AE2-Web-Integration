@@ -212,6 +212,40 @@ class GridIdentityRegistryTest {
     }
 
     @Test
+    void equalGridInstancesKeepIndependentBindings() throws Exception {
+        class EqualGrid extends TestGridFixtures.TestGrid {
+
+            EqualGrid(int x) {
+                super(x, false, CONTROLLER_ONLINE);
+            }
+
+            @Override
+            public boolean equals(Object other) {
+                return other instanceof EqualGrid;
+            }
+
+            @Override
+            public int hashCode() {
+                return 1;
+            }
+        }
+
+        Path file = directory.resolve("instances.json");
+        GridIdentityRegistry registry = worlds.registry(file.toFile());
+        EqualGrid first = new EqualGrid(1);
+        EqualGrid second = new EqualGrid(2);
+        registry.controllerValidated(first);
+        StableKey firstKey = registry.getKey(first);
+        assertNotNull(firstKey);
+        registry.controllerValidated(second);
+        assertEquals(firstKey, registry.getKey(first));
+        assertSame(first, registry.getGrid(firstKey));
+        StableKey secondKey = registry.getKey(second);
+        assertNotNull(secondKey);
+        assertSame(second, registry.getGrid(secondKey));
+    }
+
+    @Test
     void defaultIdentitySurvivesRestartAndControllerChanges() throws Exception {
         File file = directory.resolve("defaults.json")
             .toFile();
@@ -353,6 +387,8 @@ class GridIdentityRegistryTest {
 
         first.controllers.add(controller(2));
         first.state = CONTROLLER_CONFLICT;
+        assertNull(registry.getKey(first));
+        assertEquals(firstKey, registry.getBoundKey(first));
         first.mayReadControllers = false;
         registry.controllerValidated(first);
         GridIdentityRegistry saved = worlds.registry(file.toFile());

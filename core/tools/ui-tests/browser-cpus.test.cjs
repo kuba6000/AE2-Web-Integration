@@ -1400,7 +1400,7 @@ test('uncertain submission outcomes cannot be retried by polling or route reentr
         const count = options.requests.filter((request) => request.path.endsWith('/submit')).length;
         await poll(page);
         await clickTab(page, 'Terminal');
-        await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
+        await page.getByRole('heading', { name: 'Terminal', exact: true }).waitFor();
         await page.goBack();
         await page.locator('#plan-panel [role="status"].api-error').filter({ hasText: /\S/ }).waitFor();
         assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isDisabled(), true);

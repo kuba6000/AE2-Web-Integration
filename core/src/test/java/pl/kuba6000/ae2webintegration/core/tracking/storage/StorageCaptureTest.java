@@ -42,7 +42,7 @@ class StorageCaptureTest {
     void reloadedResourceLimitPreservesAcceptedFlowAndAllowsLaterAdmission() {
         IAEGrid grid = grid();
         try (StorageCapture capture = new StorageCapture(grid, 2)) {
-            capture.setStockNeeded(false);
+            capture.setStockDemand(StorageCapture.StockDemand.NONE);
             IAEKey first = resource(new AtomicInteger());
             IAEKey second = resource(new AtomicInteger());
             capture.recordFlow(first, 3, 0);
@@ -175,7 +175,7 @@ class StorageCaptureTest {
     void drainedFlowIdentityIsCollectibleWhileItsGridAndCaptureRemainAlive() throws Exception {
         IAEGrid grid = grid();
         StorageCapture capture = new StorageCapture(grid, 1);
-        capture.setStockNeeded(false);
+        capture.setStockDemand(StorageCapture.StockDemand.NONE);
         WeakReference<IAEKey> identity = recordTemporaryFlow(capture);
         capture.flushFlow(1);
         long deadline = System.nanoTime() + SECONDS.toNanos(5);
@@ -202,6 +202,20 @@ class StorageCaptureTest {
     }
 
     @Test
+    void anExtraFullReadDoesNotActivatePerTransferTracking() {
+        IAEGrid grid = grid();
+        try (StorageCapture capture = new StorageCapture(grid, 1, false)) {
+            capture.setStockDemand(StorageCapture.StockDemand.NONE);
+            assertTrue(
+                capture.observe(grid, 1, true)
+                    .full());
+            AtomicInteger copies = new AtomicInteger();
+            capture.markChanged(resource(copies));
+            assertEquals(0, copies.get());
+        }
+    }
+
+    @Test
     void idleFlowCaptureReleasesDrainedResourcesAndReconcilesWhenStockReturns() {
         IAEKey item = resource(new AtomicInteger());
         List<IAEKey> craftables = new ArrayList<>(Collections.singletonList(item));
@@ -209,7 +223,7 @@ class StorageCaptureTest {
         StorageCapture capture = new StorageCapture(grid, 1);
         capture.observe(grid, 0, true);
         capture.recordFlow(item, 5, 0);
-        capture.setStockNeeded(false);
+        capture.setStockDemand(StorageCapture.StockDemand.NONE);
         assertEquals(
             5,
             capture.flushFlow(1)
@@ -226,7 +240,7 @@ class StorageCaptureTest {
                 .input());
         craftables.clear();
         craftables.add(second);
-        capture.setStockNeeded(true);
+        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
         StorageObservation resumed = capture.observe(grid, 3, false);
         assertTrue(resumed.full());
         assertEquals(

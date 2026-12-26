@@ -30,6 +30,7 @@ import com.google.gson.JsonParser;
 
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
+import pl.kuba6000.ae2webintegration.core.api.CraftingSource;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.crafting.CreateCraftingPlan;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
@@ -88,6 +89,7 @@ class ItemIdentityRequestTest extends GridTestScope {
         assertTrue(
             row.get("icon")
                 .isJsonNull());
+        assertEquals(0, grid.craftabilityChecks, "An unkeyed row gets craftability from the stack");
         ResourceSnapshot captured = ResourceSnapshot.capture(resource, 21);
         assertNull(
             captured.description()
@@ -386,6 +388,25 @@ class ItemIdentityRequestTest extends GridTestScope {
     }
 
     @Test
+    void plainListingUsesCurrentNetworkCraftabilityForEmittersAndHidesEmptyUnavailableRows() {
+        Resource emitted = new Resource("emitted", 0, false);
+        Resource missing = new Resource("no recipe", 0, false);
+        Grid grid = new Grid(910016, emitted, missing);
+        grid.emittable = Collections.singleton(emitted);
+        JsonArray rows = run(new GetItems(), grid, "").getAsJsonArray("data");
+        assertEquals(1, rows.size());
+        JsonObject row = rows.get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "emitted",
+            row.get("registryPath")
+                .getAsString());
+        assertTrue(
+            row.get("craftable")
+                .getAsBoolean());
+    }
+
+    @Test
     void storedAndRecipeRowsMergeOnlyForPreciselyEqualResources() {
         Resource stored = new Resource("variantA", 5, true);
         Grid grid = new Grid(910008, stored);
@@ -618,23 +639,7 @@ class ItemIdentityRequestTest extends GridTestScope {
     }
 
     private JsonObject run(ISyncedRequest request, Grid grid, String params) {
-        IAE ae = new TestGridFixtures.TestAE(grid) {
-
-            @Override
-            public IAEGenericStack web$stackOf(IAEKey key, long amount) {
-                return new IAEGenericStack() {
-
-                    public @NotNull IAEKey web$what() {
-                        return key;
-                    }
-
-                    public long web$amount() {
-                        return amount;
-                    }
-
-                };
-            }
-        };
+        IAE ae = TestGridFixtures.ae(grid);
         AE2Controller.AE2Interface = ae;
         if (request.init(TestGridFixtures.context(-1, "grid=" + TestGridFixtures.resolvedKey(grid) + params)))
             request.runOnServerThread(ae);
@@ -723,7 +728,9 @@ class ItemIdentityRequestTest extends GridTestScope {
 
         final List<IAEGenericStack> rows;
         Set<IAEKey> recipes = Collections.emptySet();
+        Set<IAEKey> emittable = Collections.emptySet();
         boolean currentCraftable = true;
+        int craftabilityChecks;
         int jobs;
         int storageReads;
         long orderedAmount;
@@ -743,10 +750,18 @@ class ItemIdentityRequestTest extends GridTestScope {
         }
 
         public boolean web$isCurrentlyCraftable(IAEKey key) {
-            return currentCraftable && rows.stream()
-                .anyMatch(
-                    row -> row.web$what()
-                        .equals(key));
+            craftabilityChecks++;
+            return currentCraftable && (emittable.contains(key) || recipes.contains(key)
+                || rows.stream()
+                    .anyMatch(
+                        row -> row.web$what()
+                            .equals(key)
+                            && row.web$what()
+                                .web$isCraftable(this)));
+        }
+
+        public boolean web$canEmitFor(IAEKey key) {
+            throw new AssertionError();
         }
 
         public int web$getCPUCount() {
@@ -775,7 +790,8 @@ class ItemIdentityRequestTest extends GridTestScope {
             return new CompletableFuture<>();
         }
 
-        public String web$submitJob(IAECraftingJob job, ICraftingCPUCluster target, boolean power, IAEGrid grid) {
+        public @Nullable String web$submitJob(@NotNull IAECraftingJob job, @Nullable ICraftingCPUCluster target,
+            @NotNull IAEGrid grid, @NotNull CraftingSource source) {
             throw new AssertionError();
         }
 

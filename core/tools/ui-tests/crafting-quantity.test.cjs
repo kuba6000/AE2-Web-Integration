@@ -16,6 +16,7 @@ test('quantity expressions evaluate exactly with suffixes, decimal commas, paren
     assert.equal(parseCraftingQuantity('2T'), 2000000000000);
     assert.equal(parseCraftingQuantity('1/3 * 3'), 1);
     assert.equal(parseCraftingQuantity('9007199254740991'), Number.MAX_SAFE_INTEGER);
+    assert.equal(parseCraftingQuantity('1'.padStart(256, '0')), 1);
 });
 
 test('quantity expressions accept only positive safe integers', async () => {
@@ -35,7 +36,7 @@ test('quantity expressions accept only positive safe integers', async () => {
         '(1',
         '1 +',
         '1 2',
-        '1'.repeat(257)
+        '1'.padStart(257, '0')
     ])
         assert.equal(parseCraftingQuantity(invalid), null, JSON.stringify(invalid));
 });

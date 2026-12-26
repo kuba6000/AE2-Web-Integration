@@ -228,9 +228,7 @@ public class AE2JobTracker {
         GridPersistentData data = key == null ? null : CoreEngine.GRID_IDENTITIES.getPersistentData(key);
         if (data == null || !data.getSettings()
             .isTracked()) return;
-        for (Map.Entry<IAEKey, Long> entry : info.waitingFor.entrySet()) {
-            info.craftedTotal.merge(entry.getKey(), entry.getValue(), Long::sum);
-        }
+        // Even a successful job can end while the CPU is still waiting for a byproduct.
         info.waitingFor.clear();
         final long now = System.currentTimeMillis();
         for (Map.Entry<IAEKey, Long> entry : info.startedWaitingFor.entrySet()) {
@@ -250,7 +248,8 @@ public class AE2JobTracker {
         info.isDone = true;
         info.timeDone = now;
         for (IAEKey resource : info.timeSpentOn.keySet()) {
-            info.resourceSnapshots.put(resource, ResourceSnapshot.capture(resource, info.craftedTotal.get(resource)));
+            long returned = info.craftedTotal.getOrDefault(resource, 0L);
+            info.resourceSnapshots.put(resource, ResourceSnapshot.capture(resource, returned));
         }
         CraftingHistoryService history = CoreEngine.getCraftingHistory();
         if (history != null) history.enqueue(key, CompletedCrafting.capture(info));
