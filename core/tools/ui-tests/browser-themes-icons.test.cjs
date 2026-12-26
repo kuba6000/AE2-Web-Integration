@@ -657,7 +657,7 @@ test('autostart failures open the plan without repeating mutations or losing the
         }
         await poll(page);
         await page.goBack();
-        await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
+        await page.getByRole('heading', { name: 'Terminal', exact: true }).waitFor();
         await page.goForward();
         await page.getByRole('heading', { name: 'Crafting plan', exact: true }).waitFor();
         assert.equal(options.requests.filter((r) => r.path.endsWith('/submit')).length, failure === 'missing' ? 0 : 1);

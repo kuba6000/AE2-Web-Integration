@@ -332,7 +332,7 @@ test('pending submission resolves after route reentry and older CPU reads cannot
         await page.goto(`${base}#/grids/${gridA}/plans/${planId}`);
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await clickTab(page, 'Terminal');
-        await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
+        await page.getByRole('heading', { name: 'Terminal', exact: true }).waitFor();
         await page.goBack();
         await page.getByRole('heading', { name: 'Crafting plan', exact: true }).waitFor();
         await completeSubmit(status);
