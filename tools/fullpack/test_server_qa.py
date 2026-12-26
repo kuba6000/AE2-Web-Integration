@@ -39,6 +39,17 @@ class ServerTests(unittest.TestCase):
                                     lock=lock, port=25585, web_port=23240, standing_orders=False,
                                     server_timeout=3, stop_timeout=2)
 
+    def test_stock_profile_reports_missing_order_flag_before_preparing_a_world(self):
+        self.args.command = 'test'
+        self.args.runtime['testScenario'] = 'slabs'
+        self.args.world = None
+        prepare = MagicMock()
+        self.assertEqual(2, run_suite(self.args, self.slot, None, prepare, check_world))
+        prepare.assert_not_called()
+        error = ET.parse(self.slot / 'TEST-fullpack.xml').find('.//error')
+        self.assertIsNotNone(error)
+        self.assertIn('--standing-orders', error.get('message'))
+
     def test_survey_uses_its_own_copy_and_disables_local_bypass_and_orders(self):
         prepare_slot(self.args, self.slot)
         game = self.slot / 'game'

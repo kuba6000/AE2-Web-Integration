@@ -74,13 +74,29 @@ coverage. The HTTP listener uses the mod's normal bind address. Run on a trusted
 For a JAR that includes Standing Orders, add `-PfullpackStandingOrders=true`. The suite orders a
 batch, checks that a refresh does not duplicate it, restarts the server with the same database,
 checks the stock again and raises the target. It requires another automatic batch before deleting
-the order and submitting a manual craft. To test production
-JARs from another checkout, supply `-PfullpackModJar`. The optional `{adapter}` placeholder expands
+the order and submitting a manual craft. On the furnace grid a second scenario supplies a missing
+gold ingot via a hopper and waits for an automatic retry. An intentionally stalled processing
+pattern occupies the 4k CPU while a stone order waits for that exact CPU, even though a second
+CPU with the same name is idle. After a restart, the test cancels the stalled job and checks
+the queued smelt, stock and order attribution in history.
+
+To test production JARs from another checkout, supply `-PfullpackModJar`. The optional `{adapter}` placeholder expands
 to the Gradle project name.
 
 ```bash
 ./gradlew :forge-1.20.1:testFullServer -PfullpackStandingOrders=true \
   '-PfullpackModJar=/path/to/builds/{adapter}/build/libs/ae2webintegration-VERSION.jar'
+```
+
+To check a multistage order on stock AE2 15.4.10 with GuideME, run the server-only profile below
+with a Standing Orders build. It creates a fresh furnace and two assemblers, checks every edge
+in the six-slab plan and discards that preview. The automatic job must leave one spare stone
+brick and six slabs. The report includes the plan, tree, inventory and history with the order
+key, provider locations, quantities and timings. This profile needs no saved world or extra mods.
+
+```bash
+./gradlew :forge-1.20.1:testFullServer '-PfullpackProfile=stock-ae2-1.20.1' \
+  -PfullpackStandingOrders=true -PfullpackModJar=/path/to/standing-orders.jar
 ```
 
 Archives live at `<fullpackHome>/fixtures/qa-test-<slot>/network-v2-<lock hash>.zip`.

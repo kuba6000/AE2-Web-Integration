@@ -101,6 +101,15 @@ class Recipe:
     produced: int
 
 
+def keep_stocked(product, target, batch, cpu=None):
+    selection = {'type': 'specific', 'key': cpu} if cpu is not None else {'type': 'any'}
+    return {
+        'trigger': {'type': 'not', 'child': {'type': 'stockAtLeast', 'resource': product, 'amount': target}},
+        'action': {'resource': product, 'amount': {'type': 'fillTo', 'target': target, 'maxBatch': batch},
+                   'options': {'lightMode': False, 'ignoreMissing': False}, 'cpu': selection},
+    }
+
+
 class Network:
     def __init__(self, api, recipe, path):
         self.api = api
@@ -138,14 +147,7 @@ class Network:
         return self.inventory(batches)
 
     def target(self, product, batches):
-        target = self.recipe.produced * batches
-        return {
-            'trigger': {'type': 'not', 'child': {'type': 'stockAtLeast', 'resource': product,
-                                                 'amount': target}},
-            'action': {'resource': product, 'amount': {'type': 'fillTo', 'target': target,
-                                                       'maxBatch': self.recipe.produced},
-                       'options': {'lightMode': False, 'ignoreMissing': False}, 'cpu': {'type': 'any'}}
-        }
+        return keep_stocked(product, self.recipe.produced * batches, self.recipe.produced)
 
     def order(self, product):
         path = self.path + '/standing-orders'

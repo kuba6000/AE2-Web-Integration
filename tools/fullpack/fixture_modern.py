@@ -25,6 +25,10 @@ def _clay_inputs(ball: str) -> str:
     return ','.join(ball if slot in (0, 1, 3, 4) else '{}' for slot in range(9))
 
 
+def platform():
+    return ['forceload add 8 8', 'setworldspawn 8 73 6', 'fill 1 72 1 15 72 15 minecraft:smooth_stone']
+
+
 def fixture(minecraft: str, world: Path) -> tuple[list[str], str, int, str, int, int]:
     raw, stock, product = 'minecraft:clay_ball', 256, 'minecraft:clay'
     if minecraft == '1.20.1':
@@ -45,10 +49,7 @@ def fixture(minecraft: str, world: Path) -> tuple[list[str], str, int, str, int,
     else:
         raise ValueError(f'Unsupported modern fixture version {minecraft}')
 
-    commands = [
-        'forceload add 8 8',
-        'setworldspawn 8 73 6',
-        'fill 1 72 1 15 72 15 minecraft:smooth_stone',
+    commands = platform() + [
         'setblock 8 73 8 ae2:controller',
         'setblock 8 73 9 ae2:creative_energy_cell',
         'setblock 7 73 8 ae2:1k_crafting_storage{customName:"Assembly"}',

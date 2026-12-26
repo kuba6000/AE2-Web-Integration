@@ -32,8 +32,8 @@ def _pattern(minecraft: str, slot: int, item: str, result: str, fluid: str | Non
             f'{{sparseInputs:[{inputs}],sparseOutputs:[{output}]}}}}}}')
 
 
-def stations(minecraft: str, world: Path, x: int, y: int, z: int) -> list[str]:
-    """Build B and C relative to the center of the loaded platform."""
+def stations(minecraft: str, world: Path, x: int, y: int, z: int, *, furnace_only=False) -> list[str]:
+    """Stock AE2 uses the furnace grid alone, without the stalled-job chest or Ender IO."""
     if minecraft not in ('1.20.1', '1.21.1'):
         raise ValueError(f'Unsupported modern fixture version {minecraft}')
     commands = []
@@ -62,6 +62,9 @@ def stations(minecraft: str, world: Path, x: int, y: int, z: int) -> list[str]:
     furnace = ('minecraft:furnace[facing=north]{CookTimeTotal:200s,'
                f'Items:[{{Slot:1b,id:"minecraft:coal",{fuel}}}]}}')
     processor(1, 5, furnace, 'Smelter', _pattern(minecraft, 0, 'cobblestone', 'stone'))
+    if furnace_only:
+        return commands
+
     hold = _pattern(minecraft, 0, 'iron_ingot', 'diamond')
     missing = _pattern(minecraft, 1, 'gold_ingot', 'emerald')
     place(0, 0, 7, 'minecraft:chest')

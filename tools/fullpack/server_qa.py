@@ -23,6 +23,7 @@ from progress import Activity, status
 from qa_api import Api, CheckFailed, Network, Recipe, until
 from server_readiness import status_ready
 import qa_endpoints
+import qa_orders
 import qa_processing
 
 
@@ -222,11 +223,14 @@ def build_fixture(args, slot, lease_fd, plan, report, archive):
 
 
 def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
+    slabs = args.command == 'test' and args.runtime.get('testScenario') == 'slabs'
     with report.step('Prepare pinned server'):
+        if slabs and not args.standing_orders:
+            raise ValueError('The stock slab scenario requires --standing-orders and a Standing Orders build')
         args = copy(args)
         args.mod_jar = Path(shutil.copyfile(args.mod_jar, staging / 'mod.jar'))
         report.data.update(lockSha256=digest(args.lock), modSha256=digest(args.mod_jar))
-        if args.command == 'test':
+        if args.command == 'test' and not slabs:
             archive = args.runtime_root.absolute().parent / 'fixtures' / ('qa-test-' + args.profile) / (
                 'network-v2-' + report.data['lockSha256'][:16] + '.zip')
             disjoint(archive, args.runtime_root)
@@ -242,6 +246,13 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
                 report.data['grids'] = api.survey()
         return
 
+    if slabs:
+        import qa_chain
+        with server(args, slot, lease_fd, plan, 'test', report) as (api, process):
+            with report.step('Discard the plan preview and verify a three-stage automatic order'):
+                report.data['chain'] = qa_chain.exercise(api, process, slot / 'game/world', slot / 'test.log')
+        return
+
     if args.world is None:
         candidate = staging / 'network.zip'
         build_fixture(args, slot, lease_fd, plan, report, candidate)
@@ -254,7 +265,7 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
         with zipfile.ZipFile(args.world) as source:
             recipe = Recipe(**json.loads(source.comment))
         report.data['recipe'] = asdict(recipe)
-    with server(args, slot, lease_fd, plan, 'test', report) as (api, _):
+    with server(args, slot, lease_fd, plan, 'test', report) as (api, process):
         with report.step('Verify all three restored networks'):
             paths = qa_processing.discover(api)
             grid = Network(api, recipe, paths['assembly'])
@@ -274,12 +285,16 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
         if args.standing_orders:
             with report.step('Keep stocked, request a refresh and check for duplicate crafts'):
                 order = grid.order(product)
+            with report.step('Block on missing gold, supply it and queue a second order on the selected CPU'):
+                pending = qa_orders.start(api, paths['furnace'], process, slot / 'game/world', args.runtime['minecraft'])
         else:
             with report.step('Plan, submit and verify inventory and idle CPU'):
                 grid.craft(product)
                 report.data['history'] = qa_endpoints.after_craft(api, grid.path, product, recipe.produced, 0)
     if args.standing_orders:
         with server(args, slot, lease_fd, plan, 'restart', report) as (api, _):
+            with report.step('Recover the running craft and release its CPU to the waiting order'):
+                report.data['contention'] = qa_orders.resume(api, pending)
             with report.step('Verify saved order and unchanged stock after restart'):
                 grid = Network(api, recipe, qa_processing.discover(api)['assembly'])
                 grid.order_idle(order, 0)
