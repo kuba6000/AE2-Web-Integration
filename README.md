@@ -216,6 +216,9 @@ within the server's allowed ranges. Input/output recording alone does not scan t
 accepted input includes resources consumed by void storage. Open **Tracking** for the selected network
 to search recorded resources by name or registry identifier, including resources no longer in storage.
 Select a result in **Resources** to open its stock and flow chart alongside the search results.
+When a period end is shown, switching resources keeps that end time. Choose **Return to live**
+to resume viewing current activity. A dated stock value can predate the retention period when
+later samples confirm that the amount has stayed unchanged.
 Use **Known initiators** to jump to the devices behind the transfers. You can also open
 **Resource history** from a resource in the terminal.
 
@@ -233,8 +236,9 @@ To attribute transfers to machines, enable **Record which devices initiate trans
 input/output tracking in the network settings. This option is off by default. In **Tracking**, select
 **Devices** to rank known initiators by operation count. Select a device to browse its resources.
 Opening a resource from this list shows the whole network's chart. The device breakdown below it
-covers up to 24 hours, even on a longer chart. Player actions, unknown sources and transfers beyond
-the detail budget can contribute to network totals without a device entry.
+covers up to 24 hours, even on a longer chart. Player actions, crafting CPU clusters,
+unknown sources and transfers beyond the detail budget can contribute to network totals without
+a device entry. Switching device recording on or off keeps the network's current flow interval.
 
 Each device is identified within its network by dimension, block position, side and type.
 Renaming a device updates its name on the next observed transfer, including for past entries.
@@ -259,7 +263,10 @@ History is stored in an embedded SQLite database at `ae2webintegration/grids.sql
 No database installation is needed. Server startup fails if the database cannot be initialized.
 The defaults retain up to 7 days and 250,000 records per network;
 the oldest records are removed when either limit is reached. One older stock measurement per resource
-may remain as a dated baseline, within the same record limit. Configure minimum, maximum and default
+may remain as a dated baseline, within the same record limit. With continuous stock observations,
+the catalog keeps the last known quantity, including zero, even when it last changed before the
+retention window. A gap or a new tracking session breaks that continuity.
+Configure minimum, maximum and default
 values, plus the record cap, under `resource_history` in `config.toml` and apply them with `/ae2webintegration reload`
 or a server restart.
 Existing network choices outside new bounds are adjusted to the nearest bound. The record cap can

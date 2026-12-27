@@ -18,6 +18,31 @@ public final class ResourceCatalogue {
 
     private ResourceCatalogue() {}
 
+    // Both the grid catalog and the archive supply one network(id, expiry, until). An old stock
+    // baseline needs a retained successful stock observation and no intervening gap or generation
+    // change. Each gap has its own measurement, so the ID breaks ties at the same millisecond.
+    // Join the optional barrier before scanning old measurements. In the correlated archive
+    // search SQLite otherwise recomputes the barrier for every candidate measurement.
+    public static final String STOCK_ANCHORS = """
+        WITH latest AS MATERIALIZED (
+            SELECT m.generation FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id
+            WHERE m.observed_at <= n.until
+            ORDER BY m.observed_at DESC, m.id DESC LIMIT 1
+        ), barrier AS MATERIALIZED (
+            SELECT m.observed_at, m.id FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id
+            WHERE m.observed_at <= n.until AND (m.generation <> (SELECT generation FROM latest)
+                OR EXISTS (SELECT 1 FROM history_coverage c WHERE c.measurement_id = m.id AND c.kind = 'GAP'))
+            ORDER BY m.observed_at DESC, m.id DESC LIMIT 1
+        )
+        SELECT m.id, m.observed_at FROM network n LEFT JOIN barrier b ON 1 = 1
+        CROSS JOIN history_measurements m ON m.grid_id = n.id
+        WHERE m.observed_at < n.expiry AND EXISTS (
+            SELECT 1 FROM network g CROSS JOIN history_measurements r ON r.grid_id = g.id
+            CROSS JOIN history_coverage c ON c.measurement_id = r.id
+            WHERE r.observed_at BETWEEN g.expiry AND g.until AND c.kind = 'OBSERVATION'
+        ) AND (b.id IS NULL OR (m.observed_at, m.id) > (b.observed_at, b.id))
+        """;
+
     public static void upsert(@NotNull Connection db, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
         @NotNull Set<StableKey> referenced) throws SQLException {
         try (PreparedStatement upsert = db.prepareStatement("""

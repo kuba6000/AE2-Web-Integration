@@ -53,7 +53,7 @@ function readCatalog(params: URLSearchParams, archive = false): TrackingCatalogL
         type: devices ? null : (catalogTypes.find((value) => value === requestedType) ?? defaultType),
         sort,
         minutes: minutes === '15' ? 15 : minutes === '1440' ? 1440 : 60,
-        until: Number.isSafeInteger(until) && until > 0 ? until : null
+        until: Number.isSafeInteger(until) && until > 0 && until <= 8640000000000000 ? until : null
     };
 }
 

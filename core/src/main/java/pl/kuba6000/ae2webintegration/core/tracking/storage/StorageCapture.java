@@ -34,7 +34,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
-    private final @Nullable Map<Object, FlowDevice.Description> hosts;
+    private @Nullable Map<Object, FlowDevice.Description> hosts;
     private @Nullable DeviceFlows devices;
     private boolean describing;
     private final WeakReference<IAEGrid> grid;
@@ -56,12 +56,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled) {
-        this(grid, maxResources, flowEnabled, false);
-    }
-
-    public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled, boolean deviceFlow) {
-        this.hosts = flowEnabled && deviceFlow ? new MapMaker().weakKeys()
-            .makeMap() : null;
         this.grid = new WeakReference<>(grid);
         this.flowEnabled = flowEnabled;
         if (maxResources < 1) throw new IllegalArgumentException("Resource limit must be positive");
@@ -196,8 +190,12 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         }
     }
 
-    public boolean tracksDevices() {
-        return hosts != null;
+    /** Stop resolving hosts immediately, but retain accepted detail until the durable interval ends. */
+    public void setDeviceFlowTracked(boolean enabled) {
+        if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
+        if (!flowEnabled || closed || enabled == (hosts != null)) return;
+        hosts = enabled ? new MapMaker().weakKeys()
+            .makeMap() : null;
     }
 
     /** The metadata cache spans only a recent drain. Counters survive until the durable Flow write. */

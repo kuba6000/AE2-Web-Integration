@@ -47,6 +47,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
+import pl.kuba6000.ae2webintegration.core.terminal.StorageTopic;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
@@ -1129,6 +1130,88 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
+    private static FlowDevice.Resolver deviceResolver() {
+        return new FlowDevice.Resolver() {
+
+            @Override
+            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
+                return source;
+            }
+
+            @Override
+            public FlowDevice.Description describe(@NotNull Object host) {
+                return new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "NONE", "test:interface"), null);
+            }
+        };
+    }
+
+    @Test
+    void deviceTrackingChangesPreserveTheLiveViewAndOpenFlowInterval() throws Exception {
+        ItemIdentityRequestTest.Resource item = new ItemIdentityRequestTest.Resource("device-toggle", 20, false);
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710093, item);
+        StableKey key = TestGridFixtures.resolvedKey(grid);
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
+        assertNotNull(data);
+        GridSettingsData settings = data.getSettings();
+        settings.setFlowTracked(true);
+        settings.setFlowFlushIntervalSeconds(10);
+        LiveHub hub = new LiveHub();
+        TerminalRegistry terminals = new TerminalRegistry(hub);
+        InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
+        try (StorageTrackingService service = new StorageTrackingService(store, 100);
+            StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
+                service,
+                GRID_IDENTITIES,
+                new ConfigSettings.ResourceTracking(),
+                terminals)) {
+            coordinator.prepareForViewer(grid, 1000);
+            StorageCapture capture = grid.web$getStorageCapture();
+            assertNotNull(capture);
+            var topic = hub.topic(StorageTopic.keyOf(key));
+            assertNotNull(topic);
+            FlowDevice.Resolver resolver = deviceResolver();
+            capture.recordFlow(item, 2, 0, grid, resolver);
+            settings.setDeviceFlowTracked(true);
+            coordinator.tick(TestGridFixtures.ae(grid), 3000);
+            assertSame(capture, grid.web$getStorageCapture());
+            capture.recordFlow(item, 3, 1, grid, resolver);
+            coordinator.tick(TestGridFixtures.ae(grid), 6000);
+            settings.setDeviceFlowTracked(false);
+            coordinator.tick(TestGridFixtures.ae(grid), 7000);
+            assertSame(capture, grid.web$getStorageCapture());
+            assertSame(topic, hub.topic(StorageTopic.keyOf(key)));
+            capture.recordFlow(item, 4, 0, grid, resolver);
+            coordinator.prepareForViewer(grid, 11000);
+            RecentResourceActivity.Amount amount = awaitRecent(terminals, key, 11000).resources()
+                .get(item.web$getKey());
+            assertNotNull(amount);
+            assertEquals("9", amount.input());
+            service.close();
+            List<StorageHistoryPoint> points = store.read(key, item.web$getKey(), 0, 100)
+                .points();
+            assertEquals(
+                1,
+                points.stream()
+                    .filter(point -> point.kind() == StorageHistoryPoint.Kind.GAP)
+                    .count());
+            List<StorageHistoryPoint> flows = points.stream()
+                .filter(point -> point.kind() == StorageHistoryPoint.Kind.FLOW)
+                .collect(Collectors.toList());
+            assertEquals(1, flows.size());
+            StorageHistoryPoint flow = flows.get(0);
+            assertEquals(1000, flow.flowFrom());
+            assertEquals(11000, flow.observedAt());
+            assertEquals(9, flow.input());
+            assertEquals(3, flow.inputOperations());
+            assertEquals(1, flow.output());
+            List<FlowDevice.Transfer> details = flow.devices();
+            assertEquals(1, details.size());
+            FlowDevice.Transfer detail = details.get(0);
+            assertEquals(3, detail.input());
+            assertEquals(1, detail.output());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void orderlyClosePersistsAcceptedFlowBeforeItsFirstDurableDeadline(boolean finalDrainFails) throws Exception {
@@ -1141,18 +1224,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .setFlowTracked(true);
         data.getSettings()
             .setDeviceFlowTracked(true);
-        FlowDevice.Resolver resolver = new FlowDevice.Resolver() {
-
-            @Override
-            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
-                return source;
-            }
-
-            @Override
-            public FlowDevice.Description describe(@NotNull Object host) {
-                return new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "NONE", "test:interface"), null);
-            }
-        };
+        FlowDevice.Resolver resolver = deviceResolver();
         ConfigSettings.ResourceTracking settings = new ConfigSettings.ResourceTracking();
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()

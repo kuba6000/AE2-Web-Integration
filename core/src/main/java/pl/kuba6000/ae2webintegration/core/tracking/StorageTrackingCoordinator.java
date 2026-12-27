@@ -283,9 +283,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
         boolean stock = configuration != null && configuration.isStorageTracked();
         boolean flow = configuration != null && configuration.isFlowTracked();
         Binding binding = bindings.get(key);
-        boolean devices = flow && configuration.isDeviceFlowTracked();
         boolean replace = binding == null || binding.grid.get() != grid
-            || binding.capture.tracksDevices() != devices
             || binding.history.stock != stock
             || binding.history.flow != flow;
         // A replaced capture retires its live topic. Only a current viewer can activate the new one.
@@ -309,7 +307,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                 key,
                 id,
                 grid,
-                new StorageCapture(grid, settings.maxResourcesPerGrid, flow, devices),
+                new StorageCapture(grid, settings.maxResourcesPerGrid, flow),
                 new StorageHistoryListener(key, id, service, recent, stock, flow, nowMillis));
             Retained schedule = retained.remove(key);
             if (schedule != null) {
@@ -322,6 +320,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             // Native installation may mutate one owner before failing on another. Retain the candidate for retry.
             bindings.put(key, binding);
         }
+        binding.capture.setDeviceFlowTracked(configuration != null && configuration.isDeviceFlowTracked());
         binding.updateStockDemand(live, sampled);
         binding.history.flowInterval = flowInterval;
         if (binding.stockInterval != stockInterval) {

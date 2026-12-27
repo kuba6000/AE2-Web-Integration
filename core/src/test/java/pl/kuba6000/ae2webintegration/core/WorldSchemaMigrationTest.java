@@ -337,7 +337,10 @@ class WorldSchemaMigrationTest {
             strings(
                 db,
                 "SELECT name || '|' || tbl_name || '|' || COALESCE(sql, '') FROM sqlite_master WHERE type = 'index' ORDER BY name"));
-        lines.addAll(strings(db, "SELECT type || '|' || name FROM sqlite_master WHERE type IN ('view', 'trigger')"));
+        lines.addAll(
+            strings(
+                db,
+                "SELECT type || '|' || name || '|' || COALESCE(sql, '') FROM sqlite_master WHERE type IN ('view', 'trigger') ORDER BY type, name"));
         return lines;
     }
 

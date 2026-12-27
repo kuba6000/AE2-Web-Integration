@@ -53,8 +53,8 @@ export function createTrackingCatalog(
             request = undefined;
             state.icons = null;
         },
-        async load(route: Extract<Route, { itemKey: null }>, manual: boolean) {
-            if (request || (state.status !== 'idle' && !manual)) return;
+        async load(route: Extract<Route, { itemKey: null }>, manual: boolean, onStale?: () => void) {
+            if (request || (state.status === 'ready' && !manual)) return;
             const current = (request = new AbortController());
             if (state.status !== 'ready') state.status = 'loading';
             state.error = null;
@@ -84,7 +84,10 @@ export function createTrackingCatalog(
                         nextAfter: page.nextAfter ?? null
                     });
             } catch (caught) {
-                if (!current.signal.aborted) clear((caught as ApiFailure).status || 'NETWORK_ERROR');
+                if (current.signal.aborted) return;
+                const status = (caught as ApiFailure).status || 'NETWORK_ERROR';
+                clear(status);
+                if (status === 'STALE_CURSOR' && route.after) onStale?.();
             } finally {
                 if (request === current) request = undefined;
                 changed();

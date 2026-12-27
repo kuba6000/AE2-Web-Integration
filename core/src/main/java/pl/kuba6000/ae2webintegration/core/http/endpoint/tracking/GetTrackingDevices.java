@@ -32,6 +32,8 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingServic
  * @response 403 {@link ErrorResponse} NO_PERMISSIONS: access to this network denied.
  * @response 404 {@link ErrorResponse} GRID_NOT_FOUND: network not found.
  * @response 405 {@link ErrorResponse} METHOD_NOT_ALLOWED: unsupported method.
+ * @response 409 {@link ErrorResponse} STALE_CURSOR: the previous page cursor is no longer present. Restart from the
+ *           first page.
  * @response 413 {@link ErrorResponse} REQUEST_TOO_LARGE: request body exceeds the limit.
  * @response 429 {@link ErrorResponse} TOO_MANY_REQUESTS: request rate limit exceeded.
  * @response 500 {@link ErrorResponse} INTERNAL_ERROR: unexpected server error.
@@ -41,6 +43,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingServic
  * @responseExample 403 {"status":"NO_PERMISSIONS","data":null}
  * @responseExample 404 {"status":"GRID_NOT_FOUND","data":null}
  * @responseExample 405 {"status":"METHOD_NOT_ALLOWED","data":null}
+ * @responseExample 409 {"status":"STALE_CURSOR","data":null}
  * @responseExample 413 {"status":"REQUEST_TOO_LARGE","data":null}
  * @responseExample 429 {"status":"TOO_MANY_REQUESTS","data":null}
  * @responseExample 500 {"status":"INTERNAL_ERROR","data":null}
@@ -120,6 +123,8 @@ public final class GetTrackingDevices extends HistoryRequest {
                     page.entries(),
                     page.nextAfter() == null ? null : Long.toString(page.nextAfter()),
                     until));
+        } catch (IStorageHistoryStore.StaleCursorException stale) {
+            deny(ApiStatus.STALE_CURSOR);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

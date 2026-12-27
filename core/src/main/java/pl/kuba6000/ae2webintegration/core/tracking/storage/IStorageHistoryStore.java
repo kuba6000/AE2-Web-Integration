@@ -29,6 +29,12 @@ public interface IStorageHistoryStore extends AutoCloseable {
     StorageHistory read(@NotNull StableKey gridKey, @Nullable StableKey itemKey, long fromMillis, long untilMillis,
         int limit) throws IOException;
 
+    /** The requested position has disappeared from the filtered ranking since the preceding page. */
+    final class StaleCursorException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+    }
+
     enum ResourceSort {
 
         NAME,

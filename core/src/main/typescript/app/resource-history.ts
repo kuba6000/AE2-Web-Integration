@@ -20,7 +20,7 @@ export function createResourceHistory(
     api: Pick<Api, 'resourceHistory'>,
     changed: () => void,
     iconsEnabled: () => boolean,
-    onWindow?: (range: number, until: number) => void
+    onWindow?: (range: number, until: number, reload: boolean) => void
 ) {
     const state: ResourceHistoryState = {
         rangeMillis: 900000,
@@ -42,8 +42,11 @@ export function createResourceHistory(
     let reading = false;
     async function refresh(automatic = false) {
         if (!selected || reading) return;
-        if (automatic && state.status === 'ready' && (selected.until !== null || Date.now() - state.until < 30000))
+        if (automatic && state.status === 'ready' && (selected.until !== null || Date.now() - state.until < 30000)) {
+            // A fixed or still-fresh chart can have a failed initiator list.
+            onWindow?.(state.rangeMillis, state.until, false);
             return;
+        }
         const current = selected;
         const version = generation;
         request = new AbortController();
@@ -53,7 +56,7 @@ export function createResourceHistory(
         try {
             const until = current.until ?? Date.now();
             const from = Math.max(0, until - state.rangeMillis);
-            onWindow?.(state.rangeMillis, until);
+            onWindow?.(state.rangeMillis, until, true);
             const history = await api.resourceHistory(
                 current.gridKey,
                 current.itemKey,
@@ -113,11 +116,21 @@ export function createResourceHistory(
             until: number | null = null,
             archive = false
         ) {
-            clear();
-            state.rangeMillis =
+            const range =
                 rangeMillis !== undefined && Number.isSafeInteger(rangeMillis) && rangeMillis > 0
                     ? rangeMillis
                     : preferredRangeMillis;
+            if (
+                selected &&
+                selected.gridKey === gridKey &&
+                selected.itemKey === itemKey &&
+                selected.until === until &&
+                selected.archive === archive &&
+                state.rangeMillis === range
+            )
+                return;
+            clear();
+            state.rangeMillis = range;
             if (gridKey && itemKey) {
                 selected = { gridKey, itemKey, until, archive };
                 await refresh();
@@ -127,11 +140,11 @@ export function createResourceHistory(
         async range(millis: number) {
             if (!Number.isSafeInteger(millis) || millis <= 0) return;
             preferredRangeMillis = millis;
-            if (state.rangeMillis === millis && !selected?.until) return;
+            if (state.rangeMillis === millis) return;
             const current = selected;
             clear();
             state.rangeMillis = millis;
-            selected = current?.archive ? current : current ? { ...current, until: null } : null;
+            selected = current;
             await refresh();
         },
         clear,

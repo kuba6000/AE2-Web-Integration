@@ -43,6 +43,7 @@ const responseStatuses = new Set([
     'ITEM_NOT_FOUND',
     'ITEM_IDENTITY_UNKNOWN',
     'TRACKING_NOT_FOUND',
+    'STALE_CURSOR',
     'INVALID_ID',
     'CPU_PAUSE_UNSUPPORTED',
     'CPU_NOT_BUSY',

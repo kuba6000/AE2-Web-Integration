@@ -80,6 +80,13 @@ public final class GridArchive {
             WHERE m.grid_id = g.id AND m.observed_at >= ?4 - g.retention_days * 86400000
               AND (EXISTS (SELECT 1 FROM history_stock s WHERE s.measurement_id = m.id AND +s.resource_id IN resources)
                 OR EXISTS (SELECT 1 FROM history_flow f WHERE f.measurement_id = m.id AND +f.resource_id IN resources))
+        ) OR EXISTS (
+            WITH network AS (SELECT g.id, ?4 - g.retention_days * 86400000 expiry, ?4 until),
+            anchors AS (
+        """ + ResourceCatalogue.STOCK_ANCHORS + """
+            )
+            SELECT 1 FROM anchors m CROSS JOIN history_stock s ON s.measurement_id = m.id
+            WHERE +s.resource_id IN resources
         ) ELSE 0 END
         """;
 

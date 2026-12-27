@@ -193,6 +193,63 @@ class LiveDataPolicyTest {
     }
 
     @Test
+    void archiveFindsOnlyStockAnchorsWithContinuousRetainedCoverage() throws Exception {
+        try (
+            WorldDatabase database = new WorldDatabase(
+                directory.resolve("anchors"),
+                new ConfigSettings.ResourceHistory());
+            SqliteStorageHistoryStore history = new SqliteStorageHistoryStore(database)) {
+            GridIdentityRegistry registry = new GridIdentityRegistry();
+            registry.initialize(database, directory.resolve("absent.json"));
+            GridArchive archive = new GridArchive(database);
+            StableKey item = TestGridFixtures.key(83);
+            long now = System.currentTimeMillis();
+            StableKey continuous = null;
+            for (int i = 0; i < 2; i++) {
+                TestGridFixtures.TestGrid live = new TestGridFixtures.TestGrid(89503 + i, false, CONTROLLER_ONLINE);
+                registry.controllerValidated(live);
+                StableKey grid = registry.getKey(live);
+                assertNotNull(grid);
+                if (i == 0) continuous = grid;
+                registry.saveIfDirty();
+                history.append(
+                    grid,
+                    Collections.singletonMap(item, description(item)),
+                    Arrays.asList(
+                        new StorageHistoryPoint(
+                            now - DAYS.toMillis(8),
+                            1,
+                            StorageHistoryPoint.Kind.STOCK,
+                            item,
+                            42,
+                            0,
+                            0,
+                            0,
+                            0,
+                            null),
+                        new StorageHistoryPoint(
+                            now,
+                            i + 1,
+                            StorageHistoryPoint.Kind.OBSERVATION,
+                            null,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            null)));
+            }
+            var matches = archive.list(null, null, "item", 10)
+                .networks();
+            assertEquals(1, matches.size());
+            assertEquals(
+                continuous,
+                matches.get(0)
+                    .key());
+        }
+    }
+
+    @Test
     void policyRefreshExpiresRetiredSqlHistoryWithoutAnotherObservation() throws Exception {
         try (
             WorldDatabase database = new WorldDatabase(

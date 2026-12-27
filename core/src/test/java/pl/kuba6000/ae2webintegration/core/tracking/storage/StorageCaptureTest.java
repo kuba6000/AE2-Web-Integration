@@ -39,6 +39,21 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 class StorageCaptureTest {
 
     @Test
+    void devicePairLimitStillCountsTransfersForAnExistingPair() {
+        DeviceFlows flows = new DeviceFlows();
+        StableKey item = StableKey.random();
+        FlowDevice.Description bus = new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "UP", "test:bus"), null);
+        flows.record(item, bus, 3, 0, 1);
+        flows.record(StableKey.random(), bus, 8, 0, 1);
+        flows.record(item, bus, 2, 0, 1);
+        assertEquals(1, flows.size());
+        FlowDevice.Transfer row = flows.transfers(item)
+            .get(0);
+        assertEquals(5, row.input());
+        assertEquals(2, row.inputOperations());
+    }
+
+    @Test
     void deviceCountersSpanRecentDrainsButResetAtTheDurableFlowBoundary() {
         IAEGrid grid = grid();
         IAEKey item = resource(new AtomicInteger());
@@ -59,7 +74,8 @@ class StorageCaptureTest {
                 return new FlowDevice.Description(device, metadata.incrementAndGet() == 1 ? "First" : null);
             }
         };
-        try (StorageCapture capture = new StorageCapture(grid, 20, true, true)) {
+        try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
+            capture.setDeviceFlowTracked(true);
             capture.recordFlow(item, 3, 0, host, resolver);
             capture.recordFlow(item, 1, 0, host, resolver);
             capture.recordFlow(item, 0, 9, new Object(), resolver);

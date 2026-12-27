@@ -164,6 +164,14 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "NO_PERMISSIONS",
                 devices(stranger, gridKey, "").get("status")
                     .getAsString());
+            assertEquals(
+                "STALE_CURSOR",
+                request(user, gridKey, "&after=42").get("status")
+                    .getAsString());
+            assertEquals(
+                "STALE_CURSOR",
+                devices(user, gridKey, "&after=42").get("status")
+                    .getAsString());
             for (String params : Arrays
                 .asList("&after=-1", "&sort=INPUT", "&limit=0", "&minutes=5", "&until=-2", "&itemKey=oops"))
                 assertEquals(

@@ -263,7 +263,6 @@ function createPane(application: ThemeApplication, positions: Map<string, number
                 ...route,
                 search: search.value.trim(),
                 after: null,
-                until: route.archive || route.devices || route.deviceId ? route.until : null,
                 ...changes
             });
     }
@@ -285,8 +284,7 @@ function createPane(application: ThemeApplication, positions: Map<string, number
     };
     period.select.onchange = () =>
         navigate({
-            minutes: Number(period.select.value) as TrackingCatalogLocation['minutes'],
-            until: route?.archive ? route.until : null
+            minutes: Number(period.select.value) as TrackingCatalogLocation['minutes']
         });
     return {
         panel,
@@ -387,6 +385,14 @@ function createPane(application: ThemeApplication, positions: Map<string, number
                       ? 'trackingDeviceIntro'
                       : 'trackingCatalogIntro'
             );
+            if (current.until && !compact) {
+                help.append(' ', locale.t('trackingUntil'), ' ', locale.dateTime(current.until));
+                if (!current.archive) {
+                    const live = element('a', locale.t('trackingLive'));
+                    live.href = href({ ...current, after: null, until: null, back: null });
+                    help.append(' ', live);
+                }
+            }
             scroll.setAttribute('aria-label', title.textContent);
             const data = current.devices ? catalog.devices : catalog.resources;
             status.textContent = catalog.error
@@ -443,7 +449,7 @@ function createPane(application: ThemeApplication, positions: Map<string, number
             first.href = href({
                 ...current,
                 after: null,
-                until: current.archive || scoped ? current.until : null
+                until: current.until
             });
             pages.hidden = next.hidden && first.hidden;
             if (!ready && catalog.status === 'ready') {

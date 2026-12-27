@@ -3,7 +3,7 @@ import { createTrackingCatalog, type TrackingCatalogState } from './tracking-cat
 import { createPins, type PinsState } from './pins.js';
 import { createStandingOrders, type StandingOrdersState } from './standing-orders.js';
 import { createServerSettings, type ServerSettingsState } from './server-settings.js';
-import { isArchive, parentDevices, resourceDevices, trackingCatalogHref, type Route } from './router.js';
+import { isArchive, parentDevices, resourceDevices, trackingCatalogHref, trackingHref, type Route } from './router.js';
 import type {
     Grid,
     StoredResource,
@@ -138,11 +138,14 @@ export function createTerminal(
         api,
         notify,
         () => iconsEnabled && state.iconPack.available === true,
-        (range, until) => {
+        (range, until, reload) => {
             const route = state.route;
             if (route.view !== 'tracking' || route.itemKey === null) return;
             if (state.resourceHistory.status !== 'ready') trackingRelated.clear();
-            void trackingRelated.load(resourceDevices(route.gridKey, route.itemKey, range, until, route.archive), true);
+            void trackingRelated.load(
+                resourceDevices(route.gridKey, route.itemKey, range, until, route.archive),
+                reload
+            );
         }
     );
     const pins = createPins(
@@ -450,10 +453,47 @@ export function createTerminal(
             ? trackingCatalogHref(route.gridKey, parentDevices(route))
             : null;
     }
+    function loadTrackingChart(automatic?: boolean) {
+        const route = state.route;
+        if (
+            route.view !== 'tracking' ||
+            route.itemKey === null ||
+            (!route.archive && !state.grids.some((grid) => grid.key === route.gridKey))
+        )
+            return;
+        if (automatic !== undefined && resourceHistory.state.status !== 'idle')
+            return resourceHistory.refresh(automatic);
+        const { gridKey, itemKey, chartRange, catalog, archive } = route;
+        return resourceHistory.select(
+            gridKey,
+            itemKey,
+            chartRange ?? (catalog ? catalog.minutes * 60000 : undefined),
+            catalog?.until,
+            archive
+        );
+    }
+    function restartTrackingPage(parent = false) {
+        const route = state.route;
+        if (route.view !== 'tracking') return;
+        const { gridKey, itemKey } = route;
+        const catalog = itemKey === null ? route : route.catalog;
+        if (!catalog) return;
+        const first =
+            parent && route.itemKey === null
+                ? { ...catalog, back: trackingCatalogHref(gridKey, { ...parentDevices(route), after: null }) }
+                : { ...catalog, after: null };
+        notifications.publish({ kind: 'warning', message: 'STALE_CURSOR' });
+        location.replace(
+            itemKey === null
+                ? trackingCatalogHref(gridKey, first)
+                : trackingHref(gridKey, itemKey, first, route.chartRange)
+        );
+    }
     function loadTrackingCatalog(manual = false) {
         const route = state.route;
         if (route.view !== 'tracking' || (!route.archive && state.gridStatus !== 'ready')) return;
         if (!route.archive && !state.grids.some((grid) => grid.key === route.gridKey)) {
+            invalidateItems();
             trackingCatalog.clear('GRID_NOT_FOUND');
             trackingRelated.clear('GRID_NOT_FOUND');
             return;
@@ -463,10 +503,15 @@ export function createTerminal(
         if (route.itemKey === null && route.deviceId) {
             void trackingRelated.load(
                 { ...parentDevices(route), view: 'tracking', itemKey: null, gridKey: route.gridKey },
-                manual
+                manual,
+                () => restartTrackingPage(true)
             );
         }
-        return trackingCatalog.load({ ...catalog, view: 'tracking', itemKey: null, gridKey: route.gridKey }, manual);
+        return trackingCatalog.load(
+            { ...catalog, view: 'tracking', itemKey: null, gridKey: route.gridKey },
+            manual,
+            restartTrackingPage
+        );
     }
     function loadStandingOrders(automatic = false) {
         if (state.route.view !== 'standing-orders' || state.gridStatus !== 'ready') return;
@@ -556,7 +601,7 @@ export function createTerminal(
                 await loadSettings();
                 await loadTrackingCatalog(!automatic);
                 await loadStandingOrders(automatic);
-                if (state.route.view === 'tracking') await resourceHistory.refresh(automatic);
+                await loadTrackingChart(automatic);
                 if (!homeRefresh || state.route.view !== 'home') await pins.refresh(automatic);
             } catch (caught) {
                 const error = caught as ApiFailure;
@@ -608,7 +653,21 @@ export function createTerminal(
         serverSettings,
         pins,
         standingOrders,
-        resourceHistory,
+        resourceHistory: {
+            ...resourceHistory,
+            range(millis: number) {
+                const route = state.route;
+                if (route.view === 'tracking' && route.itemKey !== null && Number.isSafeInteger(millis) && millis > 0) {
+                    state.route = { ...route, chartRange: millis };
+                    window.history.replaceState(
+                        window.history.state,
+                        '',
+                        trackingHref(route.gridKey, route.itemKey, route.catalog, millis, route.archive)
+                    );
+                }
+                return resourceHistory.range(millis);
+            }
+        },
         exportPlan: createPlanExporter(icons),
         icons,
         displayIcons(enabled: boolean) {
@@ -673,26 +732,22 @@ export function createTerminal(
             )
                 trackingCatalog.clear();
             const devices = deviceListAddress(route);
-            if (!devices || trackingRelated.state.status !== 'ready' || devices !== deviceListAddress(state.route))
+            const chart = route.view === 'tracking' && route.itemKey !== null;
+            if (
+                !chart &&
+                (!devices || trackingRelated.state.status !== 'ready' || devices !== deviceListAddress(state.route))
+            )
                 trackingRelated.clear();
+            if (related && (!chart || state.route.view !== 'tracking')) resourceHistory.clear();
             state.route = route;
             void archive.load(route);
             pins.route(route);
-            if (route.view === 'tracking') {
-                const catalog = route.itemKey === null ? undefined : route.catalog;
-                const chartRange = route.itemKey === null ? undefined : route.chartRange;
-                void resourceHistory.select(
-                    route.gridKey,
-                    route.itemKey,
-                    chartRange ?? (catalog ? catalog.minutes * 60000 : undefined),
-                    chartRange && !route.archive ? null : catalog?.until,
-                    route.archive
-                );
-            } else if (related) resourceHistory.clear();
             const needsDiscovery =
                 !!route.gridKey &&
                 !isArchive(route) &&
                 (state.gridStatus !== 'ready' || !state.grids.some((grid) => grid.key === route.gridKey));
+            if (chart && !needsDiscovery) void loadTrackingChart();
+            else if (chart) trackingRelated.clear();
             if (route.gridKey && !isArchive(route)) {
                 state.selectedGridKey = route.gridKey;
                 if (!needsDiscovery) restoreSelectedGrid();

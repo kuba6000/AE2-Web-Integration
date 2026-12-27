@@ -56,7 +56,9 @@ export function createResourceHistoryView(
     reset.type = 'button';
     reset.hidden = !full;
     const devices = element('a');
-    toolbar.append(rangeLabel, modeLabel, reset);
+    const end = element('time');
+    const live = element('a');
+    toolbar.append(rangeLabel, modeLabel, reset, end, live);
     const breakdown = element('section', '', 'tracking-breakdown');
     const breakdownHeading = element('h3');
     const breakdownBar = element('div', '', 'terminal-heading');
@@ -160,13 +162,26 @@ export function createResourceHistoryView(
         const catalog =
             state.route.view === 'tracking' && state.route.itemKey !== null ? state.route.catalog : undefined;
         if (full && itemKey && state.route.view === 'tracking') {
-            const identity = trackingHref(state.route.gridKey, itemKey, catalog, undefined, state.route.archive);
+            const { gridKey, archive } = state.route;
+            const identity = trackingHref(gridKey, itemKey, undefined, undefined, archive);
+            end.hidden = !catalog?.until;
+            live.hidden = end.hidden || !!archive;
+            if (catalog?.until) {
+                end.dateTime = new Date(catalog.until).toISOString();
+                end.textContent = locale.t('trackingUntil') + ' ' + locale.dateTime(catalog.until);
+                live.textContent = locale.t('trackingLive');
+                live.href = trackingHref(
+                    state.route.gridKey,
+                    itemKey,
+                    { ...catalog, until: null, after: null, back: null },
+                    history.rangeMillis
+                );
+            }
             if (shownItem !== identity) {
                 restoreOffset = false;
                 chartOffset = host.scrollTop = 0;
                 shownItem = identity;
             }
-            const { gridKey, archive } = state.route;
             const minutes = history.rangeMillis / 60000;
             const parent = trackingHref(
                 gridKey,
@@ -224,7 +239,10 @@ export function createResourceHistoryView(
         mode.options[1].textContent = locale.t('trackingSmooth');
         reset.textContent = locale.t('trackingResetZoom');
         let message = '';
-        if (history.status === 'loading') message = locale.common('loading');
+        if (history.status === 'idle') {
+            const error = full && !archive && (state.gridError ?? state.trackingRelated.error);
+            message = locale.common(error || 'loading');
+        } else if (history.status === 'loading') message = locale.common('loading');
         else if (history.error) message = locale.common(history.error);
         else if (!history.points.length && !history.baseline?.resource) message = locale.common('resourceHistoryEmpty');
         else if (!full && !hasStock && history.status === 'ready') message = locale.t('trackingNoStock');
