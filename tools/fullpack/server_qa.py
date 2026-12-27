@@ -269,6 +269,9 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
         with zipfile.ZipFile(args.world) as source:
             recipe = Recipe(**json.loads(source.comment))
         report.data['recipe'] = asdict(recipe)
+        if args.device_flow and args.runtime['minecraft'] == '1.7.10':
+            from fixture_legacy import seed_gtnh_export_bus
+            seed_gtnh_export_bus(slot / 'game/world')
     with server(args, slot, lease_fd, plan, 'test', report) as (api, process):
         with report.step('Verify all three restored networks'):
             paths = qa_processing.discover(api)
@@ -288,9 +291,9 @@ def run_checks(args, slot, lease_fd, prepare, check_world, report, staging):
                 report.data['fluids'] = qa_processing.bottle(api, paths['fluids'], args.runtime['minecraft'])
                 grid.inventory(0)
         if args.device_flow:
-            with report.step('Verify iron flow through two Hydro return interfaces in both tracking views'):
+            with report.step('Verify Hydro iron imports and apple exports in both tracking views'):
                 report.data['deviceFlow'] = qa_device_flow.exercise(
-                    api, paths['fluids'], process, slot / 'game/world', args.runtime['minecraft'])
+                    api, paths, process, slot / 'game/world', args.runtime['minecraft'])
             if args.device_flow == 'only':
                 return
         if args.standing_orders:

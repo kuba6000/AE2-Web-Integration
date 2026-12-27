@@ -77,10 +77,14 @@ alone on any of the four modpacks. It validates the restored networks, enables 6
 and feeds one iron ingot through the water station's ME interface and two through the lava station's.
 The launcher waits for a live Flow observation before placing the hoppers. GTNH and Nomi-CEu
 must report two different interfaces called Return. On 1.20.1 and 1.21.1 the launcher also feeds
-four ingots through a named Intake Pattern Provider. The test waits up to 150 seconds for saved
-history, checks positions and quantities, then verifies each device's resource catalog and the
-network total using the same window end. The `deviceFlow` entry in `result.json` records the
-iron key, reported devices and totals. All changes affect only the restored copy.
+four ingots through a named Intake Pattern Provider. A west-facing ME Export Bus on Hydro
+exports three apples into a chest. The test waits up to 150 seconds for saved history and checks
+the device positions, part side, quantities and operation counts against the network totals at
+one window end. It queries the assembly network with the apple key and the Hydro bus ID to check
+that both lists stay empty there. It also checks the archived device list against the live response
+and expects HTTP 409 when using the bus as a cursor on the other network.
+The `deviceFlow` entry in `result.json` records the iron deliveries and the
+`export` entry within it records the apples. All changes affect only the restored copy.
 Use `--device-flow` to include these checks in the regular suite. Both flags default to off.
 
 After preparing Monifactory, set `GAME_JAVA` to the game Java executable and `MOD_JAR` to the

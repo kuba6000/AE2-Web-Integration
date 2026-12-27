@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from stations_modern import stations
+from stations_modern import _key, stations
 
 
 def world_settings(minecraft: str) -> dict[str, str]:
@@ -27,6 +27,19 @@ def _clay_inputs(ball: str) -> str:
 
 def platform():
     return ['forceload add 8 8', 'setworldspawn 8 73 6', 'fill 1 72 1 15 72 15 minecraft:smooth_stone']
+
+
+def export_bus(minecraft: str) -> list[str]:
+    """Add the apple export beside Hydro's drive only during device-flow checks."""
+    if minecraft not in ('1.20.1', '1.21.1'):
+        raise ValueError(f'Unsupported modern fixture version {minecraft}')
+    # AE2 stores type-only filters as zero-quantity generic stacks.
+    apple = _key(minecraft, 'i', 'apple', 0)
+    return [
+        'setblock 6 74 3 minecraft:chest',
+        'setblock 7 74 3 ae2:cable_bus{cable:{id:"ae2:fluix_glass_cable"},'
+        f'west:{{id:"ae2:export_bus",config:[{apple}]}}}}',
+    ]
 
 
 def fixture(minecraft: str, world: Path) -> tuple[list[str], str, int, str, int, int]:

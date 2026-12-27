@@ -201,7 +201,7 @@ def main():
     parser.add_argument('--standing-orders', action='store_true', help='Also verify automatic crafting and restart in test')
     flow = parser.add_mutually_exclusive_group()
     flow.add_argument('--device-flow', action='store_const', const='include',
-                      help='Also verify accepted iron transfers through two Hydro interfaces in test')
+                      help='Also verify Hydro iron imports and apple exports in test')
     flow.add_argument('--device-flow-only', dest='device_flow', action='store_const', const='only',
                       help='Run only fixture validation and device flow checks in test')
     parser.add_argument('--plan', type=Path, help='Trusted local command JSON; execute only')

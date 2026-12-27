@@ -3,6 +3,7 @@
 import gzip
 from pathlib import Path
 import struct
+import zlib
 
 
 def enable_nomi_tickets(game: Path):
@@ -46,12 +47,95 @@ def spawn_chunk(level: bytes) -> tuple[int, int]:
 
 
 def _item_id(level: bytes, name: str) -> str:
+    return str(_forge_id(level, name)) + 's'
+
+
+def _forge_id(level: bytes, name: str) -> int:
     # Forge 1.7.10 saves each numeric item ID (V) before its item-prefixed key (K).
     key = b'\x02' + name.encode('ascii')
     offset = level.find(b'\x08\x00\x01K' + len(key).to_bytes(2, 'big') + key)
     if offset < 8 or level[offset - 8:offset - 4] != b'\x03\x00\x01V':
         raise ValueError(f'Missing Forge item ID for {name}')
-    return str(int.from_bytes(level[offset - 4:offset], 'big')) + 's'
+    return int.from_bytes(level[offset - 4:offset], 'big')
+
+
+def export_bus(world: Path, version: str) -> list[str]:
+    """Place Hydro's empty destination and, on Nomi, the multipart cable itself."""
+    x, z = spawn_chunk(gzip.decompress((world / 'level.dat').read_bytes()))
+    chest = f'setblock {x - 2} 66 {z - 5} minecraft:chest'
+    if version == '1.7.10':
+        return [chest]
+    if version != '1.12.2':
+        raise ValueError(f'Unsupported legacy Minecraft version {version}')
+    # CableBusContainer uses location 6 for the centre and 4 for WEST.
+    bus = (f'setblock {x - 1} 66 {z - 5} appliedenergistics2:cable_bus 0 replace '
+           '{"def:6":{id:"appliedenergistics2:part",Count:1b,Damage:16s},"extra:6":{},'
+           '"def:4":{id:"appliedenergistics2:part",Count:1b,Damage:260s},'
+           '"extra:4":{config:{"#0":{id:"minecraft:apple",Count:1b,Damage:0s,Cnt:1L}}}}')
+    return [chest, bus]
+
+
+def seed_gtnh_export_bus(world: Path) -> None:
+    """Seed only a stopped, restored GTNH test copy. 1.7.10 setblock splits even quoted keys at ':'."""
+    level = gzip.decompress((world / 'level.dat').read_bytes())
+    cx, cz = spawn_chunk(level)
+    x, z = cx - 1, cz - 5
+    region = world / 'region' / f'r.{x // 512}.{z // 512}.mca'
+    with region.open('r+b') as file:
+        file.seek(4 * (x // 16 % 32 + 32 * (z // 16 % 32)))
+        location = int.from_bytes(file.read(4), 'big')
+        offset, capacity = (location >> 8) * 4096, (location & 255) * 4096
+        file.seek(offset)
+        length, compression = struct.unpack('>IB', file.read(5))
+        if offset < 8192 or compression != 2 or not 1 < length <= capacity - 4:
+            raise ValueError('Unexpected GTNH spawn chunk record')
+        chunk = bytearray(zlib.decompress(file.read(length - 1)))
+
+        # The pinned Forge writer ends each section with Blocks then Y. The existing
+        # controller provides both a location check and an allocated high nibble array.
+        end = chunk.index(b'\x01\x00\x01Y\x04\x00')
+        low = end - 4096
+        blocks_tag = b'\x07\x00\x06Blocks\x00\x00\x10\x00'
+        data_tag = b'\x07\x00\x04Data\x00\x00\x08\x00'
+        high_tag = b'\x07\x00\x03Add\x00\x00\x08\x00'
+        data = low - len(blocks_tag) - 2048
+        high = data - len(data_tag) - 2048
+        if (high < len(high_tag) or chunk[high - len(high_tag):high] != high_tag
+                or chunk[data - len(data_tag):data] != data_tag or chunk[low - len(blocks_tag):low] != blocks_tag):
+            raise ValueError('Unexpected GTNH section layout')
+
+        # The spawn chunk centre is always local x=8. Its western neighbour
+        # occupies the upper half of the byte shared by two adjacent blocks.
+        index = (66 % 16 * 16 + z % 16) * 16 + x % 16
+        controller = chunk[low + index + 1] + ((chunk[high + (index + 1) // 2] & 15) << 8)
+        if (controller != _forge_id(level, 'appliedenergistics2:tile.BlockController')
+                or chunk[low + index] or chunk[high + index // 2] & 0xf0 or chunk[data + index // 2] & 0xf0):
+            raise ValueError('Expected empty space west of the Hydro controller')
+        block = _forge_id(level, 'appliedenergistics2:tile.BlockCableBus')
+        chunk[low + index] = block & 255
+        chunk[high + index // 2] |= (block >> 8) << 4
+
+        def stack(item, damage):
+            return (b'\x02\x00\x02id' + struct.pack('>H', item) + b'\x01\x00\x05Count\x01'
+                    + b'\x02\x00\x06Damage' + struct.pack('>H', damage))
+
+        part = _forge_id(level, 'appliedenergistics2:item.ItemMultiPart')
+        tile = b'\x08\x00\x02id\x00\x0dBlockCableBus'
+        for axis, value in zip(b'xyz', (x, 66, z)):
+            tile += b'\x03\x00\x01' + bytes([axis]) + struct.pack('>i', value)
+        tile += (b'\x0a\x00\x05def:6' + stack(part, 16) + b'\x00\x0a\x00\x07extra:6\x00'
+                 + b'\x0a\x00\x05def:4' + stack(part, 260) + b'\x00\x0a\x00\x07extra:4'
+                 + b'\x0a\x00\x06config\x0a\x00\x02#0' + stack(_forge_id(level, 'minecraft:apple'), 0)
+                 + b'\x08\x00\x09StackType\x00\x04item\x04\x00\x03Cnt' + struct.pack('>q', 1) + bytes(4))
+        entities = b'\x09\x00\x0cTileEntities\x0a'
+        count = chunk.index(entities) + len(entities)
+        struct.pack_into('>I', chunk, count, struct.unpack_from('>I', chunk, count)[0] + 1)
+        chunk[count + 4:count + 4] = tile
+        data = zlib.compress(chunk)
+        if len(data) + 5 > capacity:
+            raise ValueError('GTNH export bus exceeds the allocated spawn chunk sectors')
+        file.seek(offset)
+        file.write(struct.pack('>IB', len(data) + 1, 2) + data)
 
 
 def fixture(minecraft: str, world: Path) -> tuple[list[str], str, int, str, int, int]:
