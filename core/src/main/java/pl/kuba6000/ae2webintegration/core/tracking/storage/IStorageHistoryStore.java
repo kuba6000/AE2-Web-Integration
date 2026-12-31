@@ -74,7 +74,7 @@ public interface IStorageHistoryStore extends AutoCloseable {
     /** Quantities are meaningful only for a single resource. */
     @Desugar
     record DeviceActivity(@NotNull String deviceId, @NotNull String dimension, int x, int y, int z,
-        @NotNull String side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
+        @NotNull FlowDevice.Side side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
         @NotNull String outputOperations, @Nullable String input, @Nullable String output) {}
 
     @Desugar

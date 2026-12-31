@@ -124,8 +124,8 @@ class StorageTrackingRecoveryTest {
         StableKey oldItem = StableKey.random();
         long now = System.currentTimeMillis();
         long expired = now - java.util.concurrent.TimeUnit.DAYS.toMillis(16);
-        FlowDevice a = new FlowDevice("0", 1, 2, 3, "UP", "test:bus");
-        FlowDevice b = new FlowDevice("0", 1, 2, 3, "DOWN", "test:bus");
+        FlowDevice a = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.UP, "test:bus");
+        FlowDevice b = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.DOWN, "test:bus");
         try (SqliteStorageHistoryStore stored = store()) {
             WorldHistoryFixtures.register(stored, grid);
             WorldHistoryFixtures.register(stored, other);
@@ -133,8 +133,8 @@ class StorageTrackingRecoveryTest {
             descriptions.put(item, description(item));
             descriptions.put(oldItem, description(oldItem));
             List<FlowDevice.Transfer> details = Arrays.asList(
-                new FlowDevice.Transfer(a, "First", 5, 0, 2, 0, 1),
-                new FlowDevice.Transfer(b, "Second", 0, 2, 0, 1, 2));
+                new FlowDevice.Transfer(new FlowDevice.Description(a, "First"), 5, 0, 2, 0),
+                new FlowDevice.Transfer(new FlowDevice.Description(b, "Second"), 0, 2, 0, 1));
             stored.append(
                 grid,
                 descriptions,
@@ -177,6 +177,7 @@ class StorageTrackingRecoveryTest {
             var first = page.entries()
                 .get(0);
             assertEquals("First", first.name());
+            assertEquals(FlowDevice.Side.UP, first.side());
             var search = new IStorageHistoryStore.DeviceFilter(
                 null,
                 "1, 2, 3",
@@ -186,6 +187,10 @@ class StorageTrackingRecoveryTest {
             var results = stored.devices(grid, null, search, 10)
                 .entries();
             assertEquals(2, results.size());
+            assertEquals(
+                FlowDevice.Side.DOWN,
+                results.get(0)
+                    .side());
             assertEquals(
                 "Second",
                 results.get(0)
@@ -247,11 +252,12 @@ class StorageTrackingRecoveryTest {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice host = new FlowDevice("0", 1, 2, 3, "NONE", "test:bus");
+        FlowDevice host = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:bus");
         try (SqliteStorageHistoryStore store = store()) {
             WorldHistoryFixtures.register(store, grid);
             long max = Long.MAX_VALUE;
-            var details = Collections.singletonList(new FlowDevice.Transfer(host, null, max, 1, max, 1, 1));
+            List<FlowDevice.Transfer> details = Collections
+                .singletonList(new FlowDevice.Transfer(new FlowDevice.Description(host, null), max, 1, max, 1));
             store.append(
                 grid,
                 Collections.singletonMap(item, description(item)),
@@ -438,8 +444,13 @@ class StorageTrackingRecoveryTest {
 
     private static StorageHistoryPoint attributed(StableKey key, long time, long input, long output, long inserts,
         int x) {
-        FlowDevice host = new FlowDevice("0", x, 0, 0, "WEST", "test:bus");
-        var detail = new FlowDevice.Transfer(host, null, input, output, inserts, output, 1);
+        FlowDevice host = new FlowDevice("0", x, 0, 0, FlowDevice.Side.WEST, "test:bus");
+        FlowDevice.Transfer detail = new FlowDevice.Transfer(
+            new FlowDevice.Description(host, null),
+            input,
+            output,
+            inserts,
+            output);
         return new StorageHistoryPoint(
             time,
             1,

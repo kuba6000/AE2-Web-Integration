@@ -254,7 +254,7 @@ final class SqliteResourceExplorer {
                             rows.getInt("x"),
                             rows.getInt("y"),
                             rows.getInt("z"),
-                            rows.getString("side"),
+                            FlowDevice.Side.valueOf(rows.getString("side")),
                             rows.getString("type"),
                             rows.getString("name"),
                             rows.getString("inserts"),

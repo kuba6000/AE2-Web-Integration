@@ -39,6 +39,8 @@ import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEMeInventoryItem;
@@ -1130,19 +1132,11 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
-    private static FlowDevice.Resolver deviceResolver() {
-        return new FlowDevice.Resolver() {
-
-            @Override
-            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
-                return source;
-            }
-
-            @Override
-            public FlowDevice.Description describe(@NotNull Object host) {
-                return new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "NONE", "test:interface"), null);
-            }
-        };
+    private static IAEFlowSource deviceSource() {
+        IAEFlowInitiator initiator = () -> new FlowDevice.Description(
+            new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:interface"),
+            null);
+        return grid -> initiator;
     }
 
     @Test
@@ -1169,18 +1163,18 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertNotNull(capture);
             var topic = hub.topic(StorageTopic.keyOf(key));
             assertNotNull(topic);
-            FlowDevice.Resolver resolver = deviceResolver();
-            capture.recordFlow(item, 2, 0, grid, resolver);
+            IAEFlowSource source = deviceSource();
+            capture.recordFlow(item, 2, 0, source);
             settings.setDeviceFlowTracked(true);
             coordinator.tick(TestGridFixtures.ae(grid), 3000);
             assertSame(capture, grid.web$getStorageCapture());
-            capture.recordFlow(item, 3, 1, grid, resolver);
+            capture.recordFlow(item, 3, 1, source);
             coordinator.tick(TestGridFixtures.ae(grid), 6000);
             settings.setDeviceFlowTracked(false);
             coordinator.tick(TestGridFixtures.ae(grid), 7000);
             assertSame(capture, grid.web$getStorageCapture());
             assertSame(topic, hub.topic(StorageTopic.keyOf(key)));
-            capture.recordFlow(item, 4, 0, grid, resolver);
+            capture.recordFlow(item, 4, 0, source);
             coordinator.prepareForViewer(grid, 11000);
             RecentResourceActivity.Amount amount = awaitRecent(terminals, key, 11000).resources()
                 .get(item.web$getKey());
@@ -1224,7 +1218,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .setFlowTracked(true);
         data.getSettings()
             .setDeviceFlowTracked(true);
-        FlowDevice.Resolver resolver = deviceResolver();
+        IAEFlowSource source = deviceSource();
         ConfigSettings.ResourceTracking settings = new ConfigSettings.ResourceTracking();
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()
@@ -1240,9 +1234,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt);
                 StorageCapture capture = grid.web$getStorageCapture();
                 assertNotNull(capture);
-                capture.recordFlow(iron, 7, 2, grid, resolver);
+                capture.recordFlow(iron, 7, 2, source);
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt + 5000);
-                capture.recordFlow(iron, 3, 1, grid, resolver);
+                capture.recordFlow(iron, 3, 1, source);
                 if (finalDrainFails) {
                     IAEKey finalResource = new ItemIdentityRequestTest.Resource("broken-description", 0, false) {
 

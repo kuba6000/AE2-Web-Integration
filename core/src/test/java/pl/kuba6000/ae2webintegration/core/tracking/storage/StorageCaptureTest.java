@@ -28,6 +28,8 @@ import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -39,10 +41,43 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 class StorageCaptureTest {
 
     @Test
+    void latestDeviceDescriptionIsSharedAcrossResourcesEvenWhenTheNameIsRemoved() {
+        DeviceFlows flows = new DeviceFlows();
+        StableKey iron = StableKey.random();
+        StableKey copper = StableKey.random();
+        FlowDevice bus = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.WEST, "test:bus");
+        flows.record(iron, new FlowDevice.Description(bus, "First"), 3, 0, 2);
+        flows.record(copper, new FlowDevice.Description(bus, null), 0, 2, 2);
+
+        FlowDevice.Transfer first = flows.transfers(iron)
+            .get(0);
+        FlowDevice.Transfer last = flows.transfers(copper)
+            .get(0);
+        assertSame(first.initiator(), last.initiator());
+        assertNull(
+            first.initiator()
+                .name());
+        assertEquals(3, first.input());
+        assertEquals(2, last.output());
+
+        flows.discard(copper);
+        FlowDevice.Description renamed = new FlowDevice.Description(bus, "Renamed");
+        flows.record(copper, renamed, 0, 1, 2);
+        assertEquals(2, flows.size());
+        assertSame(
+            renamed,
+            flows.transfers(iron)
+                .get(0)
+                .initiator());
+    }
+
+    @Test
     void devicePairLimitStillCountsTransfersForAnExistingPair() {
         DeviceFlows flows = new DeviceFlows();
         StableKey item = StableKey.random();
-        FlowDevice.Description bus = new FlowDevice.Description(new FlowDevice("0", 1, 2, 3, "UP", "test:bus"), null);
+        FlowDevice.Description bus = new FlowDevice.Description(
+            new FlowDevice("0", 1, 2, 3, FlowDevice.Side.UP, "test:bus"),
+            null);
         flows.record(item, bus, 3, 0, 1);
         flows.record(StableKey.random(), bus, 8, 0, 1);
         flows.record(item, bus, 2, 0, 1);
@@ -54,46 +89,75 @@ class StorageCaptureTest {
     }
 
     @Test
+    void unavailableInitiatorMetadataIsRetriedOnTheNextDrain() {
+        IAEGrid grid = grid();
+        IAEKey item = resource(new AtomicInteger());
+        AtomicInteger lookups = new AtomicInteger();
+        FlowDevice device = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:machine");
+        IAEFlowInitiator initiator = () -> lookups.incrementAndGet() == 1 ? null
+            : new FlowDevice.Description(device, null);
+        IAEFlowSource source = owner -> initiator;
+        try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
+            capture.setDeviceFlowTracked(true);
+            capture.recordFlow(item, 1, 0, source);
+            capture.recordFlow(item, 2, 0, source);
+            StorageObservation.Flow first = capture.flushFlow(5000)
+                .flows()
+                .get(0);
+            assertEquals(3, first.input());
+            assertEquals(1, lookups.get());
+            assertNull(capture.detachDevices());
+            capture.recordFlow(item, 4, 0, source);
+            DeviceFlows next = capture.detachDevices();
+            assertNotNull(next);
+            assertEquals(
+                4,
+                next.transfers(first.itemKey())
+                    .get(0)
+                    .input());
+            assertEquals(2, lookups.get());
+        }
+    }
+
+    @Test
     void deviceCountersSpanRecentDrainsButResetAtTheDurableFlowBoundary() {
         IAEGrid grid = grid();
         IAEKey item = resource(new AtomicInteger());
         AtomicInteger metadata = new AtomicInteger();
-        Object host = new Object();
-        FlowDevice device = new FlowDevice("0", 1, 2, 3, "NORTH", "test:bus");
-        FlowDevice.Resolver resolver = new FlowDevice.Resolver() {
-
-            @Override
-            public Object host(@NotNull IAEGrid owner, @NotNull Object source) {
-                assertSame(grid, owner);
-                if (source != host) throw new IllegalStateException("detached");
-                return host;
-            }
-
-            @Override
-            public FlowDevice.Description describe(@NotNull Object source) {
-                return new FlowDevice.Description(device, metadata.incrementAndGet() == 1 ? "First" : null);
-            }
+        FlowDevice device = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NORTH, "test:bus");
+        IAEFlowInitiator initiator = () -> new FlowDevice.Description(
+            device,
+            metadata.incrementAndGet() == 1 ? "First" : null);
+        IAEFlowSource source = owner -> {
+            assertSame(grid, owner);
+            return initiator;
         };
         try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
             capture.setDeviceFlowTracked(true);
-            capture.recordFlow(item, 3, 0, host, resolver);
-            capture.recordFlow(item, 1, 0, host, resolver);
-            capture.recordFlow(item, 0, 9, new Object(), resolver);
+            capture.recordFlow(item, 3, 0, source);
+            capture.recordFlow(item, 1, 0, owner -> initiator);
+            capture.recordFlow(item, 0, 4, owner -> null);
+            capture.recordFlow(item, 0, 5, owner -> { throw new IllegalStateException("detached"); });
             StorageObservation.Flow first = capture.flushFlow(5000)
                 .flows()
                 .get(0);
             assertEquals(9, first.output());
             assertEquals(1, metadata.get());
-            capture.recordFlow(item, 0, 5, host, resolver);
+            capture.recordFlow(item, 0, 5, source);
             capture.flushFlow(10000);
             DeviceFlows pending = capture.detachDevices();
-            capture.recordFlow(item, 7, 0, host, resolver);
+            capture.recordFlow(item, 7, 0, source);
             assertNotNull(pending);
             assertEquals(1, pending.size());
             FlowDevice.Transfer row = pending.transfers(first.itemKey())
                 .get(0);
-            assertEquals(device, row.device());
-            assertNull(row.name());
+            assertEquals(
+                device,
+                row.initiator()
+                    .device());
+            assertNull(
+                row.initiator()
+                    .name());
             assertEquals(4, row.input());
             assertEquals(2, row.inputOperations());
             assertEquals(5, row.output());
@@ -107,7 +171,7 @@ class StorageCaptureTest {
                     .input());
         }
         try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
-            capture.recordFlow(item, 1, 0, host, resolver);
+            capture.recordFlow(item, 1, 0, owner -> fail("Device tracking is disabled"));
             assertEquals(3, metadata.get());
             assertNull(capture.detachDevices());
         }

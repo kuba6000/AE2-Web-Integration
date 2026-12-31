@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -20,6 +21,8 @@ import com.google.common.collect.MapMaker;
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -34,7 +37,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
-    private @Nullable Map<Object, FlowDevice.Description> hosts;
+    private @Nullable Map<IAEFlowInitiator, Optional<FlowDevice.Description>> initiators;
     private @Nullable DeviceFlows devices;
     private boolean describing;
     private final WeakReference<IAEGrid> grid;
@@ -103,7 +106,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        if (hosts != null) hosts.clear();
+        if (initiators != null) initiators.clear();
         devices = null;
         resources.clear();
         pending.clear();
@@ -163,11 +166,10 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     /** Called only for a completed real operation; rejected and simulated operations add nothing. */
     public void recordFlow(@NotNull IAEKey resource, long input, long output) {
-        recordFlow(resource, input, output, null, null);
+        recordFlow(resource, input, output, null);
     }
 
-    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable Object source,
-        @Nullable FlowDevice.Resolver resolver) {
+    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable IAEFlowSource source) {
         if (input < 0 || output < 0) throw new IllegalArgumentException("Flow must be nonnegative");
         if (closed || input == 0 && output == 0 || !flowEnabled && stockDemand != StockDemand.LIVE) return;
         Entry entry = tryAdmit(resource);
@@ -181,8 +183,8 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             entry.output = add(entry, entry.output, output);
             entry.inputOperations = add(entry, entry.inputOperations, input > 0 ? 1 : 0);
             entry.outputOperations = add(entry, entry.outputOperations, output > 0 ? 1 : 0);
-            if (hosts != null && source != null && resolver != null && !describing)
-                attribute(entry.key, input, output, source, resolver, hosts);
+            if (initiators != null && source != null && !describing)
+                attribute(entry.key, input, output, source, initiators);
         }
         if (stockDemand == StockDemand.LIVE) {
             dirty(entry);
@@ -190,11 +192,11 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         }
     }
 
-    /** Stop resolving hosts immediately, but retain accepted detail until the durable interval ends. */
+    /** Stop resolving initiators immediately, but retain accepted detail until the durable interval ends. */
     public void setDeviceFlowTracked(boolean enabled) {
         if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
-        if (!flowEnabled || closed || enabled == (hosts != null)) return;
-        hosts = enabled ? new MapMaker().weakKeys()
+        if (!flowEnabled || closed || enabled == (initiators != null)) return;
+        initiators = enabled ? new MapMaker().weakKeys()
             .makeMap() : null;
     }
 
@@ -206,32 +208,40 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         return batch;
     }
 
-    private void attribute(StableKey key, long input, long output, Object source, FlowDevice.Resolver resolver,
-        Map<Object, FlowDevice.Description> cache) {
+    private void attribute(StableKey key, long input, long output, IAEFlowSource source,
+        Map<IAEFlowInitiator, Optional<FlowDevice.Description>> cache) {
         IAEGrid owner = grid.get();
         if (owner == null) return;
         describing = true;
         try {
-            Object host = resolver.host(owner, source);
-            if (host == null) return;
-            FlowDevice.Description description = cache.get(host);
-            if (description == null) {
+            IAEFlowInitiator initiator = source.web$getInitiator(owner);
+            if (initiator == null) return;
+            Optional<FlowDevice.Description> cached = cache.get(initiator);
+            if (cached == null) {
                 if (cache.size() >= maxResources) return;
-                description = resolver.describe(host);
-                if (description == null) return;
-                String name = description.name();
-                if (name != null && name.length() > 256) description = new FlowDevice.Description(
-                    description.device(),
-                    name.substring(0, Character.isHighSurrogate(name.charAt(255)) ? 255 : 256));
-                cache.put(host, description);
+                // Virtual nodes may have no physical description. Probe them once per recent sample.
+                cached = Optional.ofNullable(describe(initiator));
+                cache.put(initiator, cached);
             }
+            FlowDevice.Description description = cached.orElse(null);
+            if (description == null) return;
             if (devices == null) devices = new DeviceFlows();
             devices.record(key, description, input, output, maxResources);
         } catch (RuntimeException unavailable) {
-            // Third-party host metadata cannot invalidate a transfer the network already accepted.
+            // Third-party device metadata cannot invalidate a transfer the network already accepted.
         } finally {
             describing = false;
         }
+    }
+
+    private static @Nullable FlowDevice.Description describe(IAEFlowInitiator initiator) {
+        FlowDevice.Description description = initiator.web$getFlowDeviceDescription();
+        if (description == null) return null;
+        String name = description.name();
+        if (name == null || name.length() <= 256) return description;
+        return new FlowDevice.Description(
+            description.device(),
+            name.substring(0, Character.isHighSurrogate(name.charAt(255)) ? 255 : 256));
     }
 
     public void markChanged(@NotNull IAEKey resource) {
@@ -476,7 +486,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             index++;
         }
         flowPending.clear();
-        if (hosts != null) hosts.clear();
+        if (initiators != null) initiators.clear();
         return flows;
     }
 

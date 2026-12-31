@@ -34,16 +34,16 @@ class SqliteStorageHistoryStoreTest {
         StableKey item = StableKey.random();
         StableKey other = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice.Transfer newest = transfer(1, "Newest", 3);
-        FlowDevice.Transfer earlier = transfer(1, "Earlier", 1);
+        FlowDevice.Transfer newest = transfer(1, "Newest");
+        FlowDevice.Transfer earlier = transfer(1, "Earlier");
         try (SqliteStorageHistoryStore store = store(100)) {
             append(
                 store,
                 grid,
                 Arrays.asList(
-                    flow(item, now, newest, transfer(2, "Second", 2)),
+                    flow(item, now, newest, transfer(2, "Second")),
                     stock(item, now, 7),
-                    flow(other, now, earlier)));
+                    flow(other, now - 1, earlier)));
         }
         try (WorldDatabase database = new WorldDatabase(
             directory.resolve("database/history"),
@@ -60,7 +60,7 @@ class SqliteStorageHistoryStoreTest {
             store.append(
                 grid,
                 Collections.emptyMap(),
-                Collections.singletonList(flow(item, now + 1, transfer(1, null, 4))));
+                Collections.singletonList(flow(item, now + 1, transfer(1, null))));
             assertEquals("1", scalar(database, "SELECT name IS NULL FROM history_devices WHERE x = 1"));
             assertEquals("2", scalar(database, "SELECT count(*) FROM history_devices"));
         }
@@ -71,14 +71,12 @@ class SqliteStorageHistoryStoreTest {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice.Transfer shared = transfer(1, "Shared", 1);
+        FlowDevice.Transfer shared = transfer(1, "Shared");
         try (SqliteStorageHistoryStore store = store(100)) {
             append(
                 store,
                 grid,
-                Arrays.asList(
-                    flow(item, now + 1, shared),
-                    flow(item, now, transfer(1, "Stale", 5), transfer(2, null, 2))));
+                Arrays.asList(flow(item, now + 1, shared), flow(item, now, transfer(1, "Stale"), transfer(2, null))));
         }
         ConfigSettings.ResourceHistory policy = new ConfigSettings.ResourceHistory();
         policy.historyMaxRowsPerGrid = 2;
@@ -107,11 +105,11 @@ class SqliteStorageHistoryStoreTest {
         StableKey item = StableKey.random();
         long now = System.currentTimeMillis();
         try (SqliteStorageHistoryStore store = store(100)) {
-            append(store, other, Collections.singletonList(flow(item, now - 2, transfer(1, "Other", 1))));
+            append(store, other, Collections.singletonList(flow(item, now - 2, transfer(1, "Other"))));
             append(
                 store,
                 grid,
-                Arrays.asList(flow(item, now, transfer(2, null, 2)), flow(item, now + 1, transfer(1, "Kept", 3))));
+                Arrays.asList(flow(item, now, transfer(2, null)), flow(item, now + 1, transfer(1, "Kept"))));
         }
         ConfigSettings.ResourceHistory policy = new ConfigSettings.ResourceHistory();
         policy.deviceHistoryMaxRowsPerGrid = 1;
@@ -120,7 +118,7 @@ class SqliteStorageHistoryStoreTest {
             store.append(
                 grid,
                 Collections.emptyMap(),
-                Collections.singletonList(flow(item, now - 1, transfer(3, "Late", 4))));
+                Collections.singletonList(flow(item, now - 1, transfer(3, "Late"))));
             assertEquals("2", scalar(database, "SELECT count(*) FROM history_flow_devices"));
             assertEquals(
                 "2",
@@ -144,15 +142,9 @@ class SqliteStorageHistoryStoreTest {
         });
     }
 
-    private static FlowDevice.Transfer transfer(int x, String name, long sequence) {
-        return new FlowDevice.Transfer(
-            new FlowDevice("test", x, 2, 3, "north", "test:bus"),
-            name,
-            1,
-            2,
-            3,
-            4,
-            sequence);
+    private static FlowDevice.Transfer transfer(int x, String name) {
+        FlowDevice device = new FlowDevice("test", x, 2, 3, FlowDevice.Side.NORTH, "test:bus");
+        return new FlowDevice.Transfer(new FlowDevice.Description(device, name), 1, 2, 3, 4);
     }
 
     private static StorageHistoryPoint flow(StableKey item, long time, FlowDevice.Transfer... transfers) {

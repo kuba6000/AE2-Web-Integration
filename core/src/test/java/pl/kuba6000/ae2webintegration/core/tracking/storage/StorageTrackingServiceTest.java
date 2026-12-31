@@ -31,8 +31,12 @@ class StorageTrackingServiceTest {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         DeviceFlows devices = new DeviceFlows();
-        for (int i = 0; i < 3; i++) devices
-            .record(item, new FlowDevice.Description(new FlowDevice("0", i, 2, 3, "UP", "test:bus"), null), 1, 0, 3);
+        for (int i = 0; i < 3; i++) devices.record(
+            item,
+            new FlowDevice.Description(new FlowDevice("0", i, 2, 3, FlowDevice.Side.UP, "test:bus"), null),
+            1,
+            0,
+            3);
         InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
         try (StorageTrackingService service = new StorageTrackingService(store, 2)) {
             service.open(grid, 1);

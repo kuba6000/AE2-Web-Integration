@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 
@@ -15,8 +14,8 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 public final class DeviceFlows {
 
     private final Map<StableKey, Map<FlowDevice, Counts>> resources = new HashMap<>();
+    private final Map<FlowDevice, Device> devices = new HashMap<>();
     private int size;
-    private long sequence;
 
     int size() {
         return size;
@@ -24,25 +23,30 @@ public final class DeviceFlows {
 
     void discard(StableKey key) {
         Map<FlowDevice, Counts> removed = resources.remove(key);
-        if (removed != null) size -= removed.size();
+        if (removed == null) return;
+        size -= removed.size();
+        for (Counts row : removed.values()) {
+            if (--row.device.pairs == 0) devices.remove(row.device.latest.device());
+        }
     }
 
     void record(StableKey key, FlowDevice.Description source, long input, long output, int limit) {
-        Map<FlowDevice, Counts> devices = resources.get(key);
-        if (devices == null) {
+        Map<FlowDevice, Counts> pairs = resources.get(key);
+        if (pairs == null) {
             if (size >= limit) return;
-            devices = new HashMap<>();
-            resources.put(key, devices);
+            pairs = new HashMap<>();
+            resources.put(key, pairs);
         }
-        Counts row = devices.get(source.device());
+        Counts row = pairs.get(source.device());
         if (row == null) {
             if (size >= limit) return;
-            row = new Counts();
-            devices.put(source.device(), row);
+            Device device = devices.computeIfAbsent(source.device(), ignored -> new Device());
+            device.pairs++;
+            row = new Counts(device);
+            pairs.put(source.device(), row);
             size++;
         }
-        row.name = source.name();
-        row.sequence = ++sequence;
+        row.device.latest = source;
         if (input > 0) {
             row.input = add(row.input, input);
             row.inserts = add(row.inserts, 1);
@@ -59,23 +63,31 @@ public final class DeviceFlows {
 
     @NotNull
     List<FlowDevice.Transfer> transfers(@NotNull StableKey key) {
-        Map<FlowDevice, Counts> devices = resources.get(key);
-        if (devices == null) return Collections.emptyList();
-        List<FlowDevice.Transfer> result = new ArrayList<>(devices.size());
-        devices.forEach(
-            (device, c) -> result
-                .add(new FlowDevice.Transfer(device, c.name, c.input, c.output, c.inserts, c.extracts, c.sequence)));
+        Map<FlowDevice, Counts> pairs = resources.get(key);
+        if (pairs == null) return Collections.emptyList();
+        List<FlowDevice.Transfer> result = new ArrayList<>(pairs.size());
+        for (Counts row : pairs.values()) {
+            result.add(new FlowDevice.Transfer(row.device.latest, row.input, row.output, row.inserts, row.extracts));
+        }
         return result;
+    }
+
+    private static final class Device {
+
+        FlowDevice.Description latest;
+        int pairs;
     }
 
     private static final class Counts {
 
-        @Nullable
-        String name;
-        long sequence;
+        final Device device;
         long input;
         long output;
         long inserts;
         long extracts;
+
+        Counts(Device device) {
+            this.device = device;
+        }
     }
 }

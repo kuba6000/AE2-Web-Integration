@@ -1,4 +1,4 @@
-package pl.kuba6000.ae2webintegration.ae2interface.implementations;
+package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -6,47 +6,31 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Nameable;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Mixin;
 
 import appeng.api.networking.IGridNode;
-import appeng.api.networking.security.IActionHost;
+import appeng.api.parts.IPart;
+import appeng.api.parts.IPartHost;
 import appeng.api.parts.IPartItem;
-import appeng.helpers.InterfaceLogicHost;
-import appeng.helpers.patternprovider.PatternProviderLogicHost;
-import appeng.me.helpers.MachineSource;
+import appeng.me.InWorldGridNode;
 import appeng.parts.AEBasePart;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.FlowDevice;
 
-public enum FlowDeviceResolver implements FlowDevice.Resolver {
-
-    INSTANCE;
-
-    @Override
-    public @Nullable Object host(@NotNull IAEGrid grid, @NotNull Object source) {
-        if (!(source instanceof MachineSource machine) || machine.player()
-            .isPresent()) return null;
-        IActionHost actor = machine.machine()
-            .orElse(null);
-        if (actor == null) return null;
-        IGridNode node = actor.getActionableNode();
-        if (node == null || node.getGrid() != grid) return null;
-        Object owner = node.getOwner();
-        // InterfaceLogic and PatternProviderLogic pass mainNode::getNode as its action host.
-        if (owner != actor && !(owner instanceof InterfaceLogicHost) && !(owner instanceof PatternProviderLogicHost))
-            return null;
-        return owner instanceof AEBasePart || owner instanceof BlockEntity ? owner : null;
-    }
+@Mixin(value = IGridNode.class, remap = false)
+public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
 
     @Override
-    public @Nullable FlowDevice.Description describe(@NotNull Object host) {
+    default @Nullable FlowDevice.Description web$getFlowDeviceDescription() {
+        Object owner = ((IGridNode) this).getOwner();
         BlockEntity block;
-        String side;
+        FlowDevice.Side side;
         String type;
         Component name;
-        if (host instanceof AEBasePart part) {
+        if (owner instanceof AEBasePart part) {
             Direction face = part.getSide();
             if (face == null || part.getHost() == null
                 || part.getHost()
@@ -54,20 +38,30 @@ public enum FlowDeviceResolver implements FlowDevice.Resolver {
                 return null;
             block = part.getHost()
                 .getBlockEntity();
-            side = face.name();
+            side = FlowDevice.Side.valueOf(face.name());
             type = IPartItem.getId(part.getPartItem())
                 .toString();
             name = part.getCustomName();
-        } else if (host instanceof BlockEntity entity) {
-            block = entity;
-            side = "NONE";
+        } else {
+            if (owner instanceof BlockEntity entity) {
+                block = entity;
+            } else {
+                // An in-world node can be owned by machine logic. Never load a chunk or create a block entity.
+                if (owner == null || owner instanceof IPart || !(this instanceof InWorldGridNode node)) return null;
+                BlockPos location = node.getLocation();
+                LevelChunk chunk = node.getLevel()
+                    .getChunkSource()
+                    .getChunkNow(location.getX() >> 4, location.getZ() >> 4);
+                if (chunk == null) return null;
+                block = chunk.getBlockEntity(location, LevelChunk.EntityCreationType.CHECK);
+                if (block == null || block instanceof IPartHost) return null;
+            }
+            side = FlowDevice.Side.NONE;
             type = BuiltInRegistries.BLOCK.getKey(
                 block.getBlockState()
                     .getBlock())
                 .toString();
             name = block instanceof Nameable named ? named.getCustomName() : null;
-        } else {
-            return null;
         }
         if (block.isRemoved() || block.getLevel() == null) return null;
         BlockPos pos = block.getBlockPos();

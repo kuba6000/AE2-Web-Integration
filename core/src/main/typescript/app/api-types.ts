@@ -272,7 +272,7 @@ export type TrackingDevice = {
     x: number;
     y: number;
     z: number;
-    side: string;
+    side: 'NONE' | 'DOWN' | 'UP' | 'NORTH' | 'SOUTH' | 'WEST' | 'EAST';
     type: string;
     name: string | null;
     inputOperations: string;
