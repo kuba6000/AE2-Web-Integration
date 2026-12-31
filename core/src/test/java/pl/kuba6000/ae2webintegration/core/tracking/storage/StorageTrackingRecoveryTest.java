@@ -31,8 +31,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.ResourceFilter;
@@ -124,17 +128,17 @@ class StorageTrackingRecoveryTest {
         StableKey oldItem = StableKey.random();
         long now = System.currentTimeMillis();
         long expired = now - java.util.concurrent.TimeUnit.DAYS.toMillis(16);
-        FlowDevice a = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.UP, "test:bus");
-        FlowDevice b = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.DOWN, "test:bus");
+        GridDeviceKey a = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.UP, "test:bus");
+        GridDeviceKey b = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.DOWN, "test:bus");
         try (SqliteStorageHistoryStore stored = store()) {
             WorldHistoryFixtures.register(stored, grid);
             WorldHistoryFixtures.register(stored, other);
             Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
             descriptions.put(item, description(item));
             descriptions.put(oldItem, description(oldItem));
-            List<FlowDevice.Transfer> details = Arrays.asList(
-                new FlowDevice.Transfer(new FlowDevice.Description(a, "First"), 5, 0, 2, 0),
-                new FlowDevice.Transfer(new FlowDevice.Description(b, "Second"), 0, 2, 0, 1));
+            List<DeviceFlows.Transfer> details = Arrays.asList(
+                new DeviceFlows.Transfer(new GridNodeDescriptor(a, "First"), 5, 0, 2, 0),
+                new DeviceFlows.Transfer(new GridNodeDescriptor(b, "Second"), 0, 2, 0, 1));
             stored.append(
                 grid,
                 descriptions,
@@ -177,7 +181,7 @@ class StorageTrackingRecoveryTest {
             var first = page.entries()
                 .get(0);
             assertEquals("First", first.name());
-            assertEquals(FlowDevice.Side.UP, first.side());
+            assertEquals(GridSide.UP, first.side());
             var search = new IStorageHistoryStore.DeviceFilter(
                 null,
                 "1, 2, 3",
@@ -188,7 +192,7 @@ class StorageTrackingRecoveryTest {
                 .entries();
             assertEquals(2, results.size());
             assertEquals(
-                FlowDevice.Side.DOWN,
+                GridSide.DOWN,
                 results.get(0)
                     .side());
             assertEquals(
@@ -252,12 +256,12 @@ class StorageTrackingRecoveryTest {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice host = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:bus");
+        GridDeviceKey host = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NONE, "test:bus");
         try (SqliteStorageHistoryStore store = store()) {
             WorldHistoryFixtures.register(store, grid);
             long max = Long.MAX_VALUE;
-            List<FlowDevice.Transfer> details = Collections
-                .singletonList(new FlowDevice.Transfer(new FlowDevice.Description(host, null), max, 1, max, 1));
+            List<DeviceFlows.Transfer> details = Collections
+                .singletonList(new DeviceFlows.Transfer(new GridNodeDescriptor(host, null), max, 1, max, 1));
             store.append(
                 grid,
                 Collections.singletonMap(item, description(item)),
@@ -444,9 +448,9 @@ class StorageTrackingRecoveryTest {
 
     private static StorageHistoryPoint attributed(StableKey key, long time, long input, long output, long inserts,
         int x) {
-        FlowDevice host = new FlowDevice("0", x, 0, 0, FlowDevice.Side.WEST, "test:bus");
-        FlowDevice.Transfer detail = new FlowDevice.Transfer(
-            new FlowDevice.Description(host, null),
+        GridDeviceKey host = new GridDeviceKey(new DimensionalCoords("0", x, 0, 0), GridSide.WEST, "test:bus");
+        DeviceFlows.Transfer detail = new DeviceFlows.Transfer(
+            new GridNodeDescriptor(host, null),
             input,
             output,
             inserts,

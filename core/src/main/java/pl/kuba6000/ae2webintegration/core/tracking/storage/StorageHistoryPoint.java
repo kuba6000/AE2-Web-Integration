@@ -15,7 +15,7 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 @Desugar
 public record StorageHistoryPoint(long observedAt, long generation, @NotNull Kind kind, @Nullable StableKey itemKey,
     long quantity, long input, long output, long inputOperations, long outputOperations, @Nullable Long flowFrom,
-    @NotNull List<FlowDevice.Transfer> devices) {
+    @NotNull List<DeviceFlows.Transfer> devices) {
 
     public StorageHistoryPoint(long observedAt, long generation, @NotNull Kind kind, @Nullable StableKey itemKey,
         long quantity, long input, long output, long inputOperations, long outputOperations, @Nullable Long flowFrom) {

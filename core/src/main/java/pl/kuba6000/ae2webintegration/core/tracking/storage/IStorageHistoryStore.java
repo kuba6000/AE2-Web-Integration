@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
@@ -74,7 +75,7 @@ public interface IStorageHistoryStore extends AutoCloseable {
     /** Quantities are meaningful only for a single resource. */
     @Desugar
     record DeviceActivity(@NotNull String deviceId, @NotNull String dimension, int x, int y, int z,
-        @NotNull FlowDevice.Side side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
+        @NotNull GridSide side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
         @NotNull String outputOperations, @Nullable String input, @Nullable String output) {}
 
     @Desugar

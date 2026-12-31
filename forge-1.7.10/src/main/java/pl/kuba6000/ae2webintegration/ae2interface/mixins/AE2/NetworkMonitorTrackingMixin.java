@@ -19,7 +19,7 @@ import appeng.api.storage.data.IAEStack;
 import appeng.me.cache.GridStorageCache;
 import appeng.me.cache.NetworkMonitor;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IStorageCacheRefresh;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
@@ -67,7 +67,7 @@ public abstract class NetworkMonitorTrackingMixin<T extends IAEStack<T>> impleme
             long accepted = requested - (remainder == null ? 0 : remainder.getStackSize());
             if (accepted > 0) {
                 if (input instanceof IAEKey key) {
-                    capture.recordFlow(key, accepted, 0, source instanceof IAEFlowSource flow ? flow : null);
+                    capture.recordFlow(key, accepted, 0, source instanceof IAEActionSource action ? action : null);
                 } else capture.markGap();
             }
             return remainder;
@@ -100,7 +100,7 @@ public abstract class NetworkMonitorTrackingMixin<T extends IAEStack<T>> impleme
                         key,
                         0,
                         extracted.getStackSize(),
-                        source instanceof IAEFlowSource flow ? flow : null);
+                        source instanceof IAEActionSource action ? action : null);
                 } else capture.markGap();
             }
             return extracted;

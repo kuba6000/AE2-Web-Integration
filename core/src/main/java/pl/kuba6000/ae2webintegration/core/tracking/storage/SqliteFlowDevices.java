@@ -10,18 +10,22 @@ import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+
 /** One append can contain the same initiator on several resources, in arbitrary resource order. */
 final class SqliteFlowDevices {
 
-    private final Map<FlowDevice, Observation> latest = new HashMap<>();
+    private final Map<GridDeviceKey, Observation> latest = new HashMap<>();
 
     private static final class Observation {
 
         final long time;
-        final FlowDevice.Description description;
+        final GridNodeDescriptor description;
         long id;
 
-        Observation(long time, FlowDevice.Description description) {
+        Observation(long time, GridNodeDescriptor description) {
             this.time = time;
             this.description = description;
         }
@@ -34,8 +38,8 @@ final class SqliteFlowDevices {
         count += point.devices()
             .size();
         firstObserved = Math.min(firstObserved, point.observedAt());
-        for (FlowDevice.Transfer transfer : point.devices()) {
-            FlowDevice.Description description = transfer.initiator();
+        for (DeviceFlows.Transfer transfer : point.devices()) {
+            GridNodeDescriptor description = transfer.initiator();
             Observation previous = latest.get(description.device());
             if (previous == null || previous.time < point.observedAt()) {
                 latest.put(description.device(), new Observation(point.observedAt(), description));
@@ -60,18 +64,19 @@ final class SqliteFlowDevices {
             RETURNING id
             """)) {
             for (Observation observation : latest.values()) {
-                FlowDevice device = observation.description.device();
+                GridDeviceKey device = observation.description.device();
+                DimensionalCoords position = device.position();
                 upsert.setLong(1, gridId);
-                upsert.setString(2, device.dimension());
-                upsert.setInt(3, device.x());
-                upsert.setInt(4, device.y());
-                upsert.setInt(5, device.z());
+                upsert.setString(2, position.dimensionId());
+                upsert.setInt(3, position.x());
+                upsert.setInt(4, position.y());
+                upsert.setInt(5, position.z());
                 upsert.setString(
                     6,
                     device.side()
                         .name());
                 upsert.setString(7, device.type());
-                upsert.setString(8, observation.description.name());
+                upsert.setString(8, observation.description.customName());
                 try (ResultSet row = upsert.executeQuery()) {
                     row.next();
                     observation.id = row.getLong(1);
@@ -86,7 +91,7 @@ final class SqliteFlowDevices {
             int pending = 0;
             long eventId = firstId;
             for (StorageHistoryPoint point : points) {
-                for (FlowDevice.Transfer transfer : point.devices()) {
+                for (DeviceFlows.Transfer transfer : point.devices()) {
                     insert.setLong(1, eventId);
                     insert.setLong(
                         2,

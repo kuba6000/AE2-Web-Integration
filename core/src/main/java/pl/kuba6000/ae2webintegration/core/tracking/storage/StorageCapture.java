@@ -19,12 +19,13 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.collect.MapMaker;
 
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
@@ -37,7 +38,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
-    private @Nullable Map<IAEFlowInitiator, Optional<FlowDevice.Description>> initiators;
+    private @Nullable Map<IAEGridNode, Optional<GridNodeDescriptor>> initiators;
     private @Nullable DeviceFlows devices;
     private boolean describing;
     private final WeakReference<IAEGrid> grid;
@@ -169,7 +170,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         recordFlow(resource, input, output, null);
     }
 
-    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable IAEFlowSource source) {
+    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable IAEActionSource source) {
         if (input < 0 || output < 0) throw new IllegalArgumentException("Flow must be nonnegative");
         if (closed || input == 0 && output == 0 || !flowEnabled && stockDemand != StockDemand.LIVE) return;
         Entry entry = tryAdmit(resource);
@@ -208,22 +209,22 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         return batch;
     }
 
-    private void attribute(StableKey key, long input, long output, IAEFlowSource source,
-        Map<IAEFlowInitiator, Optional<FlowDevice.Description>> cache) {
+    private void attribute(StableKey key, long input, long output, IAEActionSource source,
+        Map<IAEGridNode, Optional<GridNodeDescriptor>> cache) {
         IAEGrid owner = grid.get();
         if (owner == null) return;
         describing = true;
         try {
-            IAEFlowInitiator initiator = source.web$getInitiator(owner);
+            IAEGridNode initiator = source.web$getMachineNode(owner);
             if (initiator == null) return;
-            Optional<FlowDevice.Description> cached = cache.get(initiator);
+            Optional<GridNodeDescriptor> cached = cache.get(initiator);
             if (cached == null) {
                 if (cache.size() >= maxResources) return;
                 // Virtual nodes may have no physical description. Probe them once per recent sample.
                 cached = Optional.ofNullable(describe(initiator));
                 cache.put(initiator, cached);
             }
-            FlowDevice.Description description = cached.orElse(null);
+            GridNodeDescriptor description = cached.orElse(null);
             if (description == null) return;
             if (devices == null) devices = new DeviceFlows();
             devices.record(key, description, input, output, maxResources);
@@ -234,18 +235,18 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         }
     }
 
-    private static @Nullable FlowDevice.Description describe(IAEFlowInitiator initiator) {
-        FlowDevice.Description description;
+    private static @Nullable GridNodeDescriptor describe(IAEGridNode initiator) {
+        GridNodeDescriptor description;
         try {
-            description = initiator.web$getFlowDeviceDescription();
+            description = initiator.web$getDescriptor();
         } catch (RuntimeException unavailable) {
             // Treat a failing add-on like any other unavailable description until the next sample.
             return null;
         }
         if (description == null) return null;
-        String name = description.name();
+        String name = description.customName();
         if (name == null || name.length() <= 256) return description;
-        return new FlowDevice.Description(
+        return new GridNodeDescriptor(
             description.device(),
             name.substring(0, Character.isHighSurrogate(name.charAt(255)) ? 255 : 256));
     }

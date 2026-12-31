@@ -17,19 +17,22 @@ import appeng.api.util.DimensionalCoord;
 import appeng.helpers.ICustomNameObject;
 import appeng.parts.AEBasePart;
 import cpw.mods.fml.common.registry.GameData;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
-import pl.kuba6000.ae2webintegration.core.tracking.storage.FlowDevice;
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 
 @Mixin(value = IGridNode.class, remap = false)
-public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
+public interface AEGridNodeMixin extends IAEGridNode {
 
     @Override
-    default @Nullable FlowDevice.Description web$getFlowDeviceDescription() {
+    default @Nullable GridNodeDescriptor web$getDescriptor() {
         IGridNode node = (IGridNode) this;
         IGridHost machine = node.getMachine();
         if (machine == null) return null;
         TileEntity tile;
-        FlowDevice.Side side;
+        GridSide side;
         String type;
         if (machine instanceof AEBasePart part) {
             ForgeDirection face = part.getSide();
@@ -40,7 +43,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 return null;
             tile = part.getTile();
             if (tile == null || tile.isInvalid() || tile.getWorldObj() == null) return null;
-            side = FlowDevice.Side.valueOf(face.name());
+            side = GridSide.valueOf(face.name());
             // Legacy AE2 uses the same item registry entry for multiple bus types.
             ItemStack stack = part.getItemStack();
             if (stack == null || stack.getItem() == null) return null;
@@ -62,7 +65,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 tile = world.getTileEntity(location.x, location.y, location.z);
                 if (tile == null || tile instanceof IPartHost) return null;
             }
-            side = FlowDevice.Side.NONE;
+            side = GridSide.NONE;
             if (tile.isInvalid() || tile.getWorldObj() == null
                 || !tile.getWorldObj()
                     .blockExists(tile.xCoord, tile.yCoord, tile.zCoord))
@@ -71,11 +74,11 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 .getNameForObject(tile.getBlockType());
             if (type == null) return null;
         }
-        String dimension = Integer.toString(tile.getWorldObj().provider.dimensionId);
-        FlowDevice device = new FlowDevice(dimension, tile.xCoord, tile.yCoord, tile.zCoord, side, type);
+        int dimension = tile.getWorldObj().provider.dimensionId;
+        DimensionalCoords coords = new DimensionalCoords(dimension, tile.xCoord, tile.yCoord, tile.zCoord);
         ICustomNameObject named = machine instanceof ICustomNameObject owner ? owner
-            : side == FlowDevice.Side.NONE && tile instanceof ICustomNameObject block ? block : null;
+            : side == GridSide.NONE && tile instanceof ICustomNameObject block ? block : null;
         String name = named != null && named.hasCustomName() ? named.getCustomName() : null;
-        return new FlowDevice.Description(device, name);
+        return new GridNodeDescriptor(new GridDeviceKey(coords, side, type), name);
     }
 }

@@ -32,16 +32,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.auth.AuthSession;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEMeInventoryItem;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
@@ -55,7 +59,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
-import pl.kuba6000.ae2webintegration.core.tracking.storage.FlowDevice;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.DeviceFlows;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.InMemoryStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
@@ -1132,9 +1136,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
-    private static IAEFlowSource deviceSource() {
-        IAEFlowInitiator initiator = () -> new FlowDevice.Description(
-            new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:interface"),
+    private static IAEActionSource deviceSource() {
+        IAEGridNode initiator = () -> new GridNodeDescriptor(
+            new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NONE, "test:interface"),
             null);
         return grid -> initiator;
     }
@@ -1163,7 +1167,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertNotNull(capture);
             var topic = hub.topic(StorageTopic.keyOf(key));
             assertNotNull(topic);
-            IAEFlowSource source = deviceSource();
+            IAEActionSource source = deviceSource();
             capture.recordFlow(item, 2, 0, source);
             settings.setDeviceFlowTracked(true);
             coordinator.tick(TestGridFixtures.ae(grid), 3000);
@@ -1198,9 +1202,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             assertEquals(9, flow.input());
             assertEquals(3, flow.inputOperations());
             assertEquals(1, flow.output());
-            List<FlowDevice.Transfer> details = flow.devices();
+            List<DeviceFlows.Transfer> details = flow.devices();
             assertEquals(1, details.size());
-            FlowDevice.Transfer detail = details.get(0);
+            DeviceFlows.Transfer detail = details.get(0);
             assertEquals(3, detail.input());
             assertEquals(1, detail.output());
         }
@@ -1218,7 +1222,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .setFlowTracked(true);
         data.getSettings()
             .setDeviceFlowTracked(true);
-        IAEFlowSource source = deviceSource();
+        IAEActionSource source = deviceSource();
         ConfigSettings.ResourceTracking settings = new ConfigSettings.ResourceTracking();
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()
@@ -1262,7 +1266,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .filter(point -> point.kind() == StorageHistoryPoint.Kind.FLOW)
             .collect(Collectors.toList());
         assertEquals(1, flows.size());
-        List<FlowDevice.Transfer> details = flows.get(0)
+        List<DeviceFlows.Transfer> details = flows.get(0)
             .devices();
         if (finalDrainFails) assertTrue(details.isEmpty(), "Undrained device amounts must never exceed the saved flow");
         else {

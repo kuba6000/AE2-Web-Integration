@@ -19,7 +19,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
@@ -33,7 +37,9 @@ class StorageTrackingServiceTest {
         DeviceFlows devices = new DeviceFlows();
         for (int i = 0; i < 3; i++) devices.record(
             item,
-            new FlowDevice.Description(new FlowDevice("0", i, 2, 3, FlowDevice.Side.UP, "test:bus"), null),
+            new GridNodeDescriptor(
+                new GridDeviceKey(new DimensionalCoords("0", i, 2, 3), GridSide.UP, "test:bus"),
+                null),
             1,
             0,
             3);

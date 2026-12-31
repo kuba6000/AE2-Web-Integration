@@ -2,12 +2,11 @@ package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Nameable;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,17 +17,20 @@ import appeng.api.parts.IPartHost;
 import appeng.api.parts.IPartItem;
 import appeng.me.InWorldGridNode;
 import appeng.parts.AEBasePart;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
-import pl.kuba6000.ae2webintegration.core.tracking.storage.FlowDevice;
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 
 @Mixin(value = IGridNode.class, remap = false)
-public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
+public interface AEGridNodeMixin extends IAEGridNode {
 
     @Override
-    default @Nullable FlowDevice.Description web$getFlowDeviceDescription() {
+    default @Nullable GridNodeDescriptor web$getDescriptor() {
         Object owner = ((IGridNode) this).getOwner();
         BlockEntity block;
-        FlowDevice.Side side;
+        GridSide side;
         String type;
         Component name;
         if (owner instanceof AEBasePart part) {
@@ -40,7 +42,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
             block = part.getHost()
                 .getBlockEntity();
             if (block == null || block.isRemoved() || block.getLevel() == null) return null;
-            side = FlowDevice.Side.valueOf(face.name());
+            side = GridSide.valueOf(face.name());
             type = IPartItem.getId(part.getPartItem())
                 .toString();
             name = part.getCustomName();
@@ -59,12 +61,11 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 if (block == null || block instanceof IPartHost) return null;
             }
             if (block.isRemoved() || block.getLevel() == null) return null;
-            side = FlowDevice.Side.NONE;
-            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(
+            side = GridSide.NONE;
+            type = BuiltInRegistries.BLOCK.getKey(
                 block.getBlockState()
-                    .getBlock());
-            if (id == null) return null;
-            type = id.toString();
+                    .getBlock())
+                .toString();
             name = owner instanceof Nameable named ? named.getCustomName()
                 : block instanceof Nameable entityName ? entityName.getCustomName() : null;
         }
@@ -73,7 +74,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
             .dimension()
             .location()
             .toString();
-        FlowDevice device = new FlowDevice(dimension, pos.getX(), pos.getY(), pos.getZ(), side, type);
-        return new FlowDevice.Description(device, name == null ? null : name.getString());
+        DimensionalCoords coords = new DimensionalCoords(dimension, pos.getX(), pos.getY(), pos.getZ());
+        return new GridNodeDescriptor(new GridDeviceKey(coords, side, type), name == null ? null : name.getString());
     }
 }

@@ -19,8 +19,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -34,8 +38,8 @@ class SqliteStorageHistoryStoreTest {
         StableKey item = StableKey.random();
         StableKey other = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice.Transfer newest = transfer(1, "Newest");
-        FlowDevice.Transfer earlier = transfer(1, "Earlier");
+        DeviceFlows.Transfer newest = transfer(1, "Newest");
+        DeviceFlows.Transfer earlier = transfer(1, "Earlier");
         try (SqliteStorageHistoryStore store = store(100)) {
             append(
                 store,
@@ -71,7 +75,7 @@ class SqliteStorageHistoryStoreTest {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         long now = System.currentTimeMillis();
-        FlowDevice.Transfer shared = transfer(1, "Shared");
+        DeviceFlows.Transfer shared = transfer(1, "Shared");
         try (SqliteStorageHistoryStore store = store(100)) {
             append(
                 store,
@@ -142,12 +146,12 @@ class SqliteStorageHistoryStoreTest {
         });
     }
 
-    private static FlowDevice.Transfer transfer(int x, String name) {
-        FlowDevice device = new FlowDevice("test", x, 2, 3, FlowDevice.Side.NORTH, "test:bus");
-        return new FlowDevice.Transfer(new FlowDevice.Description(device, name), 1, 2, 3, 4);
+    private static DeviceFlows.Transfer transfer(int x, String name) {
+        GridDeviceKey device = new GridDeviceKey(new DimensionalCoords("test", x, 2, 3), GridSide.NORTH, "test:bus");
+        return new DeviceFlows.Transfer(new GridNodeDescriptor(device, name), 1, 2, 3, 4);
     }
 
-    private static StorageHistoryPoint flow(StableKey item, long time, FlowDevice.Transfer... transfers) {
+    private static StorageHistoryPoint flow(StableKey item, long time, DeviceFlows.Transfer... transfers) {
         long count = transfers.length;
         return new StorageHistoryPoint(
             time,

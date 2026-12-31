@@ -14,6 +14,7 @@ import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 import org.sqlite.Function;
 
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
@@ -254,7 +255,7 @@ final class SqliteResourceExplorer {
                             rows.getInt("x"),
                             rows.getInt("y"),
                             rows.getInt("z"),
-                            FlowDevice.Side.valueOf(rows.getString("side")),
+                            GridSide.valueOf(rows.getString("side")),
                             rows.getString("type"),
                             rows.getString("name"),
                             rows.getString("inserts"),

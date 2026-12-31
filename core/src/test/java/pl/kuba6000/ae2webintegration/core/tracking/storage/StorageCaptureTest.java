@@ -24,14 +24,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowInitiator;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEFlowSource;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEMeInventoryItem;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
@@ -45,23 +49,24 @@ class StorageCaptureTest {
         DeviceFlows flows = new DeviceFlows();
         StableKey iron = StableKey.random();
         StableKey copper = StableKey.random();
-        FlowDevice bus = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.WEST, "test:bus");
-        flows.record(iron, new FlowDevice.Description(bus, "First"), 3, 0, 2);
-        flows.record(copper, new FlowDevice.Description(bus, null), 0, 2, 2);
+        GridDeviceKey bus = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.WEST, "test:bus");
+        flows.record(iron, new GridNodeDescriptor(bus, "First"), 3, 0, 2);
+        GridDeviceKey sameBus = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.WEST, "test:bus");
+        flows.record(copper, new GridNodeDescriptor(sameBus, null), 0, 2, 2);
 
-        FlowDevice.Transfer first = flows.transfers(iron)
+        DeviceFlows.Transfer first = flows.transfers(iron)
             .get(0);
-        FlowDevice.Transfer last = flows.transfers(copper)
+        DeviceFlows.Transfer last = flows.transfers(copper)
             .get(0);
         assertSame(first.initiator(), last.initiator());
         assertNull(
             first.initiator()
-                .name());
+                .customName());
         assertEquals(3, first.input());
         assertEquals(2, last.output());
 
         flows.discard(copper);
-        FlowDevice.Description renamed = new FlowDevice.Description(bus, "Renamed");
+        GridNodeDescriptor renamed = new GridNodeDescriptor(bus, "Renamed");
         flows.record(copper, renamed, 0, 1, 2);
         assertEquals(2, flows.size());
         assertSame(
@@ -75,14 +80,14 @@ class StorageCaptureTest {
     void devicePairLimitStillCountsTransfersForAnExistingPair() {
         DeviceFlows flows = new DeviceFlows();
         StableKey item = StableKey.random();
-        FlowDevice.Description bus = new FlowDevice.Description(
-            new FlowDevice("0", 1, 2, 3, FlowDevice.Side.UP, "test:bus"),
+        GridNodeDescriptor bus = new GridNodeDescriptor(
+            new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.UP, "test:bus"),
             null);
         flows.record(item, bus, 3, 0, 1);
         flows.record(StableKey.random(), bus, 8, 0, 1);
         flows.record(item, bus, 2, 0, 1);
         assertEquals(1, flows.size());
-        FlowDevice.Transfer row = flows.transfers(item)
+        DeviceFlows.Transfer row = flows.transfers(item)
             .get(0);
         assertEquals(5, row.input());
         assertEquals(2, row.inputOperations());
@@ -106,15 +111,15 @@ class StorageCaptureTest {
         IAEGrid grid = grid();
         IAEKey item = resource(new AtomicInteger());
         AtomicInteger lookups = new AtomicInteger();
-        FlowDevice device = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:machine");
-        IAEFlowInitiator initiator = () -> {
+        GridDeviceKey device = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NONE, "test:machine");
+        IAEGridNode initiator = () -> {
             if (lookups.incrementAndGet() == 1) {
                 if (throwsOnLookup) throw new IllegalStateException("Device unloaded");
                 return null;
             }
-            return new FlowDevice.Description(device, null);
+            return new GridNodeDescriptor(device, null);
         };
-        IAEFlowSource source = owner -> initiator;
+        IAEActionSource source = owner -> initiator;
         try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
             capture.setDeviceFlowTracked(true);
             capture.recordFlow(item, 1, 0, source);
@@ -142,11 +147,9 @@ class StorageCaptureTest {
         IAEGrid grid = grid();
         IAEKey item = resource(new AtomicInteger());
         AtomicInteger metadata = new AtomicInteger();
-        FlowDevice device = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NORTH, "test:bus");
-        IAEFlowInitiator initiator = () -> new FlowDevice.Description(
-            device,
-            metadata.incrementAndGet() == 1 ? "First" : null);
-        IAEFlowSource source = owner -> {
+        GridDeviceKey device = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NORTH, "test:bus");
+        IAEGridNode initiator = () -> new GridNodeDescriptor(device, metadata.incrementAndGet() == 1 ? "First" : null);
+        IAEActionSource source = owner -> {
             assertSame(grid, owner);
             return initiator;
         };
@@ -167,7 +170,7 @@ class StorageCaptureTest {
             capture.recordFlow(item, 7, 0, source);
             assertNotNull(pending);
             assertEquals(1, pending.size());
-            FlowDevice.Transfer row = pending.transfers(first.itemKey())
+            DeviceFlows.Transfer row = pending.transfers(first.itemKey())
                 .get(0);
             assertEquals(
                 device,
@@ -175,7 +178,7 @@ class StorageCaptureTest {
                     .device());
             assertNull(
                 row.initiator()
-                    .name());
+                    .customName());
             assertEquals(4, row.input());
             assertEquals(2, row.inputOperations());
             assertEquals(5, row.output());

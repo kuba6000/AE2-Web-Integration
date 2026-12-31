@@ -8,13 +8,17 @@ import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.github.bsideup.jabel.Desugar;
+
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 
 /** One durable interval. Ownership moves to the history worker without copying pairs on the tick thread. */
 public final class DeviceFlows {
 
-    private final Map<StableKey, Map<FlowDevice, Counts>> resources = new HashMap<>();
-    private final Map<FlowDevice, Device> devices = new HashMap<>();
+    private final Map<StableKey, Map<GridDeviceKey, Counts>> resources = new HashMap<>();
+    private final Map<GridDeviceKey, Device> devices = new HashMap<>();
     private int size;
 
     int size() {
@@ -22,7 +26,7 @@ public final class DeviceFlows {
     }
 
     void discard(StableKey key) {
-        Map<FlowDevice, Counts> removed = resources.remove(key);
+        Map<GridDeviceKey, Counts> removed = resources.remove(key);
         if (removed == null) return;
         size -= removed.size();
         for (Counts row : removed.values()) {
@@ -30,8 +34,8 @@ public final class DeviceFlows {
         }
     }
 
-    void record(StableKey key, FlowDevice.Description source, long input, long output, int limit) {
-        Map<FlowDevice, Counts> pairs = resources.get(key);
+    void record(StableKey key, GridNodeDescriptor source, long input, long output, int limit) {
+        Map<GridDeviceKey, Counts> pairs = resources.get(key);
         if (pairs == null) {
             if (size >= limit) return;
             pairs = new HashMap<>();
@@ -62,19 +66,24 @@ public final class DeviceFlows {
     }
 
     @NotNull
-    List<FlowDevice.Transfer> transfers(@NotNull StableKey key) {
-        Map<FlowDevice, Counts> pairs = resources.get(key);
+    List<Transfer> transfers(@NotNull StableKey key) {
+        Map<GridDeviceKey, Counts> pairs = resources.get(key);
         if (pairs == null) return Collections.emptyList();
-        List<FlowDevice.Transfer> result = new ArrayList<>(pairs.size());
+        List<Transfer> result = new ArrayList<>(pairs.size());
         for (Counts row : pairs.values()) {
-            result.add(new FlowDevice.Transfer(row.device.latest, row.input, row.output, row.inserts, row.extracts));
+            result.add(new Transfer(row.device.latest, row.input, row.output, row.inserts, row.extracts));
         }
         return result;
     }
 
+    /** All transfers from a device in one interval share its last observed descriptor. */
+    @Desugar
+    public record Transfer(@NotNull GridNodeDescriptor initiator, long input, long output, long inputOperations,
+        long outputOperations) {}
+
     private static final class Device {
 
-        FlowDevice.Description latest;
+        GridNodeDescriptor latest;
         int pairs;
     }
 
