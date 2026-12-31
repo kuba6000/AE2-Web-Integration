@@ -43,7 +43,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
             side = FlowDevice.Side.valueOf(face.name());
             // Legacy AE2 uses the same item registry entry for multiple bus types.
             ItemStack stack = part.getItemStack();
-            if (stack == null) return null;
+            if (stack == null || stack.getItem() == null) return null;
             String id = GameData.getItemRegistry()
                 .getNameForObject(stack.getItem());
             if (id == null) return null;
@@ -73,8 +73,9 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
         }
         String dimension = Integer.toString(tile.getWorldObj().provider.dimensionId);
         FlowDevice device = new FlowDevice(dimension, tile.xCoord, tile.yCoord, tile.zCoord, side, type);
-        String name = machine instanceof ICustomNameObject named && named.hasCustomName() ? named.getCustomName()
-            : null;
+        ICustomNameObject named = machine instanceof ICustomNameObject owner ? owner
+            : side == FlowDevice.Side.NONE && tile instanceof ICustomNameObject block ? block : null;
+        String name = named != null && named.hasCustomName() ? named.getCustomName() : null;
         return new FlowDevice.Description(device, name);
     }
 }

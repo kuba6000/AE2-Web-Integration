@@ -86,16 +86,34 @@ class StorageCaptureTest {
             .get(0);
         assertEquals(5, row.input());
         assertEquals(2, row.inputOperations());
+
+        flows.discard(item);
+        assertEquals(0, flows.size());
+        assertTrue(
+            flows.transfers(item)
+                .isEmpty());
+        flows.record(item, bus, 1, 0, 1);
+        assertEquals(
+            1,
+            flows.transfers(item)
+                .get(0)
+                .input());
     }
 
-    @Test
-    void unavailableInitiatorMetadataIsRetriedOnTheNextDrain() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void unavailableInitiatorMetadataIsRetriedOnTheNextDrain(boolean throwsOnLookup) {
         IAEGrid grid = grid();
         IAEKey item = resource(new AtomicInteger());
         AtomicInteger lookups = new AtomicInteger();
         FlowDevice device = new FlowDevice("0", 1, 2, 3, FlowDevice.Side.NONE, "test:machine");
-        IAEFlowInitiator initiator = () -> lookups.incrementAndGet() == 1 ? null
-            : new FlowDevice.Description(device, null);
+        IAEFlowInitiator initiator = () -> {
+            if (lookups.incrementAndGet() == 1) {
+                if (throwsOnLookup) throw new IllegalStateException("Device unloaded");
+                return null;
+            }
+            return new FlowDevice.Description(device, null);
+        };
         IAEFlowSource source = owner -> initiator;
         try (StorageCapture capture = new StorageCapture(grid, 20, true)) {
             capture.setDeviceFlowTracked(true);

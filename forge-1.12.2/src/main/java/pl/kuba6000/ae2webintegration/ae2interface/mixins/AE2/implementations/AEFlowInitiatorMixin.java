@@ -1,5 +1,6 @@
 package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations;
 
+import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
@@ -44,7 +45,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
             side = FlowDevice.Side.valueOf(face.name());
             // Legacy AE2 uses the same item registry entry for multiple bus types.
             ItemStack stack = part.getItemStack();
-            if (stack == null) return null;
+            if (stack == null || stack.isEmpty()) return null;
             ResourceLocation id = stack.getItem()
                 .getRegistryName();
             if (id == null) return null;
@@ -69,17 +70,18 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 || !tile.getWorld()
                     .isBlockLoaded(tile.getPos()))
                 return null;
-            ResourceLocation id = tile.getBlockType()
-                .getRegistryName();
+            Block blockType = tile.getBlockType();
+            if (blockType == null) return null;
+            ResourceLocation id = blockType.getRegistryName();
             if (id == null) return null;
             type = id.toString();
         }
         String dimension = Integer.toString(tile.getWorld().provider.getDimension());
         BlockPos pos = tile.getPos();
         FlowDevice device = new FlowDevice(dimension, pos.getX(), pos.getY(), pos.getZ(), side, type);
-        String name = machine instanceof ICustomNameObject named && named.hasCustomInventoryName()
-            ? named.getCustomInventoryName()
-            : null;
+        ICustomNameObject named = machine instanceof ICustomNameObject owner ? owner
+            : side == FlowDevice.Side.NONE && tile instanceof ICustomNameObject block ? block : null;
+        String name = named != null && named.hasCustomInventoryName() ? named.getCustomInventoryName() : null;
         return new FlowDevice.Description(device, name);
     }
 }

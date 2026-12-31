@@ -39,6 +39,7 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 return null;
             block = part.getHost()
                 .getBlockEntity();
+            if (block == null || block.isRemoved() || block.getLevel() == null) return null;
             side = FlowDevice.Side.valueOf(face.name());
             type = IPartItem.getId(part.getPartItem())
                 .toString();
@@ -57,15 +58,16 @@ public interface AEFlowInitiatorMixin extends IAEFlowInitiator {
                 block = chunk.getBlockEntity(location, LevelChunk.EntityCreationType.CHECK);
                 if (block == null || block instanceof IPartHost) return null;
             }
+            if (block.isRemoved() || block.getLevel() == null) return null;
             side = FlowDevice.Side.NONE;
             ResourceLocation id = ForgeRegistries.BLOCKS.getKey(
                 block.getBlockState()
                     .getBlock());
             if (id == null) return null;
             type = id.toString();
-            name = block instanceof Nameable named ? named.getCustomName() : null;
+            name = owner instanceof Nameable named ? named.getCustomName()
+                : block instanceof Nameable entityName ? entityName.getCustomName() : null;
         }
-        if (block.isRemoved() || block.getLevel() == null) return null;
         BlockPos pos = block.getBlockPos();
         String dimension = block.getLevel()
             .dimension()

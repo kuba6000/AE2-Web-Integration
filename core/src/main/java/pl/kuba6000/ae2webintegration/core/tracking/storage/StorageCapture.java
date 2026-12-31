@@ -235,7 +235,13 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private static @Nullable FlowDevice.Description describe(IAEFlowInitiator initiator) {
-        FlowDevice.Description description = initiator.web$getFlowDeviceDescription();
+        FlowDevice.Description description;
+        try {
+            description = initiator.web$getFlowDeviceDescription();
+        } catch (RuntimeException unavailable) {
+            // Treat a failing add-on like any other unavailable description until the next sample.
+            return null;
+        }
         if (description == null) return null;
         String name = description.name();
         if (name == null || name.length() <= 256) return description;
