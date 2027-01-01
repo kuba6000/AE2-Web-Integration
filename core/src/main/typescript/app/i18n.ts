@@ -637,7 +637,6 @@ const translations: Dictionaries = {
         selectItem: 'Select a resource to see its details.',
         craftableYes: 'Crafting available',
         craftableNo: 'Not craftable',
-        identityUnavailable: 'This resource has no stable identifier. Crafting requests and pins are unavailable.',
         resourceCount: { one: '{count} resource', other: '{count} resources' },
         language: 'Language',
         logout: 'Log out',
@@ -1308,8 +1307,6 @@ const translations: Dictionaries = {
         selectItem: 'Wybierz zasób, aby zobaczyć jego szczegóły.',
         craftableYes: 'Dostępny crafting',
         craftableNo: 'Brak craftingu',
-        identityUnavailable:
-            'Ten zasób nie ma stałego identyfikatora. Zamawianie craftingu i przypinanie są niedostępne.',
         resourceCount: {
             one: '{count} zasób',
             few: '{count} zasoby',

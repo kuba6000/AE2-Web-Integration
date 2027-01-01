@@ -101,7 +101,7 @@ export function createCraftingDialog(
     let gridKey: string | null = null;
     let submitted = false;
     function open(selected: StoredResource, source: HTMLElement) {
-        if (!selected.craftable || !selected.itemKey || application.state.route.view !== 'items') return;
+        if (!selected.craftable || application.state.route.view !== 'items') return;
         item = selected;
         gridKey = application.state.route.gridKey;
         opener = beforeDialog(source);

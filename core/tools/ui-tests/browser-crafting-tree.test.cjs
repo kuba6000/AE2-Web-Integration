@@ -26,7 +26,7 @@ const resources = names.map((displayName, id) => ({
     componentCount: 0,
     damage: 0,
     resourceType: 'ITEM',
-    itemKey: null,
+    itemKey: 'resource-' + id,
     icon: { page: 0, x: (id % 2) * 64, y: 0 },
     missingAmount: '0',
     missing: false

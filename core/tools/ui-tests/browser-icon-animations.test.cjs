@@ -128,7 +128,6 @@ test('live response-local animation tables preserve the selected sequence and it
             definitions: [definition],
             updates: [],
             removed: [],
-            unkeyed: null,
             icons: {
                 ...options.icons,
                 pages: [...options.icons.pages].reverse(),

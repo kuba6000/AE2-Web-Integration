@@ -209,7 +209,7 @@ export function createResourceHistoryView(
         lastLocale = locale;
         const active = full
             ? state.route.view === 'tracking' && state.route.itemKey !== null
-            : state.route.view === 'items' && !!state.selected?.itemKey;
+            : state.route.view === 'items' && !!state.selected;
         section.hidden = !active;
         if (!active) {
             restoreOffset = chartOffset > 0;

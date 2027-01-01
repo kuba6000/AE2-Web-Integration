@@ -93,7 +93,7 @@ function sortNamed<T extends SortableResource>(resources: NamedResource<T>[], op
             primary * (options.sortOrder === 'ascending' ? 1 : -1) ||
             a.name.localeCompare(b.name, options.language) ||
             registryId(a.item).localeCompare(registryId(b.item), options.language) ||
-            (a.item.itemKey || '').localeCompare(b.item.itemKey || '')
+            a.item.itemKey.localeCompare(b.item.itemKey)
         );
     });
 }
@@ -101,7 +101,7 @@ function sortNamed<T extends SortableResource>(resources: NamedResource<T>[], op
 /** Prepare an alphabetical catalogue once for all pickers in an editor. */
 export function resourceSearch<T extends SelectableResource>(items: readonly T[], language: string) {
     const collator = new Intl.Collator(language);
-    const rows = prepare(items.filter((item) => item.itemKey))
+    const rows = prepare(items)
         .map(({ item, name }) => {
             const id = registryId(item);
             return {
@@ -116,7 +116,7 @@ export function resourceSearch<T extends SelectableResource>(items: readonly T[]
             (a, b) =>
                 collator.compare(a.name, b.name) ||
                 collator.compare(a.id, b.id) ||
-                collator.compare(a.item.itemKey!, b.item.itemKey!)
+                collator.compare(a.item.itemKey, b.item.itemKey)
         );
     return (query: string, limit: number, craftableOnly: boolean) => {
         const terms = searchTerms(query, language);

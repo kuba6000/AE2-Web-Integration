@@ -712,275 +712,13 @@ test('live additions append and removed resources remain inert zero slots until 
     assert.deepEqual(await names(), ['Aaron', 'Bravo', 'Alpha']);
 });
 
-test('explicit null unkeyed payloads retain initial anonymous rows through keyed recent and ordering updates', async (t) => {
-    const { page, options, base } = await refreshingFixture(t);
-    options.liveView = { generation: '1', revision: '1' };
-    options.itemsA = [
-        ...Array.from({ length: 600 }, (_, index) => ({
-            ...iron,
-            itemKey: `resource-${index}`,
-            displayName: `Resource ${String(index).padStart(3, '0')}`,
-            quantity: index + 100
-        })),
-        { ...iron, itemKey: null, displayName: 'Anonymous resource', quantity: 1, craftable: false }
-    ];
-    await page.goto(`${base}#/grids/${gridA}/items`);
-    await page.locator('#refresh .live-icon').waitFor();
-    await page.getByRole('button', { name: 'Sort by: Name', exact: true }).click();
-    const anonymous = page.locator('#items button').filter({ hasText: 'Anonymous resource' });
-    await anonymous.evaluate((button) => {
-        window.initialAnonymous = button;
-    });
-    await anonymous.focus();
-    const send = (revision, data) =>
-        options.itemStreams[0].write(
-            `event: delta\ndata: ${JSON.stringify({
-                view: { generation: '1', revision },
-                definitions: [],
-                removed: [],
-                updates: [],
-                unkeyed: null,
-                ...data
-            })}\n\n`
-        );
-    send('2', { updates: [{ itemKey: 'resource-0', quantity: 900, craftable: true }] });
-    await page.locator('#items button').filter({ hasText: 'Resource 000' }).getByText('900', { exact: true }).waitFor();
-    assert.equal(
-        await anonymous.evaluate((button) => button === window.initialAnonymous && button === document.activeElement),
-        true
-    );
-    await page.locator('#refresh').focus();
-    const previousEvent = await page.getByRole('tooltip').locator('time').getAttribute('datetime');
-    await page.clock.fastForward(1000);
-    send('3', {
-        recent: {
-            flowWindowMillis: 120000,
-            stockWindowMillis: 3600000,
-            bucketMillis: 5000,
-            observedAt: Date.now(),
-            flowObservedAt: Date.now(),
-            stockObservedAt: null,
-            flowSince: Date.now() - 120000,
-            stockSince: null,
-            flowComplete: true,
-            stockComplete: false,
-            resources: {}
-        }
-    });
-    await page.waitForFunction(
-        (previous) => document.querySelector('#resource-tooltip time')?.dateTime !== previous,
-        previousEvent
-    );
-    assert.equal(await anonymous.evaluate((button) => button === window.initialAnonymous), true);
-    assert.equal(await page.locator('#items button').count(), 500);
-    await page.clock.fastForward(30000);
-    assert.equal(await anonymous.evaluate((button) => button === window.initialAnonymous), true);
-    assert.equal(await page.locator('#items strong').first().textContent(), 'Anonymous resource');
-    send('4', { unkeyed: [] });
-    await anonymous.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('#items button').count(), 500);
-});
-
-test('replacement unkeyed payloads keep occupied anonymous positions on a paginated live inventory', async (t) => {
-    const { page, options, base } = await refreshingFixture(t);
-    options.liveView = { generation: '1', revision: '1' };
-    const unknown = (displayName, quantity) => ({ ...iron, itemKey: null, displayName, quantity, craftable: false });
-    options.itemsA = [
-        ...Array.from({ length: 600 }, (_, index) => ({
-            ...iron,
-            itemKey: `resource-${index}`,
-            displayName: `Resource ${String(index).padStart(3, '0')}`,
-            quantity: index + 100
-        })),
-        unknown('Unknown first', 99),
-        unknown('Unknown middle', 350)
-    ];
-    await page.goto(`${base}#/grids/${gridA}/items`);
-    await page.locator('#refresh .live-icon').waitFor();
-    await page.getByRole('button', { name: 'Sort by: Name', exact: true }).click();
-    const names = () => page.locator('#items strong').allTextContents();
-    const original = await names();
-    assert.equal(original.length, 500);
-    const firstSlot = original.indexOf('Unknown first');
-    const middleSlot = original.indexOf('Unknown middle');
-    assert.ok(firstSlot >= 0 && middleSlot > firstSlot);
-    const oldUnknown = page.locator('#items button').filter({ hasText: 'Unknown first' });
-    await oldUnknown.evaluate((button) => {
-        window.previousAnonymous = button;
-    });
-    await oldUnknown.focus();
-    const send = (revision, data) =>
-        options.itemStreams[0].write(
-            `event: delta\ndata: ${JSON.stringify({
-                view: { generation: '1', revision },
-                definitions: [],
-                removed: [],
-                updates: [],
-                ...data
-            })}\n\n`
-        );
-    send('2', {
-        updates: [{ itemKey: 'resource-0', quantity: 777, craftable: true }],
-        unkeyed: [unknown('Replacement first', 900), unknown('Replacement middle', 901)]
-    });
-    await page.locator('#items button').filter({ hasText: 'Resource 000' }).getByText('777', { exact: true }).waitFor();
-    const replaced = await names();
-    assert.equal(
-        replaced[firstSlot],
-        'Replacement first',
-        'A fresh anonymous payload must not move visible unknown resources beyond the current page'
-    );
-    assert.equal(replaced[middleSlot], 'Replacement middle');
-    assert.deepEqual(
-        replaced.filter((name) => name.startsWith('Resource ')),
-        original.filter((name) => name.startsWith('Resource '))
-    );
-    assert.equal(
-        await page.evaluate(() => window.previousAnonymous.isConnected),
-        false,
-        'A replacement is a fresh resource, not an invented identity match'
-    );
-    assert.equal(await page.getByRole('tooltip').isVisible(), false);
-    send('3', { updates: [{ itemKey: 'resource-1', quantity: 778, craftable: true }] });
-    await page.locator('#items button').filter({ hasText: 'Resource 001' }).getByText('778', { exact: true }).waitFor();
-    assert.deepEqual(await names(), replaced);
-    await page.locator('#refresh').focus();
-    const eventTime = await page.getByRole('tooltip').locator('time').getAttribute('datetime');
-    await page.clock.fastForward(1000);
-    send('4', {
-        recent: {
-            flowWindowMillis: 120000,
-            stockWindowMillis: 3600000,
-            bucketMillis: 5000,
-            observedAt: Date.now(),
-            flowObservedAt: Date.now(),
-            stockObservedAt: null,
-            flowSince: Date.now() - 120000,
-            stockSince: null,
-            flowComplete: true,
-            stockComplete: false,
-            resources: {}
-        }
-    });
-    await page.waitForFunction(
-        (previous) => document.querySelector('#resource-tooltip time')?.dateTime !== previous,
-        eventTime
-    );
-    assert.deepEqual(await names(), replaced, 'A recent-only event keeps anonymous resources on the same page');
-    send('5', { unkeyed: [unknown('Only unknown', 902)] });
-    await page.locator('#items button').filter({ hasText: 'Only unknown' }).waitFor();
-    assert.equal((await names())[firstSlot], 'Only unknown');
-    assert.equal(
-        await page
-            .locator('#items strong')
-            .filter({ hasText: /Replacement/ })
-            .count(),
-        0
-    );
-    send('6', { unkeyed: [unknown('Unknown one', 903), unknown('Unknown two', 904), unknown('Unknown three', 905)] });
-    await page.locator('#items button').filter({ hasText: 'Unknown one' }).waitFor();
-    assert.equal((await names())[firstSlot], 'Unknown one');
-    assert.equal(
-        await page
-            .locator('#items strong')
-            .filter({ hasText: /Unknown (two|three)/ })
-            .count(),
-        0
-    );
-    await page.getByRole('button', { name: 'Next page', exact: true }).click();
-    assert.deepEqual(
-        (await names()).slice(-2),
-        ['Unknown two', 'Unknown three'],
-        'Only surplus anonymous resources append to the held list'
-    );
-    send('7', { unkeyed: [] });
-    await page.locator('#items strong').filter({ hasText: 'Unknown two' }).waitFor({ state: 'detached' });
-    assert.equal(await page.locator('#items button').count(), 100);
-    await page.getByRole('button', { name: 'Previous page', exact: true }).click();
-    assert.equal(
-        await page
-            .locator('#items strong')
-            .filter({ hasText: /Unknown/ })
-            .count(),
-        0
-    );
-});
-
-for (const { sort, direction, expected } of [
-    { sort: 'quantity', direction: 'ascending', expected: ['Y lowest', 'Z low', 'M middle', 'A high', 'B highest'] },
-    { sort: 'quantity', direction: 'descending', expected: ['B highest', 'A high', 'M middle', 'Z low', 'Y lowest'] },
-    { sort: 'name', direction: 'ascending', expected: ['A high', 'B highest', 'M middle', 'Y lowest', 'Z low'] },
-    { sort: 'name', direction: 'descending', expected: ['Z low', 'Y lowest', 'M middle', 'B highest', 'A high'] }
-]) {
-    test(`anonymous replacements and surplus use current ${sort} ${direction} order before refilling slots`, async (t) => {
-        const { page, options, base } = await refreshingFixture(t);
-        options.liveView = { generation: '1', revision: '1' };
-        const anonymous = (displayName, quantity) => ({
-            ...iron,
-            itemKey: null,
-            displayName,
-            quantity,
-            craftable: false
-        });
-        const incoming = [
-            anonymous('Y lowest', 60),
-            anonymous('Z low', 70),
-            anonymous('M middle', 80),
-            anonymous('A high', 90),
-            anonymous('B highest', 100)
-        ];
-        options.itemsA = [
-            { ...iron, itemKey: 'key-a', displayName: 'Keyed A', quantity: 10 },
-            { ...iron, itemKey: 'key-b', displayName: 'Keyed B', quantity: 20 },
-            anonymous('Old anonymous 1', 5),
-            anonymous('Old anonymous 2', 15)
-        ];
-        await page.goto(`${base}#/grids/${gridA}/items`);
-        await page.locator('#refresh .live-icon').waitFor();
-        if (sort === 'quantity') await page.getByRole('button', { name: 'Sort by: Name', exact: true }).click();
-        if (direction === 'descending')
-            await page.getByRole('button', { name: 'Sort order: Ascending', exact: true }).click();
-        const before = await page.locator('#items strong').allTextContents();
-        await page
-            .locator('#items button')
-            .filter({ hasText: 'Old anonymous' })
-            .evaluateAll((buttons) => {
-                window.oldAnonymous = buttons;
-            });
-        await page.locator('#items button').filter({ hasText: 'Old anonymous' }).first().focus();
-        options.itemStreams[0].write(
-            `event: delta\ndata: ${JSON.stringify({
-                view: { generation: '1', revision: '2' },
-                updates: [],
-                removed: [],
-                definitions: [
-                    { ...iron, itemKey: 'new-z', displayName: 'Keyed new Z', quantity: 30 },
-                    { ...iron, itemKey: 'new-a', displayName: 'Keyed new A', quantity: 1 }
-                ],
-                unkeyed: [...expected].reverse().map((name) => incoming.find((item) => item.displayName === name))
-            })}\n\n`
-        );
-        await page.locator('#items button').filter({ hasText: 'Keyed new Z' }).waitFor();
-        let position = 0;
-        const held = before.map((name) => (name.startsWith('Old anonymous') ? expected[position++] : name));
-        assert.deepEqual(await page.locator('#items strong').allTextContents(), [
-            ...held,
-            'Keyed new Z',
-            'Keyed new A',
-            ...expected.slice(2)
-        ]);
-        assert.equal(await page.evaluate(() => window.oldAnonymous.every((button) => !button.isConnected)), true);
-        assert.equal(await page.getByRole('tooltip').isVisible(), false);
-    });
-}
-
-test('unkeyed rows retain only object identity while explicit controls immediately recompute the held view', async (t) => {
+test('keyed rows retain focus while explicit controls immediately recompute the held view', async (t) => {
     const { page, options, base } = await refreshingFixture(t);
     options.liveView = { generation: '1', revision: '1' };
     options.itemsA = [
         { ...iron, itemKey: 'alpha', displayName: 'Alpha', quantity: 10 },
         { ...iron, itemKey: 'bravo', displayName: 'Bravo', quantity: 20 },
-        { ...iron, itemKey: null, displayName: 'Unknown', quantity: 15 }
+        { ...iron, itemKey: 'unknown', displayName: 'Unknown', quantity: 15 }
     ];
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page.locator('#refresh .live-icon').waitFor();
@@ -1008,10 +746,9 @@ test('unkeyed rows retain only object identity while explicit controls immediate
     options.itemStreams[0].write(
         `event: delta\ndata: ${JSON.stringify({
             view: { generation: '1', revision: '3' },
-            definitions: [],
+            definitions: [{ ...options.itemsA[2], displayName: 'Replacement', quantity: 5 }],
             removed: ['bravo'],
-            updates: [],
-            unkeyed: [{ ...options.itemsA[2], displayName: 'Replacement', quantity: 5 }]
+            updates: []
         })}\n\n`
     );
     await page.locator('#items button').filter({ hasText: 'Replacement' }).waitFor();
@@ -1289,9 +1026,18 @@ test('terminal applies compact updates, fetches a fresh snapshot on reconnect an
         `event: delta\nid: 9223372036854775000:2\ndata: ${JSON.stringify({
             view: { generation: '9223372036854775000', revision: '2' },
             updates: [{ itemKey: iron.itemKey, quantity: 17, craftable: iron.craftable }],
-            definitions: [{ ...iron, displayName: 'Live updated iron', quantity: 17 }],
+            definitions: [
+                { ...iron, displayName: 'Live updated iron', quantity: 17 },
+                {
+                    ...iron,
+                    resourceType: 'OTHER',
+                    addonType: { id: 'essentia', label: 'Essentia' },
+                    itemKey: 'essentia',
+                    displayName: 'Live essentia',
+                    quantity: 3
+                }
+            ],
             removed: [],
-            unkeyed: [{ ...iron, itemKey: null, displayName: 'Live essentia', quantity: 3 }],
             icons: null
         })}\n\n`
     );
@@ -1317,8 +1063,7 @@ test('terminal applies compact updates, fetches a fresh snapshot on reconnect an
             view: { generation: '9223372036854775000', revision: '4' },
             updates: [],
             definitions: [],
-            removed: [iron.itemKey],
-            unkeyed: [],
+            removed: [iron.itemKey, 'essentia'],
             icons: null
         })}\n\n`
     );
@@ -2098,7 +1843,7 @@ test('a stalled live bootstrap times out and releases the next navigation', asyn
     release();
 });
 
-test('live CPU detail applies absolute updates, new and removed resources and unkeyed replacement without rereading', async (t) => {
+test('live CPU detail applies absolute updates, new and removed resources without rereading', async (t) => {
     const { page, options, resources, detailReads, send } = await openLiveCpu(t);
     assert.equal(detailReads().length, 1);
     assert.equal(detailReads()[0].query, '?live=true');
@@ -2116,18 +1861,9 @@ test('live CPU detail applies absolute updates, new and removed resources and un
         await resources.getByRole('button', { name: /^Gold Ingot/ }).getAttribute('aria-label'),
         /Stored: 3/
     );
-    send(4, { unkeyed: [liveCpuRow(null, 'Mystery Resource', { active: 1, pending: 0, stored: 0 })] });
-    await resources.getByRole('button', { name: /^Mystery Resource/ }).waitFor();
     assert.equal(await resources.getByRole('button', { name: /^Iron Ingot/ }).count(), 1);
-    send(5, { unkeyed: [] });
-    await page.waitForFunction(() =>
-        [...document.querySelectorAll('.cpu-item')].some(
-            (button) => button.textContent.includes('Mystery Resource') && button.disabled
-        )
-    );
     await page.clock.runFor(5000);
     await resources.getByRole('button', { name: /^Gold Ingot/ }).waitFor({ state: 'detached' });
-    await resources.getByRole('button', { name: /^Mystery Resource/ }).waitFor({ state: 'detached' });
     options.cpus['cpu-b'] = { ...cpu, name: 'Renamed assembler' };
     const listed = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/grids/${gridA}/cpus`);
     await poll(page);
@@ -2354,23 +2090,4 @@ test('CPU live counts preserve tile positions until five seconds and explicit so
     await page.locator('#refresh').click();
     await resources.getByRole('button', { name: /^Gold Ingot.*Active: 50/ }).waitFor();
     assert.deepEqual(await names(), ['Gold Ingot', 'Iron Ingot'], 'Accepted full snapshots apply ordering immediately');
-});
-
-test('replacing anonymous CPU resources keeps slots but never adopts the old focused resource', async (t) => {
-    const { page, resources, send } = await openLiveCpu(t, {
-        items: [liveCpuRow(null, 'Anonymous', { active: 1 }), liveCpuRow('iron', 'Iron Ingot')]
-    });
-    const anonymous = resources.getByRole('button', { name: /^Anonymous/ });
-    await anonymous.focus();
-    const tooltip = page.getByRole('tooltip');
-    await tooltip.waitFor({ state: 'visible' });
-    const old = await anonymous.elementHandle();
-    const iron = resources.getByRole('button', { name: /^Iron Ingot/ });
-    const position = await iron.evaluate((node) => [...node.closest('ul').children].indexOf(node.parentElement));
-    send(2, { unkeyed: [liveCpuRow(null, 'Anonymous', { active: 8 })] });
-    await resources.getByRole('button', { name: /^Anonymous.*Active: 8/ }).waitFor();
-    assert.equal(await old.evaluate((node) => node.isConnected), false);
-    assert.equal(await anonymous.evaluate((node) => node === document.activeElement), false);
-    assert.equal(await tooltip.isVisible(), false, 'Replacement must dismiss the previous anonymous resource tooltip');
-    assert.equal(await iron.evaluate((node) => [...node.closest('ul').children].indexOf(node.parentElement)), position);
 });

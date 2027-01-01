@@ -80,7 +80,7 @@ export type FieldId =
 export type FieldErrors = Partial<Record<FieldId, string>>;
 export type BuildResult<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 /** A chosen resource; only its identity matters to the draft. */
-export type ResourceChoice = Pick<ResourceDescription, 'itemKey'> & { itemKey: string };
+export type ResourceChoice = Pick<ResourceDescription, 'itemKey'>;
 
 export type DraftChange =
     | { type: 'name' | 'cooldownSeconds'; value: string }

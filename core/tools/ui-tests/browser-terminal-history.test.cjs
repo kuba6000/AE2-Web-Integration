@@ -647,7 +647,7 @@ test('terminal displays structured registry and optional resource metadata witho
             quantity: 12,
             craftable: false,
             resourceType: 'OTHER',
-            itemKey: null
+            itemKey: 'essentia'
         }
     ];
     await page.goto(`${base}#/grids/${gridA}/items`);
@@ -672,7 +672,7 @@ test('terminal displays structured registry and optional resource metadata witho
     assert.doesNotMatch(await details.innerText(), /Components:|Damage:/);
     await page.getByRole('button', { name: /Essentia/ }).click();
     assert.doesNotMatch(await details.innerText(), /Components:|Damage:|null|undefined/);
-    assert.equal(await details.locator('code').count(), 0);
+    assert.deepEqual(await details.locator('code').allTextContents(), ['essentia']);
     const search = page.getByRole('searchbox', { name: 'Search resources' });
     const names = () => page.locator('#items strong').allTextContents();
     await search.fill('@example');
@@ -707,11 +707,18 @@ test('CPU work, plans and history retain resources with unavailable registry met
         componentCount: 0,
         damage: 0
     };
-    const finalOutput = { ...metadata, itemKey: null, icon: null, quantity: 12 };
-    options.plan = { ...readyPlan, plan: [{ ...readyPlan.plan[0], ...metadata }] };
-    options.cpuDetails = { 'cpu-a': { ...cpuWork, finalOutput, items: [{ ...cpuWork.items[0], ...metadata }] } };
-    options.history = [{ ...historyEntry, finalOutput }];
-    options.historyDetail = { ...historyDetail, finalOutput, items: [{ ...historyDetail.items[0], ...metadata }] };
+    const finalOutput = { ...metadata, itemKey: 'essentia', icon: null, quantity: 12 };
+    const historicalOutput = { ...finalOutput, itemKey: null };
+    options.plan = { ...readyPlan, plan: [{ ...readyPlan.plan[0], ...metadata, itemKey: 'essentia' }] };
+    options.cpuDetails = {
+        'cpu-a': { ...cpuWork, finalOutput, items: [{ ...cpuWork.items[0], ...metadata, itemKey: 'essentia' }] }
+    };
+    options.history = [{ ...historyEntry, finalOutput: historicalOutput }];
+    options.historyDetail = {
+        ...historyDetail,
+        finalOutput: historicalOutput,
+        items: [{ ...historyDetail.items[0], ...metadata }]
+    };
     await page.goto(`${base}#/grids/${gridA}/plans/7`);
     const resource = page
         .getByRole('list', { name: 'Plan resources', exact: true })
@@ -781,7 +788,7 @@ test('terminal filters addon types by ID across reloads while retaining unknown 
     options.itemsA = [
         { ...aspect, displayName: 'Aer', itemKey: 'aer' },
         { ...aspect, displayName: 'Ignis', itemKey: 'ignis' },
-        { ...aspect, displayName: 'Unknown', itemKey: null, addonType: null }
+        { ...aspect, displayName: 'Unknown', itemKey: 'unknown', addonType: null }
     ];
     await page.goto(base + '#/grids/' + gridA + '/items');
     await page.locator('#items button').first().waitFor();

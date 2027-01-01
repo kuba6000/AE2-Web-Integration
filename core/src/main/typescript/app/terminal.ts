@@ -250,7 +250,7 @@ export function createTerminal(
         apply({ rows, icons }) {
             if (rows) {
                 state.items = rows.all;
-                state.selected = state.selected?.itemKey ? (rows.keyed.get(state.selected.itemKey) ?? null) : null;
+                state.selected = state.selected ? (rows.keyed.get(state.selected.itemKey) ?? null) : null;
                 if (!state.selected) resourceHistory.clear();
             }
             if (icons) state.itemIcons = icons;
@@ -335,7 +335,7 @@ export function createTerminal(
             state.itemSnapshotRevision++;
             state.recent = result.recent ?? null;
             state.selected = state.selected
-                ? items.find((item) => item.itemKey && item.itemKey === state.selected?.itemKey) || null
+                ? items.find((item) => item.itemKey === state.selected?.itemKey) || null
                 : null;
             state.itemStatus = 'ready';
             state.updatedAt = Date.now();
@@ -349,7 +349,7 @@ export function createTerminal(
                 state.stream = null;
                 state.itemError = null;
             }
-            if (state.selected?.itemKey && resourceHistory.state.status === 'idle')
+            if (state.selected && resourceHistory.state.status === 'idle')
                 await resourceHistory.select(key, state.selected.itemKey, selectedHistoryRange);
             else if (state.selected) await resourceHistory.refresh(automatic);
             else resourceHistory.clear();

@@ -8,7 +8,7 @@ import { navigateToPlan, navigateToGrid } from './router.js';
 import type { Notify } from './notifications.js';
 
 export type PlanMetadata = {
-    itemKey: string | null;
+    itemKey: string;
     displayName: string;
     quantity: number;
     automatic: boolean;
@@ -100,7 +100,7 @@ export function createCrafting(
         !state.plan.plan?.some((row) => row.missing > 0) &&
         cpu.availableStorage >= state.plan.bytesTotal &&
         (!cpu.isBusy ||
-            (!!state.metadata?.itemKey &&
+            (!!state.metadata &&
                 cpu.finalOutput?.itemKey === state.metadata.itemKey &&
                 cpu.usedStorage >= 0 &&
                 cpu.availableStorage >= cpu.usedStorage + state.plan.bytesTotal));
@@ -182,7 +182,7 @@ export function createCrafting(
             }
         }
     }
-    async function calculate(gridKey: string, input: PlanMetadata & { itemKey: string }) {
+    async function calculate(gridKey: string, input: PlanMetadata) {
         const version = ++generation;
         request?.abort();
         reading = false;
@@ -359,7 +359,6 @@ export function createCrafting(
                 state.uncertain ||
                 (activePlan && ['calculating', 'ready'].includes(state.status)) ||
                 !item?.craftable ||
-                !item.itemKey ||
                 !Number.isSafeInteger(quantity) ||
                 quantity <= 0
             )
@@ -376,13 +375,13 @@ export function createCrafting(
         async recalculate(automatic: boolean, ignoreMissing: boolean) {
             if (
                 route.view !== 'plan' ||
-                !state.metadata?.itemKey ||
+                !state.metadata ||
                 state.mutation ||
                 state.uncertain ||
                 !['ready', 'error'].includes(state.status)
             )
                 return;
-            const input = { ...state.metadata, itemKey: state.metadata.itemKey, automatic, ignoreMissing };
+            const input = { ...state.metadata, automatic, ignoreMissing };
             const gridKey = route.gridKey;
             const key = identity();
             const version = ++generation;

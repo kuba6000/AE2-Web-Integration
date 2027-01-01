@@ -27,10 +27,9 @@ export type AvailableUpdate = {
     skipped: boolean;
 };
 export type AddonType = { id: string; label: string };
-export type ResourceDescription = {
+export type ResourceMetadata = {
     resourceType: 'ITEM' | 'FLUID' | 'OTHER';
     addonType: AddonType | null;
-    itemKey: string | null;
     icon: IconReference | null;
     displayName: string;
     registryNamespace: string | null;
@@ -38,8 +37,8 @@ export type ResourceDescription = {
     componentCount: number;
     damage: number;
 };
-export type HistoricalResource = Omit<ResourceDescription, 'icon' | 'itemKey'> & {
-    itemKey: string;
+export type ResourceDescription = ResourceMetadata & { itemKey: string };
+export type HistoricalResource = Omit<ResourceDescription, 'icon'> & {
     icon?: IconReference | null;
 };
 export type ResourceStack = ResourceDescription & {
@@ -79,12 +78,11 @@ export type RecentTracking = {
     resources: Record<string, RecentResource>;
 };
 /** Changes to one live keyed list; updates carry absolute values for rows that already exist. */
-export type LiveDelta<Row, Update> = {
+export type LiveDelta<Row extends { itemKey: string }, Update extends { itemKey: string }> = {
     view: TerminalView;
     updates: Update[];
     definitions: Row[];
     removed: string[];
-    unkeyed?: Row[] | null;
     icons: IconMetadata | null;
 };
 export type StoredResourceUpdate = { itemKey: string; quantity: number; craftable: boolean };
@@ -261,16 +259,19 @@ export type Plan = {
     bytesTotal: number;
     plan: PlanItem[] | null;
 };
+/** Older crafting records can lack keys for the output and individual timings. */
+export type HistoricalStack = ResourceMetadata & { itemKey: string | null; quantity: number };
 export type HistoryEntry = {
     timeStarted: number;
     timeDone: number;
     wasCancelled: boolean;
     requesters: CraftingRequester[];
-    finalOutput: ResourceStack;
+    finalOutput: HistoricalStack;
     id: string;
 };
 export type Timing = { started: number; ended: number };
-export type ResourceTiming = ResourceDescription & {
+export type ResourceTiming = ResourceMetadata & {
+    itemKey: string | null;
     providers: string[];
     timeSpentOn: number;
     craftedTotal: number;
@@ -281,7 +282,7 @@ export type ResourceTiming = ResourceDescription & {
 };
 export type ProviderTiming = { name: string; timings: Timing[]; timingsCombined: number; location: Position[] };
 export type CraftingHistory = {
-    finalOutput: ResourceStack;
+    finalOutput: HistoricalStack;
     timeStarted: number;
     timeDone: number;
     wasCancelled: boolean;

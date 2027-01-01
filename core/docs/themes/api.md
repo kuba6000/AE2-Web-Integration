@@ -149,6 +149,15 @@ If a changed member was also edited elsewhere, saving reports `STANDING_ORDER_CH
 order to start from its latest definition. Field errors and
 `formError` are common translation keys: translate them with `context.i18n.forLanguage(language).common(key)`.
 
+### Live resource identity
+
+Each inventory row in `state.items` and each row in `state.cpus.detail.items` has a nonempty
+`itemKey`. Use that opaque key to preserve selection, focus and row order across snapshots
+and live updates. The application applies definitions, absolute updates and removals by key.
+Names and registry metadata may change or overlap. A CPU output, when present, also has
+a key, as do plan entries, tracking catalogue resources and standing order resource descriptions.
+Older crafting history can still have a null `itemKey` in `HistoricalStack` and `ResourceTiming`.
+
 ### Account pins
 
 `state.pins.items` contains the current account's saved resource pins. A pin can appear in its

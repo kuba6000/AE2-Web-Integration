@@ -98,8 +98,7 @@ test('disabled live updates open no connection', async (t) => {
 
 test('deltas apply definitions, absolute updates and removals to a keyed list and feed extra sections', async (t) => {
     const { owner, connections, start } = await setup(t);
-    const anonymous = row(null);
-    owner.rows = [row('a', { active: 1 }), row('b'), anonymous];
+    owner.rows = [row('a', { active: 1 }), row('b')];
     start();
     const { handlers } = connections[0];
     handlers.delta(
@@ -114,18 +113,11 @@ test('deltas apply definitions, absolute updates and removals to a keyed list an
         owner.rows.map((entry) => [entry.itemKey, entry.active, entry.stored]),
         [
             ['a', 5, 9],
-            ['c', 0, 0],
-            [null, 0, 0]
+            ['c', 0, 0]
         ]
     );
-    assert.equal(owner.rows[2], anonymous, 'An omitted unkeyed list keeps the anonymous rows');
     assert.deepEqual(owner.header, { busy: true, product: { icon: null } });
     assert.equal([...owner.applied.at(-1).rows.keyed.keys()].join(), 'a,c');
-    handlers.delta(delta(3, { unkeyed: [] }));
-    assert.deepEqual(
-        owner.rows.map((entry) => entry.itemKey),
-        ['a', 'c']
-    );
     const rows = owner.rows;
     handlers.delta(delta(4, { header: { busy: false, product: { icon: null } } }));
     assert.equal(owner.rows, rows, 'A section-only delta leaves the rows untouched');
@@ -154,6 +146,10 @@ test('stale revisions are skipped, newer generations and unknown updates request
     connections[1].handlers.delta(delta(2, { updates: [{ itemKey: 'missing', active: 1, stored: 1 }] }));
     assert.equal(owner.resyncs, 2);
     assert.equal(connections[1].closed, true);
+    start();
+    connections[2].handlers.delta(delta(2, { definitions: [row(null)], header: { busy: true } }));
+    assert.equal(owner.resyncs, 3, 'A malformed definition cannot enter the keyed list');
+    assert.equal(owner.header, null, 'Rejected deltas must leave other sections untouched');
 });
 
 test('icon pages merge by digest, remap rows and a different pack requests a fresh snapshot', async (t) => {

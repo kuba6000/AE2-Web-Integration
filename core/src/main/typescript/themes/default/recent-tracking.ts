@@ -2,12 +2,8 @@ import type { ThemeState, Translator } from '../../app/theme-api.js';
 import { element } from './dom.js';
 import { flowOperationLines } from './flow-operations.js';
 
-export function recentTrackingLines(
-    recent: ThemeState['recent'],
-    itemKey: string | null,
-    locale: Translator
-): HTMLElement[] {
-    if (!recent || !itemKey || (recent.flowSince === null && recent.stockSince === null)) return [];
+export function recentTrackingLines(recent: ThemeState['recent'], itemKey: string, locale: Translator): HTMLElement[] {
+    if (!recent || (recent.flowSince === null && recent.stockSince === null)) return [];
     const resource = recent.resources[itemKey];
     if (!resource) return [];
     const result: HTMLElement[] = [];

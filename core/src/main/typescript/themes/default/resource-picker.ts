@@ -12,7 +12,7 @@ const maxResults = 50;
 
 export function createResourceCatalog(items: ThemeState['items'], language: string) {
     const byKey = new Map<string, Item>();
-    for (const item of items) if (item.itemKey) byKey.set(item.itemKey, item);
+    for (const item of items) byKey.set(item.itemKey, item);
     let index: ReturnType<typeof resourceSearch<Item>> | undefined;
     return {
         items,

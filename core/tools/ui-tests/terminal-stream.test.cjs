@@ -11,14 +11,13 @@ test('recent-only events keep the inventory snapshot reusable by themes while pu
     const { createTerminal } = await import(moduleUrl);
     let events;
     const item = { itemKey: 'iron', displayName: 'Iron', quantity: 12, craftable: false };
-    const anonymous = { itemKey: null, displayName: 'Unknown', quantity: 5, craftable: false };
     const terminal = createTerminal(
         {
             resourcePins: async () => ({ data: [], icons: null }),
             grids: async () => [{ key: 'grid', name: 'Grid' }],
             iconPack: async () => ({ available: false, packId: null }),
             items: async () => ({
-                data: [item, anonymous],
+                data: [item],
                 icons: null,
                 view: { generation: '1', revision: '1' },
                 subscription: 'session'
@@ -54,42 +53,25 @@ test('recent-only events keep the inventory snapshot reusable by themes while pu
         definitions: [],
         updates: [],
         removed: [],
-        unkeyed: null,
         recent: { resources: { iron: { input: '7', output: '3', stockChange: null } } }
     });
     assert.equal(observed.recent.resources.iron.input, '7');
     assert.equal(observed.items, inventory, 'Tracking-only events do not invalidate a theme inventory cache');
-    assert.equal(observed.items[1], anonymous);
     assert.equal(terminal.state.itemSnapshotRevision, snapshotRevision);
     events.delta({
         view: { generation: '1', revision: '3' },
         definitions: [],
         removed: [],
-        unkeyed: null,
         updates: [{ itemKey: 'iron', quantity: 14, craftable: false }]
     });
     assert.notEqual(observed.items, inventory);
     assert.equal(observed.items[0].quantity, 14);
-    assert.equal(
-        observed.items[1],
-        anonymous,
-        'An explicit null unkeyed payload retains the original anonymous objects'
-    );
     assert.equal(inventory[0].quantity, 12, 'Previously delivered inventory snapshots retain their quantities');
     assert.equal(
         terminal.state.itemSnapshotRevision,
         snapshotRevision,
         'Live stock changes retain full-snapshot provenance'
     );
-    events.delta({
-        view: { generation: '1', revision: '4' },
-        definitions: [],
-        removed: [],
-        updates: [{ itemKey: 'iron', quantity: 15, craftable: false }]
-    });
-    assert.equal(observed.items[1], anonymous, 'An omitted unkeyed payload also retains anonymous objects');
-    events.delta({ view: { generation: '1', revision: '5' }, definitions: [], removed: [], updates: [], unkeyed: [] });
-    assert.equal(observed.items.length, 1, 'An explicit empty payload removes all anonymous resources');
     await terminal.refresh();
     assert.equal(terminal.state.itemSnapshotRevision, snapshotRevision + 1);
 });
@@ -383,7 +365,7 @@ async function cpuTerminal(t, tracked = true) {
     const { createTerminal } = await import(moduleUrl);
     const row = (itemKey, extra = {}) => ({
         itemKey,
-        displayName: itemKey ?? 'Anonymous',
+        displayName: itemKey,
         icon: null,
         active: 1,
         pending: 0,
@@ -402,7 +384,7 @@ async function cpuTerminal(t, tracked = true) {
         timeElapsed: tracked ? 10000 : 0,
         timeStarted: 0,
         finalOutput: null,
-        items: [row('iron'), row(null)]
+        items: [row('iron'), row('gold')]
     };
     let events;
     let snapshotReads = 0;
@@ -438,7 +420,7 @@ async function cpuTerminal(t, tracked = true) {
     await terminal.refresh();
     const notifications = [];
     terminal.subscribe((state, hint) => notifications.push({ hint, elapsed: state.cpus.detail?.timeElapsed }));
-    return { terminal, detail, row, notifications, events: () => events, snapshotReads: () => snapshotReads };
+    return { terminal, notifications, events: () => events, snapshotReads: () => snapshotReads };
 }
 
 test('CPU clock notifications carry complete state and a timing hint, without advancing snapshot provenance', async (t) => {
@@ -502,29 +484,4 @@ test('busy CPU detail without tracking does not publish pointless clock updates'
     t.mock.timers.tick(2000);
     assert.equal(notifications.length, before);
     assert.equal(terminal.state.cpus.detail.timeElapsed, 0);
-});
-
-test('CPU anonymous replacement provenance distinguishes new rows from unchanged clock and keyed updates', async (t) => {
-    const { terminal, events, row } = await cpuTerminal(t);
-    const initial = terminal.state.cpus.unkeyedRevision;
-    assert.equal(initial, 1);
-    const delta = (revision, extra) =>
-        events().delta({
-            view: { generation: '1', revision: String(revision) },
-            definitions: [],
-            updates: [],
-            removed: [],
-            icons: null,
-            ...extra
-        });
-    delta(2, { unkeyed: null });
-    t.mock.timers.tick(1000);
-    assert.equal(terminal.state.cpus.unkeyedRevision, initial);
-    delta(3, { unkeyed: [row(null, { active: 5 })] });
-    assert.equal(terminal.state.cpus.unkeyedRevision, initial + 1, 'Same description cannot imply anonymous identity');
-    delta(4, {});
-    assert.equal(terminal.state.cpus.unkeyedRevision, initial + 1);
-    delta(5, { unkeyed: [] });
-    assert.equal(terminal.state.cpus.unkeyedRevision, initial + 2);
-    assert.equal(terminal.state.cpus.detail.items.length, 1);
 });

@@ -21,8 +21,6 @@ export type CpuState = {
     detail: CpuDetail | null;
     /** Advances only when a full selected-CPU snapshot is accepted. */
     detailSnapshotRevision: number;
-    /** Anonymous lists replace their rows without establishing identity between matching descriptions. */
-    unkeyedRevision: number;
     icons: IconMetadata | null;
     overviewIcons: IconMetadata | null;
     error: string | null;
@@ -47,7 +45,6 @@ export function createCpuMonitor(
         cpus: [],
         detail: null,
         detailSnapshotRevision: 0,
-        unkeyedRevision: 0,
         icons: null,
         overviewIcons: null,
         error: null,
@@ -69,7 +66,6 @@ export function createCpuMonitor(
         rows: () => source?.rows?.map(({ resource }) => resource) ?? [],
         icons: () => state.icons,
         section(delta, remap) {
-            if (delta.unkeyed) state.unkeyedRevision++;
             if (!delta.cpu || !source) return;
             const { finalOutput, ...cpu } = delta.cpu;
             source = {
@@ -160,7 +156,6 @@ export function createCpuMonitor(
         if (!stream.active || !live.enabled()) source = null;
         state.detail = detail.data;
         state.detailSnapshotRevision++;
-        state.unkeyedRevision++;
         state.icons = detail.icons;
         showSource();
     }

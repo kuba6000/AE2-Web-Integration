@@ -483,7 +483,7 @@ export function createStandingOrders(
         edit(change: DraftChange, resource?: ResourceDescription) {
             const editor = state.editor;
             if (!editor || editor.status !== 'ready' || editor.saving) return;
-            if (resource?.itemKey) {
+            if (resource) {
                 // The live item's page index belongs to the terminal response, not the standing orders atlas.
                 const fallback = { ...resource, icon: null };
                 const previous = chosen[resource.itemKey];
