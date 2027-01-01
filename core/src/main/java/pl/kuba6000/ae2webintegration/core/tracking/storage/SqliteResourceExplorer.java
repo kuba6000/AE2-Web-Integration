@@ -30,48 +30,90 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.Stock;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.Unattributed;
 
-/** Read one grid's retained catalog and rank it by recorded transfers before paging. */
+/** Rank one grid's retained resources by stock, transfers or metadata before paging. */
 final class SqliteResourceExplorer {
 
     private SqliteResourceExplorer() {}
 
     private static final String ALL_RESOURCES = """
         WITH network AS (
-            SELECT id, ?8 - retention_days * 86400000 expiry, ?2 until FROM grids WHERE grid_key = ?1
+            SELECT id, ?8 - retention_days * 86400000 expiry, deleted_until, ?2 until FROM grids WHERE grid_key = ?1
         ), measurements AS (
             SELECT m.id, observed_at FROM network n JOIN history_measurements m ON m.grid_id = n.id
             WHERE observed_at BETWEEN n.expiry AND n.until
-        ), anchors AS (
-        """ + ResourceCatalogue.STOCK_ANCHORS
-        + """
-            ), stock_times AS (
-                SELECT resource_id, MAX(observed_at) seen FROM (
-                    SELECT * FROM measurements UNION ALL SELECT * FROM anchors
-                ) m
-                JOIN history_stock s ON s.measurement_id = m.id GROUP BY resource_id
-            ), latest_stock AS (
-                SELECT resource_id, seen, (SELECT s.quantity
-                    FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id AND m.observed_at = st.seen
-                    CROSS JOIN history_stock s ON s.measurement_id = m.id AND s.resource_id = st.resource_id
-                    ORDER BY s.id DESC LIMIT 1) quantity FROM stock_times st
-            ), transfers AS (
-                SELECT resource_id, MAX(observed_at) seen, MAX(observed_at) > ?3 has_flow,
-                    sum(input_amount) FILTER (WHERE observed_at > ?3) incoming,
-                    sum(output_amount) FILTER (WHERE observed_at > ?3) outgoing,
-                    sum(input_operations) FILTER (WHERE observed_at > ?3) inserts,
-                    sum(output_operations) FILTER (WHERE observed_at > ?3) extracts
-                FROM measurements m JOIN history_flow f ON f.measurement_id = m.id GROUP BY resource_id
-            ), samples AS (
-                SELECT resource_id, seen FROM stock_times UNION ALL SELECT resource_id, seen FROM transfers
-            ), retained AS (
-                SELECT resource_id, MAX(seen) seen FROM samples GROUP BY resource_id
-            )
-            SELECT retained.resource_id id, retained.seen, ls.quantity, ls.seen stock_at, t.has_flow, t.incoming, t.outgoing,
-                t.inserts, t.extracts
-            FROM retained
-            LEFT JOIN transfers t ON t.resource_id = retained.resource_id
-            LEFT JOIN latest_stock ls ON ls.resource_id = retained.resource_id
-            """;
+        ), %stockTimes%, latest_stock AS (
+            SELECT resource_id, seen, %last% quantity, %initial% initial FROM stock_times st
+        ), transfers AS (
+            SELECT resource_id, MAX(observed_at) seen, MAX(observed_at) > ?3 has_flow,
+                sum(input_amount) FILTER (WHERE observed_at > ?3) incoming,
+                sum(output_amount) FILTER (WHERE observed_at > ?3) outgoing,
+                sum(input_operations) FILTER (WHERE observed_at > ?3) inserts,
+                sum(output_operations) FILTER (WHERE observed_at > ?3) extracts
+            FROM measurements m JOIN history_flow f ON f.measurement_id = m.id GROUP BY resource_id
+        ), samples AS (
+            SELECT resource_id, seen FROM stock_times UNION ALL SELECT resource_id, seen FROM transfers
+        ), retained AS (
+            SELECT resource_id, MAX(seen) seen FROM samples GROUP BY resource_id
+        )
+        SELECT retained.resource_id id, retained.seen, ls.quantity, ls.seen stock_at, t.has_flow, t.incoming, t.outgoing,
+            t.inserts, t.extracts, ls.initial
+        FROM retained
+        LEFT JOIN transfers t ON t.resource_id = retained.resource_id
+        LEFT JOIN latest_stock ls ON ls.resource_id = retained.resource_id
+        """;
+
+    private static final String STOCK_AT = """
+        (SELECT s.quantity FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id AND m.observed_at = st.%time%
+            CROSS JOIN history_stock s ON s.measurement_id = m.id AND s.resource_id = st.resource_id
+            ORDER BY s.id DESC LIMIT 1)
+        """;
+
+    private static final String STOCK_TIMES = """
+        anchors AS (%anchors%), stock_times AS (
+            SELECT resource_id, MAX(m.observed_at) seen FROM (
+                SELECT * FROM measurements UNION ALL SELECT * FROM anchors
+            ) m JOIN history_stock s ON s.measurement_id = m.id GROUP BY resource_id
+        )
+        """.replace("%anchors%", ResourceCatalogue.STOCK_ANCHORS);
+
+    // A restart between two measured endpoints does not invalidate their difference. An expired
+    // baseline may apply only at the start, so check catalog membership after grouping. If the grid
+    // has never had a barrier, opening_network is empty and the second barrier lookup does no work.
+    private static final String CHANGE_TIMES = """
+        closing_barrier AS MATERIALIZED (%closing%),
+        opening_network AS (SELECT n.id, ?3 until FROM closing_barrier CROSS JOIN network n),
+        opening_barrier AS MATERIALIZED (%opening%),
+        stock_times AS (
+            SELECT s.resource_id, MAX(m.observed_at) seen,
+                MAX(m.observed_at) FILTER (WHERE m.observed_at <= ?3
+                    AND (a.id IS NULL OR (m.observed_at, m.id) > (a.observed_at, a.id))) opened,
+                MAX(b.id IS NULL OR (m.observed_at, m.id) > (b.observed_at, b.id)) valid_end
+            FROM network n LEFT JOIN opening_barrier a ON 1 LEFT JOIN closing_barrier b ON 1
+            CROSS JOIN history_measurements m ON m.grid_id = n.id AND m.observed_at <= n.until
+            CROSS JOIN history_stock s ON s.measurement_id = m.id
+            GROUP BY s.resource_id
+            HAVING seen >= (SELECT expiry FROM network) OR (valid_end AND EXISTS (%observed%))
+        )
+        """.replace("%closing%", ResourceCatalogue.stockBarrier("network"))
+        .replace("%opening%", ResourceCatalogue.stockBarrier("opening_network"))
+        .replace("%observed%", ResourceCatalogue.RETAINED_STOCK_OBSERVATION);
+
+    // An unchanged quantity is confirmed by a full stock observation. Flow-only windows have no closing stock.
+    private static final String INITIAL = """
+        CASE WHEN st.valid_end AND st.opened IS NOT NULL
+            AND ?3 >= (SELECT expiry FROM network) AND ?3 > (SELECT deleted_until FROM network)
+            AND (st.seen > ?3 OR EXISTS (
+                SELECT 1 FROM measurements m JOIN history_coverage c ON c.measurement_id = m.id
+                WHERE m.observed_at > ?3 AND c.kind = 'OBSERVATION'))
+            THEN %value% END
+        """.replace("%value%", STOCK_AT.replace("%time%", "opened"));
+
+    private static final String GRID_RESOURCES = ALL_RESOURCES.replace("%stockTimes%", STOCK_TIMES)
+        .replace("%last%", STOCK_AT.replace("%time%", "seen"))
+        .replace("%initial%", "NULL");
+    private static final String STOCK_CHANGES = ALL_RESOURCES.replace("%stockTimes%", CHANGE_TIMES)
+        .replace("%last%", STOCK_AT.replace("%time%", "seen"))
+        .replace("%initial%", INITIAL);
 
     private static final String DEVICE_RESOURCES = """
         SELECT f.resource_id id, MAX(m.observed_at) seen, NULL quantity, NULL stock_at, 1 has_flow,
@@ -88,6 +130,7 @@ final class SqliteResourceExplorer {
     static ResourcePage read(Connection db, StableKey grid, @Nullable Long after, ResourceFilter filter, int limit)
         throws SQLException, StaleCursorException {
         String score = switch (filter.sort()) {
+            case STOCK_GAIN, STOCK_LOSS -> "quantity - initial";
             case OPERATIONS -> operations(db);
             case NET_GAIN, NET_LOSS -> {
                 registerNetFunctions(db);
@@ -95,6 +138,9 @@ final class SqliteResourceExplorer {
             }
             default -> "NULL";
         };
+        String source = filter.deviceId() != null ? DEVICE_RESOURCES
+            : filter.sort()
+                .ranksStockChange() ? STOCK_CHANGES : GRID_RESOURCES;
         String sql = """
             WITH candidates AS (
                 SELECT s.*,r.display_name,%score% AS score FROM (%source%) s JOIN history_resources r ON r.id = s.id
@@ -103,12 +149,12 @@ final class SqliteResourceExplorer {
             ), ranked AS (
                 SELECT *, row_number() OVER (ORDER BY %s, id) AS ordinal FROM candidates
             )
-            SELECT r.*, seen, quantity, stock_at, incoming, outgoing, inserts, extracts, has_flow
+            SELECT r.*, seen, quantity, stock_at, incoming, outgoing, inserts, extracts, has_flow, score
             FROM ranked JOIN history_resources r ON r.id = ranked.id
             WHERE ?6 IS NULL OR ordinal >= (SELECT ordinal FROM ranked WHERE id = ?6)
             ORDER BY ordinal LIMIT ?7
             """
-            .replace("%source%", filter.deviceId() == null ? ALL_RESOURCES : DEVICE_RESOURCES)
+            .replace("%source%", source)
             .replace("%score%", score)
             .replace("%s", order(filter.sort()));
         return aggregate(db, sql, statement -> resourcePage(db, grid, after, filter, limit, statement));
@@ -143,7 +189,13 @@ final class SqliteResourceExplorer {
                     String key = rows.getString("item_key");
                     seen.put(key, rows.getLong("seen"));
                     String quantity = rows.getString("quantity");
-                    if (quantity != null) stock.put(key, new Stock(quantity, rows.getLong("stock_at")));
+                    if (quantity != null) stock.put(
+                        key,
+                        new Stock(
+                            quantity,
+                            rows.getLong("stock_at"),
+                            filter.sort()
+                                .ranksStockChange() ? rows.getString("score") : null));
                     if (rows.getBoolean("has_flow")) activity.put(
                         key,
                         new Activity(
@@ -345,6 +397,8 @@ final class SqliteResourceExplorer {
             case NAME_DESC -> "display_name COLLATE NOCASE DESC";
             case RECENT -> "seen DESC";
             case STOCK -> "quantity DESC";
+            case STOCK_GAIN -> "score DESC";
+            case STOCK_LOSS -> "score ASC NULLS LAST";
             case OPERATIONS -> decimalOrder("score");
             case NET_GAIN -> "has_flow IS 1 DESC, score COLLATE signed_decimal DESC";
             case NET_LOSS -> "has_flow IS 1 DESC, score COLLATE signed_decimal";

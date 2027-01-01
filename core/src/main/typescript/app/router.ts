@@ -1,12 +1,13 @@
 import type { HistoricalResource } from './api-types.js';
 
+const stockSorts = ['STOCK', 'STOCK_GAIN', 'STOCK_LOSS'] as const;
 const catalogSorts = [
     'INPUT',
     'OUTPUT',
     'NET_GAIN',
     'NET_LOSS',
     'OPERATIONS',
-    'STOCK',
+    ...stockSorts,
     'INSERTS',
     'EXTRACTS',
     'RECENT',
@@ -38,7 +39,7 @@ export type TrackingCatalogLocation = {
 };
 
 export function catalogSortRequiresType(sort: TrackingCatalogLocation['sort']) {
-    return ['INPUT', 'OUTPUT', 'NET_GAIN', 'NET_LOSS', 'STOCK'].includes(sort);
+    return ['INPUT', 'OUTPUT', 'NET_GAIN', 'NET_LOSS', ...stockSorts].includes(sort);
 }
 
 function readUntil(params: URLSearchParams) {
@@ -54,8 +55,9 @@ function readCatalog(params: URLSearchParams, archive = false): TrackingCatalogL
     const deviceId = !devices && id && /^[1-9]\d*$/.test(id) ? id : null;
     const sort = devices
         ? (deviceSorts.find((value) => value === requestedSort) ?? 'OPERATIONS')
-        : (catalogSorts.find((value) => value === requestedSort && !(deviceId && value === 'STOCK')) ??
-          (deviceId ? 'OPERATIONS' : archive ? 'NAME' : 'INPUT'));
+        : (catalogSorts.find(
+              (value) => value === requestedSort && !(deviceId && stockSorts.some((s) => s === value))
+          ) ?? (deviceId ? 'OPERATIONS' : archive ? 'NAME' : 'INPUT'));
     const defaultType = catalogSortRequiresType(sort) ? 'ITEM' : null;
     const minutes = params.get('minutes');
     return {

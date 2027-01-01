@@ -77,13 +77,15 @@ public final class GetTrackingResources extends HistoryRequest {
 
     /**
      * Resource type (ITEM, FLUID or OTHER); omit for all types. Required for unit-based
-     * STOCK/INPUT/OUTPUT/NET_GAIN/NET_LOSS rankings.
+     * STOCK/STOCK_GAIN/STOCK_LOSS/INPUT/OUTPUT/NET_GAIN/NET_LOSS rankings.
      */
     @QueryParam("type")
     String type;
 
     /**
-     * NAME (default), NAME_DESC, RECENT, STOCK, INPUT, OUTPUT, NET_GAIN, NET_LOSS, OPERATIONS, INSERTS or EXTRACTS.
+     * NAME (default), NAME_DESC, RECENT, STOCK, STOCK_GAIN, STOCK_LOSS, INPUT, OUTPUT, NET_GAIN, NET_LOSS,
+     * OPERATIONS, INSERTS or EXTRACTS. STOCK_GAIN and STOCK_LOSS order by final minus initial stock, highest
+     * or lowest first respectively. Unknown changes always come last. Stock rankings require a grid-wide query.
      * NET_GAIN ranks input minus output highest first, NET_LOSS lowest first. OPERATIONS ranks inserts plus
      * extracts highest first. Resources without recorded activity follow measured values in activity rankings.
      */
@@ -128,8 +130,8 @@ public final class GetTrackingResources extends HistoryRequest {
      *                       inclusive end). Absent for resources with no recorded transfers. Dividing by minutes gives
      *                       a rate over wall time,
      *                       including gaps, not an estimate of unobserved traffic
-     * @param stock          latest retained stock measurement by key at or before windowEnd; absent when no usable
-     *                       measurement remains
+     * @param stock          latest retained stock by key at or before windowEnd. For STOCK_GAIN and STOCK_LOSS,
+     *                       change is the signed quantity change in this window, or null if unknown
      * @param windowEnd      inclusive upper bound used for this page, in Unix epoch milliseconds
      * @param icons          optional atlas metadata
      * @example status OK
@@ -145,7 +147,7 @@ public final class GetTrackingResources extends HistoryRequest {
         ResourceSort order = ResourceSort.valueOf(sort);
         if (category == null && order.requiresType())
             throw new IllegalArgumentException("Quantity ranking requires a type");
-        if (deviceId != null && order == ResourceSort.STOCK)
+        if (deviceId != null && (order == ResourceSort.STOCK || order.ranksStockChange()))
             throw new IllegalArgumentException("Device stock unavailable");
         return new ResourceFilter(search, category, order, from, until, TrackingPage.positiveId(deviceId));
     }

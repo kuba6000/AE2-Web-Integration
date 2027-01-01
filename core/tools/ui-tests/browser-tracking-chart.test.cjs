@@ -2,6 +2,65 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture, gridA, iron } = require('./fixtures.cjs');
 
+test('resource history separates changes in measured stock from transferred units', async (t) => {
+    const { page, base, options } = await fixture(t);
+    const until = Date.now() - 1000;
+    const from = until - 900000;
+    const stock = (observedAt, quantity) => ({
+        kind: 'STOCK',
+        observedAt,
+        generation: '1',
+        resource: { ...iron, quantity },
+        flowFrom: null
+    });
+    const flow = {
+        kind: 'FLOW',
+        generation: '1',
+        resource: iron,
+        input: '80',
+        output: '60',
+        inputOperations: '3',
+        outputOperations: '2',
+        observedAt: until,
+        flowFrom: until - 60000
+    };
+    options.resourceHistory = {
+        baseline: stock(from - 1000, '10'),
+        points: [stock(from, '100'), stock(until, '150'), flow],
+        complete: true,
+        truncated: false
+    };
+    await page.goto(base + '#/grids/' + gridA + '/tracking/iron?until=' + until + '&chartRange=900000');
+    const totals = page.locator('.tracking-view .tracking-totals');
+    await totals.locator('[data-flow-operations="input"]').waitFor({ timeout: 5000 });
+    const values = () =>
+        totals.locator('strong').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+    assert.deepEqual(await values(), ['100', '150', '+50', '80', '60', '+20']);
+    options.resourceHistory = { baseline: null, points: [stock(until, '0')], complete: true, truncated: false };
+    await page.reload();
+    await totals.locator('strong').first().waitFor({ timeout: 5000 });
+    assert.deepEqual(await values(), ['—', '0', '—', '—', '—', '—']);
+    const observation = { observedAt: until, generation: '1', kind: 'OBSERVATION', resource: null, flowFrom: null };
+    options.resourceHistory = {
+        baseline: stock(from + 1000, '42'),
+        points: [observation],
+        complete: false,
+        truncated: true
+    };
+    await page.reload();
+    await totals.locator('strong').first().waitFor();
+    assert.deepEqual(await values(), ['—', '42', '—', '—', '—', '—']);
+    options.resourceHistory = {
+        baseline: stock(from - 1000, '42'),
+        points: [{ ...observation, observedAt: from + 1000, kind: 'GAP' }, observation],
+        complete: false,
+        truncated: false
+    };
+    await page.reload();
+    await totals.locator('strong').first().waitFor();
+    assert.deepEqual(await values(), ['42', '—', '—', '—', '—', '—']);
+});
+
 test('a week of grid totals shows only the final day of device activity on a phone', async (t) => {
     const { page, base, options } = await fixture(t);
     await page.setViewportSize({ width: 390, height: 844 });

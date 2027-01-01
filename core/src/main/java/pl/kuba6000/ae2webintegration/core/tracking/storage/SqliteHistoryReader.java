@@ -64,7 +64,11 @@ final class SqliteHistoryReader {
         int count = Math.min(limit, selected.size());
         for (int index = 0; index < count; index++) points.add(selected.get(index).point);
         Collections.reverse(points);
-        StorageHistoryPoint baseline = findBaseline(db, gridId, resourceId, start, selected.subList(0, count));
+        // Only a limited response needs an anchor at the first returned point. Otherwise the first stock
+        // change after the start would hide the opening quantity.
+        long boundary = selected.size() > limit ? points.get(0)
+            .observedAt() : start;
+        StorageHistoryPoint baseline = findBaseline(db, gridId, resourceId, boundary, selected.subList(0, count));
         includeBoundaryGap(db, gridId, points);
         Map<StableKey, ResourceDescriptor> descriptions = readDescriptions(db, points, baseline);
         return new StorageHistory(points, descriptions, complete, truncated, baseline);
@@ -105,9 +109,8 @@ final class SqliteHistoryReader {
     }
 
     private static @Nullable StorageHistoryPoint findBaseline(@NotNull Connection db, long gridId,
-        @Nullable Long resourceId, long fromMillis, @NotNull List<QueryPoint> selected) throws SQLException {
+        @Nullable Long resourceId, long boundary, @NotNull List<QueryPoint> selected) throws SQLException {
         if (resourceId == null) return null;
-        long boundary = selected.isEmpty() ? fromMillis : selected.get(selected.size() - 1).point.observedAt();
         QueryPoint anchor = queryBaseline(db, gridId, resourceId, boundary);
         if (anchor == null || crossesGap(db, gridId, anchor, boundary)) return null;
         for (QueryPoint point : selected) {

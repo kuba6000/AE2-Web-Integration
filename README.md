@@ -216,6 +216,9 @@ within the server's allowed ranges. Input/output recording alone does not scan t
 accepted input includes resources consumed by void storage. Open **Tracking** for the selected network
 to search recorded resources by name or registry identifier, including resources no longer in storage.
 Select a result in **Resources** to open its stock and flow chart alongside the search results.
+Sort by **Largest stock gain** or **Largest stock loss** to compare the change in stored quantity
+over the selected period. **Net flow** counts recorded inflow minus outflow. Connecting a storage
+cell, for example, can change stock without a transfer. A dash means a measurement is unavailable.
 When a period end is shown, switching resources keeps that end time. Choose **Return to live**
 to resume viewing current activity. A dated stock value can predate the retention period when
 later samples confirm that the amount has stayed unchanged.

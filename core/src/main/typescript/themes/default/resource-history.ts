@@ -8,6 +8,82 @@ import { element } from './dom.js';
 import { createResourceIcon, paintResourceIcon } from './resource-icon.js';
 import { flowOperationLines } from './flow-operations.js';
 
+function renderTotals(
+    totals: HTMLElement,
+    history: ThemeState['resourceHistory'],
+    locale: Translator,
+    language: string
+) {
+    const baseline = history.baseline;
+    let stock = baseline?.resource && baseline.observedAt <= history.until ? BigInt(baseline.resource.quantity) : null;
+    let generation = baseline?.generation;
+    let initial = baseline && baseline.observedAt <= history.from ? stock : null;
+    let stockObserved = false;
+    let flowObserved = false;
+    let input = 0n,
+        output = 0n,
+        inputOperations = 0n,
+        outputOperations = 0n;
+    for (const point of history.points) {
+        if (point.observedAt > history.until) break;
+        if (point.kind === 'GAP' || (generation != null && generation !== point.generation)) {
+            stock = null;
+            stockObserved = false;
+        }
+        generation = point.generation;
+        if (point.kind === 'STOCK' && point.resource) stock = BigInt(point.resource.quantity);
+        // Stock is absolute at the lower bound. Transfer intervals ending there belong to the previous period.
+        if (point.observedAt <= history.from) {
+            initial = stock;
+            continue;
+        }
+        if (point.kind === 'STOCK' || point.kind === 'OBSERVATION') stockObserved = true;
+        if (point.kind === 'FLOW_OBSERVATION') flowObserved = true;
+        if (point.kind === 'FLOW') {
+            flowObserved = true;
+            input += BigInt(point.input);
+            output += BigInt(point.output);
+            inputOperations += BigInt(point.inputOperations);
+            outputOperations += BigInt(point.outputOperations);
+        }
+    }
+    if (history.truncated) initial = null;
+    if (!stockObserved) stock = null;
+    const change = stock !== null && initial !== null ? stock - initial : null;
+    const compact = new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 });
+    const metric = (label: string, value: bigint | null, signed = false) => {
+        const row = element('div');
+        const count = element('strong');
+        const sign = signed && value !== null && value > 0n ? '+' : '';
+        const exact = value === null ? '—' : sign + locale.number(value);
+        if (signed && value !== null && value !== 0n)
+            count.className = value > 0n ? 'tracking-positive' : 'tracking-negative';
+        count.append(
+            element('span', exact, 'tracking-count-full'),
+            element('span', value === null ? '—' : sign + compact.format(value), 'tracking-count-short')
+        );
+        count.setAttribute('aria-label', exact);
+        count.title = exact;
+        row.append(element('span', label), count);
+        return row;
+    };
+    const inventory = element('div', '', 'tracking-balance');
+    inventory.append(
+        metric(locale.t('trackingInitialStock'), initial),
+        metric(locale.t('trackingFinalStock'), stock),
+        metric(locale.t('trackingStockChange'), change, true)
+    );
+    const transfers = element('div', '', 'tracking-balance');
+    transfers.append(
+        metric(locale.t('trackingTotalInflow'), flowObserved ? input : null),
+        metric(locale.t('trackingTotalOutflow'), flowObserved ? output : null),
+        metric(locale.t('trackingNetFlow'), flowObserved ? input - output : null, true)
+    );
+    totals.replaceChildren(inventory, transfers);
+    if (flowObserved)
+        totals.append(...flowOperationLines(inputOperations.toString(), outputOperations.toString(), null, locale));
+}
+
 export function createResourceHistoryView(
     host: HTMLElement,
     application: ThemeApplication,
@@ -120,6 +196,8 @@ export function createResourceHistoryView(
     const icons = application.icons.observe(section, paintResourceIcon);
     reset.addEventListener('click', () => chart.resetZoom());
     let lastState: ThemeState, lastLocale: Translator;
+    let totalsPoints: ThemeState['resourceHistory']['points'] | undefined;
+    let totalsLocale: Translator | undefined;
     let lastShowIcons = false;
     mode.addEventListener('change', () => {
         settings.set('chartStroke', mode.value);
@@ -304,51 +382,12 @@ export function createResourceHistoryView(
         help.hidden = chartHost.hidden;
         if (chartHost.hidden) reset.hidden = true;
         updateHelp();
-        totals.replaceChildren();
         scopeText.hidden = totals.hidden = !full || history.status !== 'ready';
-        if (full && history.status === 'ready') {
-            let input = 0n,
-                output = 0n,
-                inputOperations = 0n,
-                outputOperations = 0n;
-            const flowObserved = history.points.some(
-                (point) =>
-                    point.observedAt > history.from &&
-                    point.observedAt <= history.until &&
-                    (point.kind === 'FLOW' || point.kind === 'FLOW_OBSERVATION')
-            );
-            for (const point of history.points)
-                if (point.kind === 'FLOW' && point.observedAt > history.from && point.observedAt <= history.until) {
-                    input += BigInt(point.input);
-                    output += BigInt(point.output);
-                    inputOperations += BigInt(point.inputOperations);
-                    outputOperations += BigInt(point.outputOperations);
-                }
-            const compact = new Intl.NumberFormat(state.preferences.language, {
-                notation: 'compact',
-                maximumFractionDigits: 1
-            });
-            for (const [label, value, color] of [
-                [locale.common('resourceHistoryInput'), input, 'tracking-positive'],
-                [locale.common('resourceHistoryOutput'), output, 'tracking-negative'],
-                [locale.t('trackingNet'), input - output, input >= output ? 'tracking-positive' : 'tracking-negative']
-            ] as const) {
-                const stat = element('div');
-                const count = element('strong', '', color);
-                const exact = flowObserved ? locale.number(value) : '—';
-                count.append(
-                    element('span', exact, 'tracking-count-full'),
-                    element('span', flowObserved ? compact.format(value) : '—', 'tracking-count-short')
-                );
-                count.setAttribute('aria-label', exact);
-                count.title = exact;
-                stat.append(element('span', label), count);
-                totals.append(stat);
-            }
-            if (flowObserved)
-                totals.append(
-                    ...flowOperationLines(inputOperations.toString(), outputOperations.toString(), null, locale)
-                );
+        // A successful history request replaces the points array together with the window and baseline.
+        if (!totals.hidden && (totalsPoints !== history.points || totalsLocale !== locale)) {
+            renderTotals(totals, history, locale, state.preferences.language);
+            totalsPoints = history.points;
+            totalsLocale = locale;
         }
         if (!chartHost.hidden)
             chart.render(history, locale, settings.get('chartStroke', 'pixel') !== 'smooth', itemKey!);

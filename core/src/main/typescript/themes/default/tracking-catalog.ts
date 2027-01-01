@@ -18,33 +18,52 @@ import { createResourceIcon, paintResourceIcon } from './resource-icon.js';
 
 type Catalog = ThemeState['trackingCatalog'];
 type CatalogRoute = Extract<ThemeState['route'], { itemKey: null }>;
-const sorts = [
-    'OPERATIONS',
-    'INPUT',
-    'OUTPUT',
-    'NET_GAIN',
-    'NET_LOSS',
-    'INSERTS',
-    'EXTRACTS',
-    'STOCK',
-    'RECENT',
-    'NAME',
-    'NAME_DESC'
-] as const;
+const sortGroups = {
+    Stock: ['STOCK', 'STOCK_GAIN', 'STOCK_LOSS'],
+    Flow: ['INPUT', 'OUTPUT', 'NET_GAIN', 'NET_LOSS'],
+    Operations: ['OPERATIONS', 'INSERTS', 'EXTRACTS'],
+    General: ['RECENT', 'NAME', 'NAME_DESC']
+} as const satisfies Record<string, readonly CatalogRoute['sort'][]>;
 const types = ['', 'ITEM', 'FLUID', 'OTHER'] as const;
 const periods = ['15', '60', '1440'] as const;
 
-function selectField<T extends string>(values: readonly T[]) {
+function selectField() {
     const label = element('label');
     const caption = element('span');
     const select = element('select');
+    label.append(caption, select);
+    return { label, caption, select };
+}
+
+function renderSort(field: ReturnType<typeof selectField>, route: CatalogRoute, locale: Translator) {
+    field.caption.textContent = locale.common('sort');
+    const option = (value: CatalogRoute['sort']) => {
+        const item = element('option', locale.t('trackingSort' + value));
+        item.value = value;
+        return item;
+    };
+    if (route.devices) {
+        field.select.replaceChildren(...sortGroups.Operations.map(option));
+        return;
+    }
+    field.select.replaceChildren();
+    for (const [name, values] of Object.entries(sortGroups)) {
+        if (route.deviceId && name === 'Stock') continue;
+        const group = element('optgroup');
+        group.label = locale.t('trackingGroup' + name);
+        group.append(...values.map(option));
+        field.select.append(group);
+    }
+}
+
+function simpleSelect<T extends string>(values: readonly T[]) {
+    const { label, caption, select } = selectField();
     const options = values.map((value) => {
         const option = element('option');
         option.value = value;
         select.append(option);
         return option;
     });
-    label.append(caption, select);
     return {
         label,
         select,
@@ -205,12 +224,20 @@ function resourceRow(
     }
     const totals = catalog.activity[key];
     const net = route.sort === 'NET_GAIN' || route.sort === 'NET_LOSS';
-    if (net) {
-        const value = totals ? BigInt(totals.input) - BigInt(totals.output) : null;
+    const change = route.sort === 'STOCK_GAIN' || route.sort === 'STOCK_LOSS';
+    if (net || change) {
+        const delta = catalog.stock[key]?.change;
+        const value = net
+            ? totals
+                ? BigInt(totals.input) - BigInt(totals.output)
+                : null
+            : delta == null
+              ? null
+              : BigInt(delta);
         add(
-            locale.t('trackingNetPeriod'),
+            locale.t(net ? 'trackingNetPeriod' : 'trackingStockChange'),
             value === null ? '—' : (value > 0n ? '+' : '') + numbers.format(value),
-            locale.t('trackingNetHelp'),
+            locale.t(net ? 'trackingNetHelp' : 'trackingStockChangeHelp'),
             true
         );
     }
@@ -224,7 +251,7 @@ function resourceRow(
                 : locale.t('trackingWindowTotal', { total: numbers.format(count) });
         add(locale.t('trackingMetric' + sort), value, detail, sort === route.sort);
     };
-    if (route.sort === 'OPERATIONS')
+    if (route.sort === 'OPERATIONS' || (operations && !route.deviceId))
         rate('OPERATIONS', totals ? BigInt(totals.inputOperations) + BigInt(totals.outputOperations) : null);
     if (!operations || route.deviceId) {
         rate('INPUT', totals ? BigInt(totals.input) : null);
@@ -278,9 +305,9 @@ function createPane(application: ThemeApplication, positions: Map<string, number
     submit.type = 'submit';
     const searchGroup = element('div', '', 'catalog-search');
     searchGroup.append(search, submit);
-    const type = selectField(types),
-        period = selectField(periods),
-        sort = selectField(sorts);
+    const type = simpleSelect(types),
+        period = simpleSelect(periods),
+        sort = selectField();
     form.append(searchGroup, type.label, period.label, sort.label);
     const status = element('p', '', 'history-status');
     status.role = 'status';
@@ -461,12 +488,6 @@ function createPane(application: ThemeApplication, positions: Map<string, number
             );
 
             form.classList.toggle('catalog-devices', current.devices);
-            for (const option of sort.select.options) {
-                option.hidden = current.devices
-                    ? !isDeviceSort(option.value)
-                    : !!current.deviceId && option.value === 'STOCK';
-                option.disabled = option.hidden;
-            }
             search.setAttribute(
                 'aria-label',
                 current.devices ? locale.t('trackingDeviceSearch') : locale.common('search')
@@ -481,7 +502,7 @@ function createPane(application: ThemeApplication, positions: Map<string, number
                     : locale.t({ ITEM: 'showItems', FLUID: 'showFluids', OTHER: 'trackingOther' }[value])
             );
             period.render(locale.t('trackingRange'), (value) => locale.duration(Number(value) * 60000));
-            sort.render(locale.common('sort'), (value) => locale.t('trackingSort' + value));
+            if (changed || previousLocale !== locale) renderSort(sort, current, locale);
             type.select.value = current.type || '';
             period.select.value = String(current.minutes);
             sort.select.value = current.sort;
@@ -496,6 +517,8 @@ function createPane(application: ThemeApplication, positions: Map<string, number
                   );
             if (!compact && (current.sort === 'NET_GAIN' || current.sort === 'NET_LOSS'))
                 help.append(' ', locale.t('trackingNetHelp'));
+            if (!compact && (current.sort === 'STOCK_GAIN' || current.sort === 'STOCK_LOSS'))
+                help.append(' ', locale.t('trackingStockChangeHelp'));
             scroll.setAttribute('aria-label', catalogTitle(current, locale));
             const data = current.devices ? catalog.devices : catalog.resources;
             const notice = message(state, current, catalog, locale, !data.length);

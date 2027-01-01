@@ -355,11 +355,11 @@ class StorageTrackingRecoveryTest {
                     .map(ResourceDescriptor::itemKey)
                     .collect(Collectors.toList()));
             assertEquals(
-                new IStorageHistoryStore.Stock("42", old),
+                new IStorageHistoryStore.Stock("42", old, null),
                 prior.stock()
                     .get(idle.toString()));
             assertEquals(
-                new IStorageHistoryStore.Stock("11", old),
+                new IStorageHistoryStore.Stock("11", old, null),
                 prior.stock()
                     .get(active.toString()));
             var afterGap = store.resources(
@@ -371,6 +371,33 @@ class StorageTrackingRecoveryTest {
                 afterGap.stock()
                     .isEmpty());
             assertEquals(Collections.singletonList(description(active)), afterGap.entries());
+            // A restart inside the period does not invalidate either independently measured endpoint.
+            store.append(
+                grid,
+                descriptions,
+                Collections.singletonList(
+                    new StorageHistoryPoint(now, 2, StorageHistoryPoint.Kind.STOCK, active, 18, 0, 0, 0, 0, null)));
+            var change = store.resources(
+                grid,
+                null,
+                new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK_GAIN, now - 10, now),
+                10);
+            assertEquals(Collections.singletonList(description(active)), change.entries());
+            assertEquals(
+                "7",
+                change.stock()
+                    .get(active.toString())
+                    .change());
+            assertNull(
+                store
+                    .resources(
+                        grid,
+                        null,
+                        new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK_LOSS, old, now),
+                        10)
+                    .stock()
+                    .get(active.toString())
+                    .change());
             assertTrue(
                 store.resources(grid, null, new ResourceFilter(null, null, ResourceSort.NAME, old, now - 4), 10)
                     .entries()

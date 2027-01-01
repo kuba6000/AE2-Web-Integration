@@ -23,25 +23,35 @@ public final class ResourceCatalogue {
     // change. Each gap has its own measurement, so the ID breaks ties at the same millisecond.
     // Join the optional barrier before scanning old measurements. In the correlated archive
     // search SQLite otherwise recomputes the barrier for every candidate measurement.
-    public static final String STOCK_ANCHORS = """
+    private static final String STOCK_BARRIER = """
         WITH latest AS MATERIALIZED (
-            SELECT m.generation FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id
+            SELECT m.generation FROM %network% n CROSS JOIN history_measurements m ON m.grid_id = n.id
             WHERE m.observed_at <= n.until
             ORDER BY m.observed_at DESC, m.id DESC LIMIT 1
-        ), barrier AS MATERIALIZED (
-            SELECT m.observed_at, m.id FROM network n CROSS JOIN history_measurements m ON m.grid_id = n.id
-            WHERE m.observed_at <= n.until AND (m.generation <> (SELECT generation FROM latest)
-                OR EXISTS (SELECT 1 FROM history_coverage c WHERE c.measurement_id = m.id AND c.kind = 'GAP'))
-            ORDER BY m.observed_at DESC, m.id DESC LIMIT 1
         )
+        SELECT m.observed_at, m.id FROM %network% n CROSS JOIN history_measurements m ON m.grid_id = n.id
+        WHERE m.observed_at <= n.until AND (m.generation <> (SELECT generation FROM latest)
+            OR EXISTS (SELECT 1 FROM history_coverage c WHERE c.measurement_id = m.id AND c.kind = 'GAP'))
+        ORDER BY m.observed_at DESC, m.id DESC LIMIT 1
+        """;
+
+    public static final String RETAINED_STOCK_OBSERVATION = """
+        SELECT 1 FROM network g CROSS JOIN history_measurements r ON r.grid_id = g.id
+        CROSS JOIN history_coverage c ON c.measurement_id = r.id
+        WHERE r.observed_at BETWEEN g.expiry AND g.until AND c.kind = 'OBSERVATION'
+        """;
+
+    /** The named CTE supplies a grid ID and an inclusive observation cutoff. */
+    public static String stockBarrier(String network) {
+        return STOCK_BARRIER.replace("%network%", network);
+    }
+
+    public static final String STOCK_ANCHORS = "WITH barrier AS MATERIALIZED (" + stockBarrier("network") + ")\n" + """
         SELECT m.id, m.observed_at FROM network n LEFT JOIN barrier b ON 1 = 1
         CROSS JOIN history_measurements m ON m.grid_id = n.id
-        WHERE m.observed_at < n.expiry AND EXISTS (
-            SELECT 1 FROM network g CROSS JOIN history_measurements r ON r.grid_id = g.id
-            CROSS JOIN history_coverage c ON c.measurement_id = r.id
-            WHERE r.observed_at BETWEEN g.expiry AND g.until AND c.kind = 'OBSERVATION'
-        ) AND (b.id IS NULL OR (m.observed_at, m.id) > (b.observed_at, b.id))
-        """;
+        WHERE m.observed_at < n.expiry AND EXISTS (%observed%)
+            AND (b.id IS NULL OR (m.observed_at, m.id) > (b.observed_at, b.id))
+        """.replace("%observed%", RETAINED_STOCK_OBSERVATION);
 
     public static void upsert(@NotNull Connection db, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
         @NotNull Set<StableKey> referenced) throws SQLException {

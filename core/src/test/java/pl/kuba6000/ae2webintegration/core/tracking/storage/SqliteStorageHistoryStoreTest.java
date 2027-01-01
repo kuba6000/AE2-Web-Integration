@@ -33,6 +33,155 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 class SqliteStorageHistoryStoreTest {
 
     @Test
+    void stockChangeRanksBoundedSnapshotsBeforeUnknownChanges() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey gain = StableKey.random();
+        StableKey loss = StableKey.random();
+        StableKey idle = StableKey.random();
+        StableKey unknown = StableKey.random();
+        long from = System.currentTimeMillis() - 60000;
+        long until = from + 60000;
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    stock(gain, from - 1, 200),
+                    stock(loss, from - 1, 50),
+                    stock(idle, from - 1, 5),
+                    stock(gain, from, 100),
+                    stock(gain, from, 110),
+                    stock(gain, from + 1, 160),
+                    stock(unknown, from + 1, 900),
+                    stock(loss, until, 0),
+                    stock(gain, until, 130),
+                    new StorageHistoryPoint(until, 7, StorageHistoryPoint.Kind.OBSERVATION, null, 0, 0, 0, 0, 0, null),
+                    stock(gain, until + 1, 1)));
+            assertEquals(
+                stock(loss, from - 1, 50),
+                store.read(grid, loss, from, until, 20)
+                    .baseline(),
+                "The first stock change in a complete window must not hide the opening stock");
+            for (IStorageHistoryStore.ResourceSort order : Arrays
+                .asList(IStorageHistoryStore.ResourceSort.STOCK_GAIN, IStorageHistoryStore.ResourceSort.STOCK_LOSS)) {
+                IStorageHistoryStore.ResourceFilter filter = new IStorageHistoryStore.ResourceFilter(
+                    null,
+                    ResourceType.ITEM,
+                    order,
+                    from,
+                    until);
+                boolean gains = order == IStorageHistoryStore.ResourceSort.STOCK_GAIN;
+                IStorageHistoryStore.ResourcePage first = store.resources(grid, null, filter, 2);
+                assertEquals(
+                    gains ? gain : loss,
+                    first.entries()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    idle,
+                    first.entries()
+                        .get(1)
+                        .itemKey());
+                assertNotNull(first.nextAfter());
+                IStorageHistoryStore.ResourcePage rest = store.resources(grid, first.nextAfter(), filter, 2);
+                assertEquals(
+                    gains ? loss : gain,
+                    rest.entries()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    unknown,
+                    rest.entries()
+                        .get(1)
+                        .itemKey());
+                assertEquals(
+                    "0",
+                    first.stock()
+                        .get(idle.toString())
+                        .change());
+                assertEquals(
+                    "20",
+                    (gains ? first : rest).stock()
+                        .get(gain.toString())
+                        .change());
+                assertEquals(
+                    "-50",
+                    (gains ? rest : first).stock()
+                        .get(loss.toString())
+                        .change());
+                assertNull(
+                    rest.stock()
+                        .get(unknown.toString())
+                        .change());
+            }
+        }
+    }
+
+    @Test
+    void stockChangeRequiresConfirmedEndpointsAcrossGaps() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey key = StableKey.random();
+        long from = System.currentTimeMillis() - 60000;
+        long until = from + 60000;
+        IStorageHistoryStore.ResourceFilter filter = new IStorageHistoryStore.ResourceFilter(
+            null,
+            ResourceType.ITEM,
+            IStorageHistoryStore.ResourceSort.STOCK_GAIN,
+            from,
+            until);
+        StorageHistoryPoint gap = new StorageHistoryPoint(
+            until,
+            7,
+            StorageHistoryPoint.Kind.GAP,
+            null,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null);
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    stock(key, from, 5),
+                    new StorageHistoryPoint(until, 7, FLOW_OBSERVATION, null, 0, 0, 0, 0, 0, from)));
+            assertNull(
+                store.resources(grid, null, filter, 1)
+                    .stock()
+                    .get(key.toString())
+                    .change(),
+                "Flow alone cannot confirm unchanged stock");
+            append(store, grid, Arrays.asList(stock(key, until, 7), gap));
+            assertNull(
+                store.resources(grid, null, filter, 1)
+                    .stock()
+                    .get(key.toString())
+                    .change());
+            append(store, grid, Collections.singletonList(stock(key, until, 9)));
+            assertEquals(
+                "4",
+                store.resources(grid, null, filter, 1)
+                    .stock()
+                    .get(key.toString())
+                    .change(),
+                "A fresh sample after the gap confirms the closing stock, even in the same millisecond");
+            append(
+                store,
+                grid,
+                Collections.singletonList(
+                    new StorageHistoryPoint(from, 7, StorageHistoryPoint.Kind.GAP, null, 0, 0, 0, 0, 0, null)));
+            assertNull(
+                store.resources(grid, null, filter, 1)
+                    .stock()
+                    .get(key.toString())
+                    .change(),
+                "The opening sample cannot cross a gap either");
+        }
+    }
+
+    @Test
     void netAndCombinedOperationRankingsPageBeforeReturningStockOnlyResources() throws Exception {
         StableKey grid = StableKey.random();
         StableKey gain = StableKey.random();

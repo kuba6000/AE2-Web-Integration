@@ -89,6 +89,64 @@ test('Tracking groups network history and aligns each title with the terminal', 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
+test('Explorer ranks stock changes independently of flow and keeps only the ranked change in the sidebar', async (t) => {
+    const { page, base } = await fixture(t);
+    const observedAt = Date.now();
+    let query;
+    await page.route('**/tracking/resources?**', (route) => {
+        query = new URL(route.request().url()).searchParams;
+        const change = query.get('sort') === 'STOCK_GAIN' ? '9007199254740993' : '-12';
+        return route.fulfill({
+            json: {
+                status: 'OK',
+                data: [iron, { ...iron, itemKey: 'unknown' }, { ...iron, itemKey: 'missing' }],
+                stock: {
+                    iron: { quantity: '9007199254741000', observedAt, change },
+                    unknown: { quantity: '2', observedAt, change: null }
+                },
+                activity: { iron: { input: '60', output: '120', inputOperations: '1', outputOperations: '2' } }
+            }
+        });
+    });
+    const url = base + '#/grids/' + gridA + '/tracking?sort=STOCK_GAIN';
+    await page.goto(url);
+    const stats = page.locator('.catalog-list .catalog-stats');
+    await stats.first().waitFor();
+    assert.equal(query.get('sort'), 'STOCK_GAIN');
+    assert.equal(query.get('type'), 'ITEM');
+    const sort = page.getByRole('combobox', { name: 'Sort by' });
+    assert.deepEqual(
+        await sort
+            .locator('optgroup')
+            .evaluateAll((groups) =>
+                groups.map((group) => [group.label, ...Array.from(group.children, (option) => option.value)])
+            ),
+        [
+            ['Stock', 'STOCK', 'STOCK_GAIN', 'STOCK_LOSS'],
+            ['Flow', 'INPUT', 'OUTPUT', 'NET_GAIN', 'NET_LOSS'],
+            ['Operations', 'OPERATIONS', 'INSERTS', 'EXTRACTS'],
+            ['General', 'RECENT', 'NAME', 'NAME_DESC']
+        ]
+    );
+    assert.deepEqual(await stats.first().locator('div > dd:first-of-type').allTextContents(), [
+        '9,007,199,254,741,000',
+        '+9,007,199,254,740,993',
+        '1',
+        '2'
+    ]);
+    assert.deepEqual(await stats.locator('.catalog-ranked dd').allTextContents(), ['+9,007,199,254,740,993', '—', '—']);
+    await sort.selectOption('STOCK_LOSS');
+    await stats.first().getByText('-12', { exact: true }).waitFor({ timeout: 3000 });
+    await page.locator('.catalog-list a').first().click();
+    const compact = page.locator('.catalog-compact a[aria-current=page]');
+    await compact.waitFor();
+    assert.deepEqual(await compact.locator('dd').allTextContents(), ['-12']);
+    await page.goto(url + '&deviceId=42');
+    await page.locator('.tracking-pane:not(.catalog-compact) .catalog-stats').first().waitFor();
+    assert.equal(query.get('sort'), 'OPERATIONS');
+    assert.equal(await sort.locator('option[value^=STOCK]').count(), 0);
+});
+
 test('Explorer searches across types, ranks exact net and changes the local period end', async (t) => {
     const { page, base } = await fixture(t);
     const water = { ...iron, itemKey: 'water', resourceType: 'FLUID', displayName: 'Water' };
@@ -114,7 +172,7 @@ test('Explorer searches across types, ranks exact net and changes the local peri
     });
     const end = Date.now() - 86400000;
     await page.goto(base + '#/grids/' + gridA + '/tracking?search=water&until=' + end);
-    await page.getByRole('button', { name: 'Search all types' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Search all types' }).click();
     await page.locator('.catalog-list').getByText('Water', { exact: true }).waitFor();
     await assertCatalogAlignment(page);
     assert.equal(queries.length, 2);
@@ -178,7 +236,7 @@ test('Explorer reports unassigned flow even with no visible devices and never li
     );
     await page.goto(base + '#/grids/' + gridA + '/tracking?devices=1&itemKey=water');
     const row = page.locator('.catalog-unattributed');
-    await row.waitFor({ timeout: 3000 });
+    await row.waitFor();
     assert.match(await row.innerText(), /Unattributed/);
     assert.match(await row.innerText(), /24/);
     assert.match(await row.innerText(), /10/);
@@ -392,6 +450,7 @@ test('Tracking distinguishes incoming volume from insertion frequency and scroll
     await page.waitForURL(/sort=INSERTS/);
     assert.equal(await type.inputValue(), '');
     await results.getByRole('link').first().filter({ hasText: 'Frequent transfer' }).waitFor();
+    assert.deepEqual(await first.locator('.catalog-stats dd').allTextContents(), ['—', '10', '10', '0']);
     const archived = results.getByRole('link', { name: /Archived 20/ });
     await archived.scrollIntoViewIfNeeded();
     const offset = await results.evaluate((el) => el.scrollTop);
@@ -473,6 +532,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.doesNotMatch(await row.innerText(), /NONE|Units/);
     assert.equal(queries[0].get('minutes'), '15');
     assert.equal(queries[0].has('type') || queries[0].has('itemKey'), false);
+    assert.equal(await catalog.getByRole('combobox', { name: 'Sort by' }).locator('optgroup').count(), 0);
     await catalog.getByRole('searchbox').fill('depot');
     await catalog.getByRole('combobox', { name: 'Sort by' }).selectOption('EXTRACTS');
     await page.waitForURL(/sort=EXTRACTS/);

@@ -309,7 +309,7 @@ export type ActivityTotals = {
     inputOperations: string;
     outputOperations: string;
 };
-export type StockObservation = { quantity: string; observedAt: number };
+export type StockObservation = { quantity: string; observedAt: number; change?: string | null };
 export type ResourceHistoryPoint = ActivityTotals & {
     flowFrom: number | null;
     observedAt: number;

@@ -215,7 +215,7 @@ class TrackingResourcesRequestTest extends GridTestScope {
             }
             assertEquals(new JsonPrimitive("0"), scoped.get("input"));
             assertEquals(new JsonPrimitive("0"), scoped.get("output"));
-            for (String sort : Arrays.asList("NET_GAIN", "NET_LOSS")) {
+            for (String sort : Arrays.asList("NET_GAIN", "NET_LOSS", "STOCK_GAIN", "STOCK_LOSS")) {
                 assertEquals(
                     "BAD_PARAM",
                     request(user, grid, "&sort=" + sort).get("status")
@@ -223,6 +223,10 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 assertEquals(
                     "OK",
                     request(user, grid, "&type=ITEM&sort=" + sort).get("status")
+                        .getAsString());
+                if (sort.startsWith("STOCK")) assertEquals(
+                    "BAD_PARAM",
+                    request(user, grid, "&type=ITEM&deviceId=1&sort=" + sort).get("status")
                         .getAsString());
             }
             assertEquals(
@@ -396,6 +400,13 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 observedAt,
                 stock.get("observedAt")
                     .getAsLong());
+            JsonObject oneSample = request(user, gridKey, "&type=ITEM&sort=STOCK_GAIN&minutes=15&until=" + observedAt)
+                .getAsJsonObject("stock")
+                .getAsJsonObject(a.toString());
+            assertTrue(
+                oneSample.get("change")
+                    .isJsonNull(),
+                "A lone closing sample has no measured change");
             JsonObject descending = request(user, gridKey, "&sort=NAME_DESC&limit=1");
             assertEquals(
                 b.toString(),

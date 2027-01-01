@@ -44,6 +44,8 @@ public interface IStorageHistoryStore extends AutoCloseable {
         NAME_DESC,
         RECENT,
         STOCK,
+        STOCK_GAIN,
+        STOCK_LOSS,
         INPUT,
         OUTPUT,
         NET_GAIN,
@@ -53,7 +55,15 @@ public interface IStorageHistoryStore extends AutoCloseable {
         EXTRACTS;
 
         public boolean requiresType() {
-            return this == STOCK || this == INPUT || this == OUTPUT || this == NET_GAIN || this == NET_LOSS;
+            return this == STOCK || ranksStockChange()
+                || this == INPUT
+                || this == OUTPUT
+                || this == NET_GAIN
+                || this == NET_LOSS;
+        }
+
+        public boolean ranksStockChange() {
+            return this == STOCK_GAIN || this == STOCK_LOSS;
         }
     }
 
@@ -102,9 +112,12 @@ public interface IStorageHistoryStore extends AutoCloseable {
     record Activity(@NotNull String input, @NotNull String output, @NotNull String inputOperations,
         @NotNull String outputOperations) {}
 
-    /** Last retained stock measurement; a recorded zero is distinct from an absent measurement. */
+    /**
+     * Last retained stock measurement. Change is the signed difference between the closing and opening stock
+     * for stock gain/loss rankings, null for other rankings or when either measurement is unavailable.
+     */
     @Desugar
-    record Stock(@NotNull String quantity, long observedAt) {}
+    record Stock(@NotNull String quantity, long observedAt, @Nullable String change) {}
 
     @Desugar
     record ResourcePage(@NotNull List<ResourceDescriptor> entries, @Nullable Long nextAfter,
