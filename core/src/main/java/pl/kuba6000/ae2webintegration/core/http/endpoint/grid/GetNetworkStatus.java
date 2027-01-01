@@ -44,7 +44,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
  * @responseExample 200
  *                  {"status":"OK","data":{"nodeCount":5,"channelsEnabled":true,"truncated":false,
  *                  "infiniteEnergy":false,"storedEnergy":1250,"maxEnergy":2000,"averageInput":3.5,
- *                  "averageUsage":3.25,"channelsUsed":2,"machines":[{"resource":{"resourceType":"ITEM",
+ *                  "averageUsage":3.25,"channelsUsed":2,"machines":[{"resource":{"resourceType":"ITEM","addonType":null,
  *                  "registryNamespace":"ae2","registryPath":"drive","componentCount":0,"damage":0,
  *                  "displayName":"ME Drive","itemKey":null,"icon":null},"count":2,"idlePower":1,
  *                  "missingChannel":false}]},"icons":null}
