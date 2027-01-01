@@ -52,7 +52,9 @@ public final class NativeItemIdentity {
                     .getComponentsPatch()))
                 return null;
         }
-        CompoundTag tag = key.toTagGeneric(registries);
+        CompoundTag tag = key instanceof AEItemKey || key instanceof AEFluidKey ? key.toTagGeneric(registries)
+            : addonTag(key, registries);
+        if (tag == null) return null;
         // The native codec allocates its tag first. Bounds cover only the subsequent traversal.
         return StableKey.createOptional(sink -> {
             StableKey.writeText(sink, kind(key));
@@ -117,7 +119,15 @@ public final class NativeItemIdentity {
         // Built-in AE keys retain immutable identity under AE2's read-only tag/stack contract.
         if (key instanceof AEItemKey || key instanceof AEFluidKey) return key;
         HolderLookup.Provider registries = registries();
-        return decodeCopy(key, key.toTagGeneric(registries), registries);
+        CompoundTag tag = addonTag(key, registries);
+        return tag == null ? null : decodeCopy(key, tag, registries);
+    }
+
+    private static @Nullable CompoundTag addonTag(@NotNull AEKey key, @NotNull HolderLookup.Provider registries) {
+        // Same codec as AEKey.toTagGeneric, but an explicit codec rejection leaves the addon display-only.
+        return (CompoundTag) AEKey.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), key)
+            .result()
+            .orElse(null);
     }
 
     private static @Nullable AEKey decodeCopy(@NotNull AEKey key, @NotNull CompoundTag tag,
@@ -125,7 +135,8 @@ public final class NativeItemIdentity {
         AEKey copy = key.getType()
             .loadKeyFromTag(registries, tag);
         // Some addon codecs drop variant data. Such a copy cannot represent the original in the reverse cache.
-        return copy != null && copy.getType() == key.getType() && key.equals(copy) ? copy : null;
+        if (copy == null || copy.getType() != key.getType()) return null;
+        return key.equals(copy) && copy.equals(key) && key.hashCode() == copy.hashCode() ? copy : null;
     }
 
     private static boolean isPersistent(@NotNull DataComponentPatch patch) {

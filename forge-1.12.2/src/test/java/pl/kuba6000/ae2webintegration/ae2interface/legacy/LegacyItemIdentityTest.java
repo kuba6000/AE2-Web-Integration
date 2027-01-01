@@ -2,6 +2,8 @@ package pl.kuba6000.ae2webintegration.ae2interface.legacy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -24,7 +26,9 @@ class LegacyItemIdentityTest {
         StableKey item = StableKey.parse("pM7ogxHutuA58ldUNLy65A");
         StableKey fluid = StableKey.parse("Sbr-SZzrwlToDGVw_WJ_7w");
         assertEquals(item, LegacyItemIdentity.encode(wool));
-        assertEquals(item, LegacyItemIdentity.encode(AEItemStack.fromItemStack(wool)));
+        AEItemStack nativeWool = AEItemStack.fromItemStack(wool);
+        assertNotNull(nativeWool);
+        assertEquals(item, LegacyItemIdentity.encode(nativeWool));
         assertEquals(fluid, LegacyItemIdentity.encode(water));
         assertEquals(fluid, LegacyItemIdentity.encode(AEFluidStack.fromFluidStack(water)));
     }

@@ -44,7 +44,7 @@ public interface AEStackMixin extends IAEStack, IAEGenericStack, IAEKey {
     @Override
     default @Nullable AddonType web$getAddonType() {
         if (this instanceof IAEItemStack || this instanceof IAEFluidStack) return null;
-        IAEStackType<?> type = LegacyItemIdentity.addonType(this);
+        IAEStackType<?> type = LegacyItemIdentity.addonType(this, AddonType::validId);
         if (type == null) return null;
         String id = type.getId();
         String label;
@@ -62,17 +62,17 @@ public interface AEStackMixin extends IAEStack, IAEGenericStack, IAEKey {
     default boolean web$supportsStableIdentity() {
         IAEStack<?> stack = this;
         return stack instanceof AEItemStack || stack instanceof AEFluidStack
-            || LegacyItemIdentity.addonType(stack) != null;
+            || LegacyItemIdentity.addonType(stack, AddonType::validId) != null;
     }
 
     @Override
     default @Nullable StableKey web$getKey() {
-        return LegacyItemIdentity.encode(this);
+        return LegacyItemIdentity.encode(this, AddonType::validId);
     }
 
     @Override
     default @Nullable StableKey web$getCopiedKey() {
-        return LegacyItemIdentity.encodeCopy(this);
+        return LegacyItemIdentity.encodeCopy(this, AddonType::validId);
     }
 
     @Override

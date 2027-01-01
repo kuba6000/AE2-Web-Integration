@@ -122,17 +122,21 @@ public final class LegacyItemIdentity {
 
     /** Only for private, reset copies. The native channel must be able to restore the same variant. */
     public static @Nullable StableKey encodeChannel(@NotNull IAEStack<?> copy, @NotNull String channelId) {
+        NBTTagCompound tag = new NBTTagCompound();
         try {
-            NBTTagCompound tag = new NBTTagCompound();
             copy.writeToNBT(tag);
-            if (tag.isEmpty()) return null;
-            StableKey key = encode("ae-channel", channelId, 0, tag);
-            if (key == null) return null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        if (tag.isEmpty()) return null;
+        StableKey key = encode("ae-channel", channelId, 0, tag);
+        if (key == null) return null;
+        try {
             IAEStack<?> restored = copy.getChannel()
                 .createFromNBT(tag);
             return restored != null && sameVariant(copy, restored) ? key : null;
         } catch (RuntimeException unavailable) {
-            // Third-party codecs may reject a particular variant or fail to read a reset stack.
+            // Third-party codecs may fail to read a reset stack.
             return null;
         }
     }

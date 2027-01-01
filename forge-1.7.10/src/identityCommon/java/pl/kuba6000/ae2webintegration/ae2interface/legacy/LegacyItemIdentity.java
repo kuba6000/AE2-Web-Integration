@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -98,19 +99,19 @@ public final class LegacyItemIdentity {
             null);
     }
 
-    public static @Nullable StableKey encode(@NotNull IAEStack<?> stack) {
-        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) return encodeCopy(stack);
+    public static @Nullable StableKey encode(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
+        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) return encodeCopy(stack, validId);
         IAEStack<?> normalized = copy(stack);
-        return normalized == null ? null : encodeCopy(normalized);
+        return normalized == null ? null : encodeCopy(normalized, validId);
     }
 
     /** A registered ID is the disk discriminator. Network IDs depend on the installed types. */
-    public static @Nullable IAEStackType<?> addonType(@NotNull IAEStack<?> stack) {
+    public static @Nullable IAEStackType<?> addonType(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
         try {
             IAEStackType<?> type = stack.getStackType();
             if (type == null) return null;
             String id = type.getId();
-            if (id == null || id.isEmpty() || IAEStack.ST_ITEM.equals(id) || IAEStack.ST_FLUID.equals(id)) return null;
+            if (!validId.test(id) || IAEStack.ST_ITEM.equals(id) || IAEStack.ST_FLUID.equals(id)) return null;
             return AEStackTypeRegistry.getType(id) == type ? type : null;
         } catch (RuntimeException unavailable) {
             return null;
@@ -118,7 +119,7 @@ public final class LegacyItemIdentity {
     }
 
     /** Addon stacks must be detached and reset by copy before entering this path. */
-    public static @Nullable StableKey encodeCopy(@NotNull IAEStack<?> stack) {
+    public static @Nullable StableKey encodeCopy(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
         if (stack instanceof AEItemStack item) {
             return encode(
                 "item",
@@ -135,20 +136,30 @@ public final class LegacyItemIdentity {
                 0,
                 (NBTTagCompound) fluid.getTagCompound());
         }
-        IAEStackType<?> type = addonType(stack);
+        IAEStackType<?> type = addonType(stack, validId);
         if (type == null) return null;
+        String id;
+        NBTTagCompound tag;
         try {
-            NBTTagCompound tag = stack.toNBTGeneric();
-            if (!type.getId()
-                .equals(tag.getString("StackType"))) return null;
-            StableKey key = encode("ae-stack", type.getId(), 0, tag);
-            // Some native readers cannot reconstruct an empty stack or all of its variant data.
-            if (key == null) return null;
-            IAEStack<?> decoded = type.loadStackFromNBT(tag);
-            return decoded != null && decoded.getStackType() == type && stack.equals(decoded) ? key : null;
+            id = type.getId();
+            tag = stack.toNBTGeneric();
+            if (!id.equals(tag.getString("StackType"))) return null;
         } catch (RuntimeException unavailable) {
             return null;
         }
+        // Enforce canonical writer limits before a native reader can consume or modify the payload.
+        StableKey key = encode("ae-stack", id, 0, tag);
+        if (key == null) return null;
+        try {
+            IAEStack<?> decoded = type.loadStackFromNBT(tag);
+            return decoded != null && decoded.getStackType() == type && sameIdentity(stack, decoded) ? key : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static boolean sameIdentity(@NotNull IAEStack<?> stack, @NotNull IAEStack<?> other) {
+        return stack.equals(other) && other.equals(stack) && stack.hashCode() == other.hashCode();
     }
 
     public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack) {
@@ -160,12 +171,10 @@ public final class LegacyItemIdentity {
         }
         try {
             IAEStack<?> result = stack.copy();
-            if (result == stack || result.getStackType() != stack.getStackType()) return null;
+            if (result == null || result == stack || result.getStackType() != stack.getStackType()) return null;
             result.reset();
             // The reverse cache probes a retained copy with live stacks from any grid.
-            if (!stack.equals(result) || !result.equals(stack)
-                || stack.hashCode() != result.hashCode()
-                || result.getStackSize() != 0
+            if (!sameIdentity(stack, result) || result.getStackSize() != 0
                 || result.isCraftable()
                 || result.getCountRequestable() != 0
                 || result.getCountRequestableCrafts() != 0

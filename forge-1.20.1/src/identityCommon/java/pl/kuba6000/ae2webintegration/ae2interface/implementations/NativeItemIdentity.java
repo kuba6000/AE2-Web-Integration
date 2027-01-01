@@ -110,7 +110,8 @@ public final class NativeItemIdentity {
         AEKey copy = key.getType()
             .loadKeyFromTag(tag);
         // Some addon codecs drop variant data. Such a copy cannot represent the original in the reverse cache.
-        return copy != null && copy.getType() == key.getType() && key.equals(copy) ? copy : null;
+        if (copy == null || copy.getType() != key.getType()) return null;
+        return key.equals(copy) && copy.equals(key) && key.hashCode() == copy.hashCode() ? copy : null;
     }
 
     private static @NotNull String kind(@NotNull AEKey key) {

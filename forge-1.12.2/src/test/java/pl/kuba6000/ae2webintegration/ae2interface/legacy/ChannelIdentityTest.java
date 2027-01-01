@@ -4,16 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import appeng.api.config.FuzzyMode;
 import appeng.api.storage.IStorageChannel;
+import appeng.api.storage.channels.IFluidStorageChannel;
+import appeng.api.storage.channels.IItemStorageChannel;
 import appeng.api.storage.data.IItemList;
+import appeng.core.api.ApiStorage;
 import appeng.util.item.AEStack;
 import io.netty.buffer.ByteBuf;
 import pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations.AEStackMixin;
@@ -25,6 +30,30 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 class ChannelIdentityTest {
 
     @Test
+    void builtInChannelsNeverSupplyAddonTypesEvenWithAnAlias() {
+        ApiStorage storage = new ApiStorage();
+        ChannelTypes types = new ChannelTypes();
+        IItemStorageChannel items = storage.getStorageChannel(IItemStorageChannel.class);
+        IFluidStorageChannel fluids = storage.getStorageChannel(IFluidStorageChannel.class);
+        types.register(IItemStorageChannel.class, items);
+        types.register(IFluidStorageChannel.class, fluids);
+        assertNull(types.lookup(items));
+        assertNull(types.lookup(fluids));
+        types.register(items.getClass(), items);
+        assertNull(types.lookup(items));
+    }
+
+    @Test
+    void codecFailuresAreUnkeyedButCanonicalWriterErrorsPropagate() {
+        ChannelTypes types = new ChannelTypes();
+        Channel channel = new Channel(types);
+        types.register(IEssentiaStorageChannel.class, channel);
+        assertThrows(IllegalArgumentException.class, () -> new Aspect(channel, "\uD800").web$getKey());
+        channel.writeFailure = true;
+        assertNull(new Aspect(channel, "aer").web$getKey());
+    }
+
+    @Test
     void registryReusesNormalizedChannelCopiesAcrossOwnersAndReloadsByContract() {
         ChannelTypes types = new ChannelTypes();
         Channel channel = new Channel(types);
@@ -32,7 +61,7 @@ class ChannelIdentityTest {
         types.register(IEssentiaStorageChannel.class, channel);
         types.register(OtherChannel.class, other);
         Aspect live = new Aspect(channel, "Aa").setStackSize(73).setCraftable(true).setCountRequestable(8);
-        assertEquals(IEssentiaStorageChannel.class.getName(), live.web$getAddonType().id());
+        assertEquals(new AddonType(IEssentiaStorageChannel.class.getName(), "Essentia"), live.web$getAddonType());
         assertEquals("Essentia", live.web$getDisplayName());
         ItemIdentityRegistry registry = new ItemIdentityRegistry();
         IIdentityHolder first = new IIdentityHolder() {};
@@ -46,8 +75,12 @@ class ChannelIdentityTest {
         assertEquals(73, live.getStackSize());
         assertTrue(live.isCraftable());
         assertEquals(8, live.getCountRequestable());
-        assertNotEquals(key, registry.remember(first, new Aspect(channel, "BB")));
-        assertNotEquals(key, registry.remember(first, new Aspect(other, "Aa")));
+        StableKey collision = registry.remember(first, new Aspect(channel, "BB"));
+        StableKey otherContract = registry.remember(first, new Aspect(other, "Aa"));
+        assertNotNull(collision);
+        assertNotNull(otherContract);
+        assertNotEquals(key, collision);
+        assertNotEquals(key, otherContract);
 
         NBTTagCompound saved = new NBTTagCompound();
         live.writeToNBT(saved);
@@ -56,7 +89,9 @@ class ChannelIdentityTest {
         Channel replacement = new Channel(reloaded);
         reloaded.register(OtherChannel.class, new Channel(reloaded));
         reloaded.register(IEssentiaStorageChannel.class, replacement);
-        assertEquals(key, registry.remember(first, replacement.createFromNBT(saved)));
+        Aspect restored = replacement.createFromNBT(saved);
+        assertNotNull(restored);
+        assertEquals(key, registry.remember(first, restored));
     }
 
     @Test
@@ -90,6 +125,7 @@ class ChannelIdentityTest {
         int writes;
         boolean lossy;
         boolean aliasedCopy;
+        boolean writeFailure;
 
         Channel(ChannelTypes types) {
             this.types = types;
@@ -102,17 +138,17 @@ class ChannelIdentityTest {
         }
 
         @Override
-        public IItemList<Aspect> createList() {
+        public @NotNull IItemList<Aspect> createList() {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public Aspect createStack(Object input) {
+        public Aspect createStack(@NotNull Object input) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public Aspect readFromPacket(ByteBuf input) {
+        public Aspect readFromPacket(@NotNull ByteBuf input) {
             throw new UnsupportedOperationException();
         }
     }
@@ -142,6 +178,7 @@ class ChannelIdentityTest {
 
         @Override
         public void writeToNBT(NBTTagCompound tag) {
+            if (channel.writeFailure) throw new IllegalArgumentException("Unencodable variant");
             channel.writes++;
             tag.setString("Aspect", aspect);
             tag.setLong("Count", getStackSize());
