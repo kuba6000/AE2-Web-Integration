@@ -40,6 +40,23 @@ export type HistoricalResource = Omit<ResourceDescription, 'icon' | 'itemKey'> &
     itemKey: string;
     icon?: IconReference | null;
 };
+export type NetworkStatus = {
+    nodeCount: number;
+    infiniteEnergy: boolean;
+    storedEnergy: number | null;
+    maxEnergy: number | null;
+    averageInput: number | null;
+    averageUsage: number | null;
+    channelsEnabled: boolean;
+    channelsUsed: number | null;
+    truncated: boolean;
+    machines: {
+        resource: ResourceDescription;
+        count: number;
+        idlePower: number | null;
+        missingChannel: boolean | null;
+    }[];
+};
 export type ResourceStack = ResourceDescription & {
     quantity: number;
 };

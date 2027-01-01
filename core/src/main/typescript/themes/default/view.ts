@@ -114,6 +114,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
     const standingOrdersView = createStandingOrdersView(windowFrame, application);
     lifetime.onCleanup(() => standingOrdersView.dispose());
     const settingsView = createSettingsView(windowFrame, application);
+    lifetime.onCleanup(settingsView.dispose);
     const databaseView = createDatabaseView(windowFrame);
     const serverSettingsView = createServerSettingsView(windowFrame, application, tooltips);
     const aboutView = createAboutView(windowFrame, modVersion);

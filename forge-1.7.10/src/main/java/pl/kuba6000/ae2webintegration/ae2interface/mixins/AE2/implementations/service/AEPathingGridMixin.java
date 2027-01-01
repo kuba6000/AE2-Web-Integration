@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations.se
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -11,13 +12,14 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.me.cache.PathGridCache;
 import appeng.util.Platform;
+import pl.kuba6000.ae2webintegration.ae2interface.accessors.IPathingChannels;
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 
 @Mixin(value = PathGridCache.class, remap = false)
-public abstract class AEPathingGridMixin implements IAEPathingGrid {
+public abstract class AEPathingGridMixin implements IAEPathingGrid, IPathingChannels {
 
     @Shadow
     @Final
@@ -28,6 +30,10 @@ public abstract class AEPathingGridMixin implements IAEPathingGrid {
 
     @Shadow
     private boolean updateNetwork;
+
+    @Override
+    @Accessor("channelsInUse")
+    public abstract int web$getChannelsInUse();
 
     @Inject(method = "recalcController()V", at = @At("RETURN"))
     private void web$controllerValidated(CallbackInfo callback) {

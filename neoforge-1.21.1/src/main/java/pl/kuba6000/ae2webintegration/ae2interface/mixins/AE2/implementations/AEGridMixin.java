@@ -31,6 +31,7 @@ import com.google.common.collect.SetMultimap;
 import com.mojang.authlib.GameProfile;
 
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.pathing.ChannelMode;
 import appeng.api.networking.security.IActionHost;
 import appeng.blockentity.networking.ControllerBlockEntity;
 import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
@@ -47,7 +48,9 @@ import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.grid.GridAccessSource;
+import pl.kuba6000.ae2webintegration.core.grid.NetworkStatus;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
@@ -87,6 +90,30 @@ public abstract class AEGridMixin implements IAEGrid, IGridPlayerSource, IGridPe
         synchronized (web$permissionsLock) {
             web$removeSource(web$nodeSources.remove(node));
         }
+    }
+
+    @Override
+    public @NotNull NetworkStatus web$getNetworkStatus() {
+        Grid grid = (Grid) (Object) this;
+        var pathing = grid.getPathingService();
+        var energy = grid.getEnergyService();
+        var nodes = grid.getNodes();
+        int nodeCount = nodes.size();
+        var builder = new NetworkStatus.Builder(nodeCount, pathing.getChannelMode() != ChannelMode.INFINITE);
+        for (IGridNode node : nodes) {
+            if (!builder.visitNode()) break;
+            var display = node.getVisualRepresentation();
+            if (display != null) {
+                builder.add((IAEKey) (Object) display, node.getIdlePowerUsage(), !node.meetsChannelRequirements());
+            }
+        }
+        // AE2 may refresh every power provider when its stored-energy cache expires.
+        return builder.build(
+            nodeCount > NetworkStatus.MAX_NODES ? null : energy.getStoredPower(),
+            energy.getMaxStoredPower(),
+            energy.getAvgPowerInjection(),
+            energy.getAvgPowerUsage(),
+            pathing.getUsedChannels());
     }
 
     @Override

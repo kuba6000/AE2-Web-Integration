@@ -10,6 +10,7 @@ import type { CpuState } from './cpus.js';
 import type { HistoryState } from './history.js';
 import type { ResourceHistoryState } from './resource-history.js';
 import type { SettingsState } from './settings.js';
+import type { NetworkStatusState } from './network-status.js';
 import type { ServerSettingsState, createServerSettings } from './server-settings.js';
 export type {
     ServerConfiguration,
@@ -76,6 +77,7 @@ export type ThemeState = ReadonlyData<{
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;
+    networkStatus: NetworkStatusState;
     serverSettings: ServerSettingsState;
     pins: PinsState;
     standingOrders: StandingOrdersState;

@@ -51,6 +51,7 @@ import pl.kuba6000.ae2webintegration.core.http.endpoint.crafting.GetCraftingPlan
 import pl.kuba6000.ae2webintegration.core.http.endpoint.crafting.SubmitCraftingPlan;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetGridSettings;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetGrids;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetNetworkStatus;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItemEvents;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.PatchGridSettings;
@@ -249,6 +250,7 @@ public class AE2Controller {
                     AuthService::isRateLimited,
                     AE2Controller::sendRequest);
                 api.register(GetGrids.class);
+                api.register(GetNetworkStatus.class);
                 api.register(GetResourcePins.class);
                 api.register(PostResourcePin.class);
                 api.register(PatchResourcePin.class);
