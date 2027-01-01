@@ -2,6 +2,166 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture, gridA, iron, poll, refreshingFixture, settleResponse } = require('./fixtures.cjs');
 
+test('Explorer searches across types, ranks exact net and changes the local period end', async (t) => {
+    const { page, base } = await fixture(t);
+    const water = { ...iron, itemKey: 'water', resourceType: 'FLUID', displayName: 'Water' };
+    const queries = [];
+    await page.route('**/tracking/resources?**', (route) => {
+        const q = new URL(route.request().url()).searchParams;
+        queries.push(q);
+        return route.fulfill({
+            json: {
+                status: 'OK',
+                data: q.get('type') === 'ITEM' ? [] : [water],
+                activity: {
+                    water: {
+                        input: '9007199254740994',
+                        output: '9007199254740993',
+                        inputOperations: '2',
+                        outputOperations: '3'
+                    }
+                },
+                windowEnd: Number(q.get('until')) || Date.now()
+            }
+        });
+    });
+    const end = Date.now() - 86400000;
+    await page.goto(base + '#/grids/' + gridA + '/tracking?search=water&until=' + end);
+    await page.getByRole('button', { name: 'Search all types' }).click({ timeout: 3000 });
+    await page.locator('.catalog-list').getByText('Water', { exact: true }).waitFor();
+    assert.equal(queries.length, 2);
+    assert.equal(queries[1].get('search'), 'water');
+    assert.equal(queries[1].get('sort'), 'INSERTS');
+    assert.equal(queries[1].get('until'), String(end));
+    const fields = page.locator('.catalog-filters select:visible');
+    await fields.first().selectOption('FLUID');
+    await page.waitForURL(/type=FLUID/);
+    await fields.last().selectOption('NET_GAIN');
+    await page.locator('.catalog-ranked dd').filter({ hasText: /^\+1$/ }).waitFor();
+    await page.getByRole('button', { name: 'Change end time' }).click();
+    await page.locator('input[type=datetime-local]').fill('2025-03-04T14:35');
+    const expected = await page.evaluate(() => new Date('2025-03-04T14:35').getTime());
+    const applied = page.waitForRequest(
+        (req) =>
+            req.url().includes('/tracking/resources?') &&
+            new URL(req.url()).searchParams.get('until') === String(expected)
+    );
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await applied;
+    const live = page.waitForRequest(
+        (req) => req.url().includes('/tracking/resources?') && !new URL(req.url()).searchParams.has('until')
+    );
+    await page.getByRole('link', { name: 'Return to live' }).click();
+    assert.equal(new URL((await live).url()).searchParams.get('sort'), 'NET_GAIN');
+});
+
+test('A direct history link keeps its terminal return and scope when time changes', async (t) => {
+    const { page, base } = await fixture(t);
+    const fixed = Date.now() - 3 * 3600000;
+    const opened = page.waitForResponse((r) => r.url().includes('/resource-history?'));
+    await page.goto(base + '#/grids/' + gridA + '/tracking/iron?until=' + fixed);
+    const period = page.locator('.tracking-view').getByRole('combobox', { name: 'Period' });
+    await period.waitFor();
+    assert.equal(new URL((await opened).url()).searchParams.get('until'), String(fixed));
+    const next = page.waitForRequest((r) => r.url().includes('/resource-history?'));
+    await period.selectOption('604800000');
+    assert.equal(new URL((await next).url()).searchParams.get('until'), String(fixed));
+    assert.equal(new URLSearchParams(page.url().split('?')[1]).get('until'), String(fixed));
+    await page.getByRole('link', { name: 'Return to live' }).click();
+    await page.waitForURL((u) => !u.hash.includes('until='));
+    assert.equal(await page.locator('.tracking-catalog .catalog-compact:visible').count(), 0);
+    assert.equal(
+        await page.locator('.tracking-view .tracking-back').getAttribute('href'),
+        '#/grids/' + gridA + '/items'
+    );
+});
+
+test('Explorer reports unassigned flow even with no visible devices and never links it', async (t) => {
+    const { page, base } = await fixture(t);
+    await page.route('**/tracking/devices?**', (route) =>
+        route.fulfill({
+            json: {
+                status: 'OK',
+                data: [],
+                unattributed: { input: '24', output: '0', inputOperations: '7', outputOperations: '3' },
+                windowEnd: Date.now()
+            }
+        })
+    );
+    await page.goto(base + '#/grids/' + gridA + '/tracking?devices=1&itemKey=water');
+    const row = page.locator('.catalog-unattributed');
+    await row.waitFor({ timeout: 3000 });
+    assert.match(await row.innerText(), /Unattributed/);
+    assert.match(await row.innerText(), /24/);
+    assert.match(await row.innerText(), /10/);
+    assert.equal(await row.locator('a,button').count(), 0);
+});
+
+test('Explorer explains when live recording is off and offers network settings', async (t) => {
+    const { page, base, options } = await fixture(t);
+    options.grids = [
+        {
+            key: gridA,
+            name: 'Factory',
+            isOwned: true,
+            cpuCount: 2,
+            owner: 'Alpha',
+            accessSources: {},
+            isStorageTracked: false,
+            isFlowTracked: false,
+            deviceFlowTracked: false
+        }
+    ];
+    const data = [];
+    await page.route('**/tracking/resources?**', (route) => route.fulfill({ json: { status: 'OK', data } }));
+    await page.goto(base + '#/grids/' + gridA + '/tracking');
+    const notice = page.locator('.tracking-pane .history-status');
+    await notice.getByText(/recording is off/i).waitFor({ timeout: 3000 });
+    assert.equal(
+        await notice.getByRole('link', { name: 'Network settings' }).getAttribute('href'),
+        '#/grids/' + gridA + '/settings'
+    );
+    data.push(iron);
+    await page.reload();
+    await page.locator('.catalog-list').getByText('Iron Ingot', { exact: true }).waitFor();
+    assert.match(await page.locator('.tracking-pane:visible').innerText(), /recording is off/i);
+});
+
+test('Device discovery distinguishes disabled, empty and inactive networks', async (t) => {
+    const { page, base, options } = await fixture(t);
+    const grid = {
+        key: gridA,
+        name: 'Factory',
+        isOwned: true,
+        cpuCount: 2,
+        owner: 'Alpha',
+        accessSources: {},
+        isStorageTracked: true,
+        isFlowTracked: true,
+        deviceFlowTracked: false
+    };
+    options.grids = [grid];
+    let hasDeviceHistory = false;
+    await page.route('**/tracking/devices?**', (route) =>
+        route.fulfill({ json: { status: 'OK', data: [], hasDeviceHistory, windowEnd: Date.now() } })
+    );
+    await page.goto(base + '#/grids/' + gridA + '/tracking?devices=1');
+    const status = page.locator('.tracking-pane:visible .history-status');
+    await status.getByText(/Device recording is off/).waitFor();
+    grid.deviceFlowTracked = true;
+    await page.reload();
+    await status.getByText(/No saved device history/).waitFor({ timeout: 3000 });
+    assert.equal(await status.getByRole('link').count(), 0);
+    hasDeviceHistory = true;
+    await page.reload();
+    await status.getByText(/No devices recorded in this period/).waitFor();
+    await status.getByRole('button', { name: 'Change period' }).click();
+    assert.equal(
+        await page.getByRole('combobox', { name: 'Period' }).evaluate((el) => el === document.activeElement),
+        true
+    );
+});
+
 test('Tracking finds a historical resource absent from the terminal and preserves the search on Back', async (t) => {
     const { page, base, options } = await fixture(t);
     const archived = { ...iron, itemKey: 'archived', displayName: 'Archived Coil', registryPath: 'archived_coil' };
@@ -56,10 +216,7 @@ test('Tracking finds a historical resource absent from the terminal and preserve
     assert.ok(await page.locator('.tracking-view').isVisible());
     await page.goBack();
     await sidebar.getByRole('link', { name: /Archived Coil/ }).waitFor();
-    await page
-        .locator('.tracking-view')
-        .getByRole('link', { name: /Tracking/ })
-        .click();
+    await page.locator('.tracking-view').getByRole('link', { name: '← Resources' }).click();
     await page.getByRole('link', { name: /Archived Coil/ }).waitFor();
     assert.equal(await search.inputValue(), 'coil');
     assert.equal(
@@ -231,7 +388,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.equal(queries.at(-1).get('after'), deviceId);
     assert.equal(queries.at(-1).get('search'), 'depot');
     await row.click();
-    const resource = catalog.getByRole('link', { name: /Iron Ingot/ });
+    const resource = catalog.locator('.catalog-list').getByRole('link', { name: /Iron Ingot/ });
     await resource.waitFor();
     assert.equal(resources.get('deviceId'), deviceId);
     assert.equal(resources.get('sort'), 'EXTRACTS');
@@ -242,7 +399,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.equal(await catalog.locator('.catalog-compact:visible').getByRole('searchbox').inputValue(), 'depot');
     await resource.click();
     const chart = page.locator('.tracking-view');
-    await chart.getByRole('heading', { name: 'Grid-wide resource history' }).waitFor();
+    await chart.getByText(/Grid-wide totals/).waitFor();
     await chart.getByRole('link', { name: /Ore depot.*NORTH/ }).waitFor();
     assert.equal(queries.at(-1).get('until'), String(windowEnd));
     const deviceHistory = options.requests.find((r) => r.path.endsWith('/resource-history'));
@@ -252,13 +409,25 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.equal(parent.get('search'), 'depot');
     assert.equal(parent.get('sort'), 'EXTRACTS');
     assert.equal(parent.get('after'), deviceId);
-    await chart.getByRole('link', { name: /Tracking/ }).click();
+    await chart.getByRole('link', { name: '← Device resources' }).click();
+    await chart.waitFor({ state: 'hidden' });
     await resource.waitFor();
+    const periodOnDevice = catalog
+        .locator('.tracking-pane:not(.catalog-compact):visible')
+        .getByRole('combobox', { name: 'Period' });
+    await periodOnDevice.selectOption('60');
+    await page.waitForURL((u) => !new URLSearchParams(u.hash.split('?')[1]).has('minutes'));
+    await deviceList.locator('a[aria-current=page]').waitFor();
+    assert.equal(queries.at(-1).has('after'), false);
+    assert.equal(
+        new URLSearchParams((await tabs.getByText('Devices').getAttribute('href')).split('?')[1]).has('after'),
+        false
+    );
     await open('← Devices');
     await catalog.locator('.catalog-compact:visible').waitFor({ state: 'hidden' });
     await row.waitFor();
     assert.equal(await catalog.getByRole('searchbox').inputValue(), 'depot');
-    await open('← Tracking');
+    await open('← Resources');
     await resource.waitFor();
     assert.equal(await catalog.getByRole('searchbox').inputValue(), 'iron');
     await resource.click();
@@ -272,6 +441,10 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.match(await ranked.innerText(), /23,456/);
     for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 800 });
+        if (width === 390) {
+            assert.equal(await catalog.locator('.catalog-compact:visible').count(), 0);
+            await catalog.getByRole('button', { name: 'Change resource' }).click();
+        }
         const list = await catalog.locator('.catalog-compact:visible').boundingBox();
         const detail = await catalog.locator('.tracking-detail').boundingBox();
         assert.ok(width === 1280 ? list.x + list.width <= detail.x : list.y + list.height <= detail.y);
@@ -279,7 +452,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
         assert.ok(await catalog.locator('.tracking-detail').evaluate((el) => el.scrollWidth <= el.clientWidth));
     }
     const detailScroll = catalog.locator('.tracking-detail');
-    await chart.getByRole('button', { name: 'Known initiators' }).click();
+    await chart.getByRole('button', { name: 'Devices', exact: true }).click();
     assert.ok(await chart.locator('.tracking-breakdown').evaluate((el) => el.contains(document.activeElement)));
     await ranked.scrollIntoViewIfNeeded();
     const chartOffset = await detailScroll.evaluate((el) => el.scrollTop);
@@ -293,11 +466,19 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     await resource.waitFor();
     assert.deepEqual([historyCount(), queries.length], before);
     assert.equal(await detailScroll.evaluate((el) => el.scrollTop), chartOffset);
+    await catalog.getByRole('button', { name: 'Change resource' }).click();
     await ranked.click();
     await chart.waitFor({ state: 'hidden' });
     await resource.waitFor();
-    await open('← Tracking');
+    assert.equal(resources.get('sort'), 'OPERATIONS');
+    assert.equal(resources.has('originLabel'), false);
+    assert.ok(await catalog.locator('.catalog-origin').isVisible());
+    const original = new URLSearchParams((await tabs.getByText('Resources').getAttribute('href')).split('?')[1]);
+    assert.equal(original.get('search'), 'ingot');
+    assert.equal(original.get('until'), String(windowEnd));
+    await open('← Iron Ingot');
     await ranked.waitFor();
+    assert.equal(new URLSearchParams(page.url().split('?')[1]).get('until'), String(windowEnd));
     assert.equal(await detailScroll.evaluate((el) => el.scrollTop), chartOffset);
     await chart.getByRole('link', { name: 'View all' }).click();
     await row.waitFor();
@@ -317,7 +498,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
             )
         );
     }
-    await open('← Tracking');
+    await open('← Iron Ingot');
     assert.equal(await chart.getByRole('combobox', { name: 'Period' }).inputValue(), '86400000');
     assert.equal(
         options.requests.some((request) => request.path.endsWith('/items')),
@@ -343,8 +524,8 @@ test('Polish mobile catalog links to known initiators without inferring zero act
     });
     await page.goto(base + '#/grids/' + gridA + '/tracking');
     const catalog = page.locator('.tracking-catalog');
-    await catalog.getByRole('link', { name: 'Znani inicjatorzy' }).click();
-    await catalog.getByText(/Brak znanych inicjatorów/).waitFor();
+    await catalog.getByRole('link', { name: 'Pokaż urządzenia' }).click();
+    await catalog.getByText(/Brak zarejestrowanych urządzeń/).waitFor();
     assert.equal(query.get('itemKey'), itemKey);
     assert.equal(query.get('until'), String(windowEnd));
     assert.equal(query.get('sort'), 'OPERATIONS');
@@ -386,9 +567,46 @@ test('archive filters and paging remain anchored to the last measurement', async
     await page.waitForURL(/devices=1/);
     check();
     await tabs.getByText('Resources').click();
+    await tabs.locator('a[aria-current=page]').filter({ hasText: 'Resources' }).waitFor();
+    assert.equal(await search.inputValue(), 'iron');
     await page.waitForURL((url) => !url.hash.includes('devices=1'));
     check();
     assert.equal(await catalog.getByRole('combobox', { name: 'Sort by' }).inputValue(), 'NAME');
+});
+
+test('A new live chart window replaces a still pending device breakdown', async (t) => {
+    const { page, base } = await fixture(t);
+    const ends = [];
+    const first = Promise.withResolvers();
+    await page.route('**/tracking/devices?**', (route) => {
+        const windowEnd = Number(new URL(route.request().url()).searchParams.get('until'));
+        ends.push(windowEnd);
+        if (ends.length === 1) {
+            first.resolve();
+            return;
+        }
+        return route.fulfill({
+            json: {
+                status: 'OK',
+                data: [],
+                windowEnd,
+                unattributed: { input: '42', output: '0', inputOperations: '1', outputOperations: '0' }
+            }
+        });
+    });
+    const firstHistory = page.waitForRequest((req) => req.url().includes('/resource-history?'));
+    await page.goto(base + '#/grids/' + gridA + '/tracking/iron');
+    await settleResponse(page, await firstHistory);
+    await first.promise;
+    await page.clock.fastForward(5000);
+    const newer = page.waitForRequest((req) => req.url().includes('/resource-history?'));
+    await page.locator('#refresh').click();
+    const latest = await newer;
+    await settleResponse(page, latest);
+    await page.locator('.tracking-breakdown .catalog-unattributed').getByText('42').waitFor();
+    assert.equal(ends.length, 2);
+    assert.ok(ends[1] > ends[0]);
+    assert.equal(ends[1], Number(new URL(latest.url()).searchParams.get('until')));
 });
 
 test('Tracking retries failed lists and restores the open chart after discovery loses the grid', async (t) => {
@@ -417,7 +635,7 @@ test('Tracking retries failed lists and restores the open chart after discovery 
     const refresh = async () => settleResponse(page, await poll(page));
     const chart = page.locator('.tracking-view');
     const history = chart.locator('canvas');
-    const initiators = chart.getByText(/No known initiators/);
+    const initiators = chart.getByText(/No devices recorded/);
     const resource = page.getByRole('link', { name: /Iron Ingot/ });
     await page.goto(base + '#/grids/' + gridA + '/tracking/iron?catalog=1&until=' + end);
     await history.waitFor();
@@ -470,7 +688,7 @@ test('Tracking keeps the fixed end across sidebar selections, browser Back and r
     const history = () =>
         new URLSearchParams(options.requests.filter((r) => r.path.endsWith('/resource-history')).at(-1).query);
     const loaded = async () => {
-        await chart.getByText(/No known initiators/).waitFor();
+        await chart.getByText(/No devices recorded/).waitFor();
         await chart
             .getByText(/No history has been recorded/)
             .first()
@@ -493,8 +711,14 @@ test('Tracking keeps the fixed end across sidebar selections, browser Back and r
     await loaded();
     assert.equal(await period.inputValue(), '86400000');
     assert.equal(history().get('until'), String(end));
-    await chart.locator('time[datetime="' + new Date(end).toISOString() + '"]').waitFor();
-    await chart.getByRole('link', { name: 'Return to live' }).click();
+    await page.locator('.tracking-controls time[datetime="' + new Date(end).toISOString() + '"]').waitFor();
+    const currentRequest = page.waitForRequest(
+        (request) =>
+            request.url().includes('/resource-history?') &&
+            Number(new URL(request.url()).searchParams.get('until')) > end
+    );
+    await page.getByRole('link', { name: 'Return to live' }).click();
+    await currentRequest;
     await loaded();
     assert.ok(Number(history().get('until')) > end);
     assert.doesNotMatch(page.url(), /until=|after=/);
@@ -526,7 +750,7 @@ test('expired resource and device cursors restart at the same end and explain th
         await page.getByText(/returned to the first page/i).waitFor();
         await page
             .locator('.tracking-catalog')
-            .getByText(/No known initiators|No recorded resources/)
+            .getByText(/No results for “ore”/)
             .waitFor();
         assert.equal(queries.length, 2);
         queries[0].delete('after');

@@ -291,7 +291,7 @@ test('tracking notices use the current network, update after saving, and retain 
         .getByRole('status')
         .filter({ hasText: /settings saved/i })
         .waitFor();
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     await page.getByRole('link', { name: /Iron Ingot.*#1/ }).waitFor();
     await enable.waitFor();
     assert.equal(await enable.getAttribute('href'), `#/grids/${gridA}/settings`);
@@ -679,7 +679,7 @@ for (const deviceScaleFactor of [1, 1.5]) {
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         }
         await page.setViewportSize({ width: 1920, height: 900 });
-        for (const name of ['CPUs', 'History', 'Network', 'Web settings', 'About', 'Home', 'Terminal']) {
+        for (const name of ['CPUs', 'Crafting history', 'Network', 'Web settings', 'About', 'Home', 'Terminal']) {
             await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
             const frame = page.locator(name === 'Home' ? '#home' : '#window');
             await frame.waitFor();
@@ -1955,7 +1955,9 @@ test('tracking opens from resources, retains terminal state, and survives a dire
         page.waitForResponse((response) => response.url().includes('/resource-history?')),
         page.locator('.tracking-view select').first().selectOption('3600000')
     ]);
-    await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
+    await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
     await page.locator('.tracking-view .tracking-back').click();
     assert.equal(await page.locator('#search').inputValue(), 'iron');
     await page.locator('#items button').first().click({ button: 'right' });
@@ -2019,7 +2021,9 @@ test('tracking chart keeps missing periods blank and pixel rendering survives na
     await page.mouse.down();
     await page.mouse.move(bounds.x + bounds.width * 0.2 + 2, bounds.y + 50);
     await page.mouse.up();
-    await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
+    await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
 });
@@ -2065,7 +2069,9 @@ test('tracking legend choices survive automatic history refresh and chart rebuil
     await (await refreshed).finished();
     await page.waitForFunction(() => document.querySelector('#refresh')?.getAttribute('aria-busy') === 'false');
     assert.deepEqual(await choices(), [false, true, false, true], 'Automatic refresh preserves each legend choice');
-    await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
+    await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
     assert.deepEqual(await choices(), [false, true, false, true], 'Stroke changes preserve visibility');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(
@@ -2154,7 +2160,7 @@ test('flow grouping adapts from original counters on zoom reset and resize while
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(() => document.querySelector('.tracking-view .tracking-chart-pinned'));
     assert.equal(await value('Input'), amount);
-    await page.locator('.tracking-view .tracking-toolbar button').click();
+    await page.getByRole('button', { name: 'Reset zoom' }).click();
     await hover(0.5);
     const phone = await value('Input');
     assert.ok(phone > inputCoarse && phone % amount === 0n, 'A narrow full-range chart uses wider, exact bins');
@@ -2193,7 +2199,9 @@ test('flow grouping adapts from original counters on zoom reset and resize while
     let pixels = await raster();
     assert.ok(pixels.blue > 20);
     assert.equal(pixels.translucent, 0, 'Pixel Net has a hard-edged raster');
-    await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
+    await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+    await page.locator('.tracking-chart-details summary').click();
     pixels = await raster();
     assert.ok(pixels.blue > 20 && pixels.translucent > 0, `Smooth Net retains antialiasing: ${JSON.stringify(pixels)}`);
     for (const name of ['Input', 'Output'])

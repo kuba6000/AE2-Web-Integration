@@ -352,6 +352,8 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
             activity: envelope.activity,
             stock: envelope.stock,
             windowEnd: envelope.windowEnd,
+            unattributed: envelope.unattributed,
+            hasDeviceHistory: envelope.hasDeviceHistory,
             nextBefore: envelope.nextBefore ?? null,
             view: envelope.view,
             subscription: envelope.subscription,

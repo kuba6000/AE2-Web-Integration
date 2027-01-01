@@ -76,8 +76,8 @@ test('admin can explore archived resources and crafting with no live network and
     assert.doesNotMatch(await page.locator('.tracking-view').innerText(), /tracking is off/i);
     const chart = page.locator('.tracking-view');
     await chart.getByRole('combobox', { name: 'Period' }).selectOption('86400000');
-    await chart.locator('time[datetime="' + new Date(end).toISOString() + '"]').waitFor();
-    assert.equal(await chart.getByRole('link', { name: 'Return to live' }).count(), 0);
+    await page.locator('.tracking-controls time[datetime="' + new Date(end).toISOString() + '"]').waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Return to live' }).count(), 0);
     await Promise.all([
         page.waitForResponse((r) => r.url().includes('/crafting-history?'), { timeout: 4000 }),
         page

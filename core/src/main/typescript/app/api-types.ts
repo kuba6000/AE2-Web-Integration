@@ -92,6 +92,7 @@ export type ArchivedGrid = {
     name: string;
     firstObserved: number | null;
     lastObserved: number | null;
+    lastCrafted: number | null;
     rowCount: number;
     deviceRowCount: number;
     craftingCount: number;
@@ -103,6 +104,12 @@ export type ArchiveLimits = {
     historyMaxRowsPerGrid: number;
     deviceHistoryMaxRowsPerGrid: number;
     historyMaxJobsPerGrid: number;
+};
+export type Unattributed = {
+    input?: string | null;
+    output?: string | null;
+    inputOperations: string;
+    outputOperations: string;
 };
 export type ResourceResponse<T> = {
     limits?: ArchiveLimits;
@@ -116,6 +123,8 @@ export type ResourceResponse<T> = {
     activity?: Record<string, ActivityTotals>;
     stock?: Record<string, StockObservation>;
     windowEnd?: number;
+    unattributed?: Unattributed;
+    hasDeviceHistory?: boolean;
     nextBefore?: string | null;
     groups?: HomePinGroup[];
 };
@@ -138,6 +147,9 @@ export type Grid = {
     owner: string;
     isOwned: boolean;
     isTrackingEnabled: boolean;
+    isStorageTracked: boolean;
+    isFlowTracked: boolean;
+    deviceFlowTracked: boolean;
     accessSources: AccessSources;
 };
 export type GridSettings = {

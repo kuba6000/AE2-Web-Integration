@@ -3622,8 +3622,13 @@ button.toast:hover {
 }
 .catalog-list > li > a {
     grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
-    padding-block: 12px;
+    gap: 5px;
+    padding-block: 7px;
+}
+.catalog-list > li:has(> .catalog-initiators) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
 }
 .catalog-list > li > a.catalog-initiators {
     color: var(--terminal-title);
@@ -3636,6 +3641,32 @@ button.toast:hover {
     gap: 3px;
     min-width: 0;
     overflow-wrap: anywhere;
+}
+.catalog-unattributed {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+    border-top: 1px solid var(--border);
+    padding: 10px;
+}
+.catalog-unattributed small,
+.catalog-refreshed {
+    color: var(--muted);
+    font-size: 11px;
+}
+.catalog-origin {
+    box-shadow: inset 4px 0 var(--accent);
+}
+.catalog-origin-link {
+    display: block;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+}
+.catalog-compact .catalog-stats > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
 }
 .catalog-stats {
     display: grid;
@@ -3667,6 +3698,13 @@ button.toast:hover {
     }
     .catalog-filters:not(.catalog-devices) label:last-child {
         grid-column: 1 / -1;
+    }
+    .catalog-list > li:has(> .catalog-initiators) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .catalog-list > li > a.catalog-initiators {
+        min-height: 34px;
+        padding-block: 3px 7px;
     }
     .catalog-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3700,14 +3738,13 @@ button.toast:hover {
 .tracking-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 4px 10px;
     align-items: end;
-    margin-block: 12px;
+    margin-block: 6px;
 }
 .tracking-toolbar label {
-    display: grid;
-    gap: 6px;
-    font-size: 12px;
+    flex-direction: row;
+    align-items: center;
 }
 .tracking-toolbar select {
     min-width: 90px;
@@ -3750,7 +3787,8 @@ button.toast:hover {
 }
 .tracking-resource-name {
     overflow-wrap: anywhere;
-    margin-block: 12px;
+    font-size: 18px;
+    margin-block: 4px;
 }
 .tracking-resource {
     display: flex;
@@ -3764,8 +3802,8 @@ button.toast:hover {
 .tracking-totals {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 24px;
-    margin-block: 16px;
+    gap: 6px 12px;
+    margin-block: 4px;
 }
 .tracking-totals > div {
     display: grid;
@@ -3777,7 +3815,7 @@ button.toast:hover {
     font-size: 16px;
 }
 .tracking-totals > .flow-operations {
-    flex-basis: 100%;
+    font-size: 12px;
     grid-column: 1 / -1;
     overflow-wrap: anywhere;
 }
@@ -3812,9 +3850,6 @@ button.toast:hover {
     color: #ef9393;
 }
 @media (width <= 600px) {
-    .tracking-view > .terminal-heading {
-        flex-wrap: wrap;
-    }
     .tracking-chart .u-legend {
         font-size: 11px;
     }
@@ -4918,8 +4953,47 @@ button.toast:hover {
     grid-template: 'tabs main' auto 'side main' minmax(0, 1fr) / clamp(240px, 30%, 360px) minmax(0, 1fr);
     column-gap: 18px;
 }
-.tracking-tabs {
+.tracking-controls {
     grid-area: tabs;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 5px 12px;
+    min-width: 0;
+}
+.tracking-split .tracking-tabs {
+    width: 100%;
+}
+.tracking-clock,
+.tracking-pane .history-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+.tracking-clock {
+    min-width: 0;
+    font-size: 12px;
+}
+.tracking-clock input {
+    max-width: 100%;
+    min-width: 0;
+}
+.tracking-clock button,
+.tracking-pane .history-status button,
+.catalog-toggle {
+    min-height: 34px;
+    font-size: 12px;
+    padding: 5px 8px;
+}
+.tracking-clock time {
+    font-weight: bold;
+}
+.catalog-toggle {
+    display: none;
+}
+.tracking-tabs {
     display: flex;
     gap: 4px;
     border-bottom: 2px solid var(--border);
@@ -4984,7 +5058,31 @@ button.toast:hover {
     gap: 4px 12px;
 }
 .tracking-view .resource-pin-actions {
-    margin: 0 0 0 auto;
+    margin: 0;
+}
+.tracking-view .tracking-chart-details {
+    font-size: 12px;
+}
+.tracking-view .tracking-chart-details[open] {
+    flex-basis: 100%;
+}
+.tracking-view .tracking-chart-details summary {
+    cursor: pointer;
+    line-height: 36px;
+}
+.tracking-view .tracking-chart-scope,
+.tracking-view .tracking-device-interval {
+    font-size: 13px;
+    margin-block: 8px 4px;
+}
+.tracking-view .tracking-device-interval time {
+    display: inline-block;
+}
+@container (max-width: 600px) {
+    .tracking-view .tracking-toolbar label:first-child {
+        display: grid;
+        gap: 2px;
+    }
 }
 .tracking-view .tracking-key {
     font-size: 12px;
@@ -4995,15 +5093,7 @@ button.toast:hover {
     font-size: 12px;
 }
 .tracking-view .tracking-jump::after {
-    content: ' ↓';
-}
-.tracking-split .tracking-totals {
-    gap: 6px 18px;
-    margin-block: 12px;
-}
-.tracking-split .tracking-totals > .flow-operations {
-    flex-basis: auto;
-    font-size: 12px;
+    content: ' ↓' / '';
 }
 .tracking-breakdown {
     margin-block: 16px;
@@ -5014,17 +5104,32 @@ button.toast:hover {
 .tracking-breakdown .catalog-list {
     counter-reset: rank;
 }
-.tracking-breakdown li {
+.tracking-breakdown ol > li {
     counter-increment: rank;
 }
-.tracking-breakdown .history-name::before {
+.tracking-breakdown ol .history-name::before {
     content: counter(rank) '. ';
     color: var(--muted);
 }
 @container (max-width: 760px) {
     .tracking-layout.tracking-split {
-        grid-template: 'tabs' auto 'side' minmax(0, 24%) 'main' minmax(0, 1fr) / minmax(0, 1fr);
+        grid-template: 'tabs' auto 'main' minmax(0, 1fr) / minmax(0, 1fr);
         gap: 6px;
+    }
+    .tracking-split .catalog-toggle {
+        display: block;
+    }
+    .tracking-split:not(.catalog-expanded) .catalog-compact {
+        display: none;
+    }
+    .tracking-layout.tracking-split.catalog-expanded {
+        grid-template: 'tabs' auto 'side' minmax(0, 34%) 'main' minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    .tracking-split .catalog-compact .catalog-filters {
+        margin-bottom: 3px;
+    }
+    .tracking-split .catalog-compact .catalog-help {
+        margin: 0;
     }
     .tracking-split > :is(.tracking-detail, .tracking-pane:not(.catalog-compact)) {
         border-left: 0;

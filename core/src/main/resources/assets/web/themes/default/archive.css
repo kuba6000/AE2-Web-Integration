@@ -36,13 +36,35 @@
     gap: 6px 12px;
     flex-wrap: wrap;
 }
-.archive-identity a {
+.archive-identity > a:first-child {
     font-weight: bold;
     font-size: 17px;
 }
-.archive-identity code {
+.archive-identity > a:not(:first-child) {
+    font-size: 13px;
+}
+.archive-key {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    flex-wrap: wrap;
     margin-inline-start: auto;
-    font-size: 11px;
+    font-size: 12px;
+}
+.archive-key summary {
+    cursor: pointer;
+    font-family: monospace;
+    padding-block: 6px;
+}
+.archive-key button {
+    min-height: 34px;
+    padding: 5px 8px;
+    font-size: inherit;
+}
+.archive-key code {
+    user-select: all;
+}
+.archive-key span {
     color: var(--muted);
 }
 .archive-badge {
@@ -70,6 +92,13 @@
 }
 .archive-dates dd {
     margin-inline-start: 8px;
+}
+.archive-dates > div:first-child {
+    font-weight: bold;
+    font-size: 14px;
+}
+.archive-list time {
+    font-variant-numeric: tabular-nums;
 }
 .archive-metrics {
     display: grid;
@@ -118,7 +147,11 @@
         grid-template-rows: auto auto;
         align-items: center;
     }
-    .archive-identity code {
+    .archive-metrics small,
+    .archive-metrics meter {
+        grid-column: 1 / -1;
+    }
+    .archive-key {
         width: 100%;
         margin: 0;
     }

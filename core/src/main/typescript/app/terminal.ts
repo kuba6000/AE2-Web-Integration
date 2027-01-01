@@ -70,6 +70,14 @@ export type TerminalState = TerminalData & {
     standingOrders: StandingOrdersState;
 };
 
+function applyGridSettings(grid: Grid, saved: GridSettings) {
+    grid.name = saved.name;
+    grid.isTrackingEnabled = saved.isTracked;
+    grid.isStorageTracked = saved.isStorageTracked;
+    grid.isFlowTracked = saved.isFlowTracked;
+    grid.deviceFlowTracked = saved.deviceFlowTracked;
+}
+
 /** Shared state/actions for terminal renderers; a theme does not own requests or refresh timers. */
 export function createTerminal(
     api: Api,
@@ -172,11 +180,7 @@ export function createTerminal(
         },
         (key, saved) => {
             if (refreshingGrids) discoveryUpdates.set(key, saved);
-            for (const grid of state.grids)
-                if (grid.key === key) {
-                    grid.name = saved.name;
-                    grid.isTrackingEnabled = saved.isTracked;
-                }
+            for (const grid of state.grids) if (grid.key === key) applyGridSettings(grid, saved);
             notify();
         },
         notifications.publish
@@ -468,7 +472,7 @@ export function createTerminal(
             gridKey,
             itemKey,
             chartRange ?? (catalog ? catalog.minutes * 60000 : undefined),
-            catalog?.until,
+            route.until,
             archive
         );
     }
@@ -581,10 +585,7 @@ export function createTerminal(
                 // Grid-scoped settings results outrank discovery that was already in flight.
                 for (const grid of grids) {
                     const saved = discoveryUpdates.get(grid.key);
-                    if (saved) {
-                        grid.name = saved.name;
-                        grid.isTrackingEnabled = saved.isTracked;
-                    }
+                    if (saved) applyGridSettings(grid, saved);
                 }
                 state.grids = grids;
                 restoreSelectedGrid();
@@ -662,7 +663,7 @@ export function createTerminal(
                     window.history.replaceState(
                         window.history.state,
                         '',
-                        trackingHref(route.gridKey, route.itemKey, route.catalog, millis, route.archive)
+                        trackingHref(route.gridKey, route.itemKey, route.catalog, millis, route.archive, route.until)
                     );
                 }
                 return resourceHistory.range(millis);

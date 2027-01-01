@@ -42,7 +42,7 @@ export function createHeader(
                 <a id="terminal-link" data-view="items" data-text="terminal" hidden></a>
                 <a id="cpu-link" data-view="cpus" data-text="cpus" hidden></a>
                 <a id="tracking-link" data-view="tracking" data-theme-text="trackingTab" hidden></a>
-                <a id="history-link" data-view="history" data-text="history" hidden></a>
+                <a id="history-link" data-view="history" data-text="archiveCrafting" hidden></a>
                 <a id="standing-orders-link" data-view="standing-orders" data-text="standingOrders" hidden></a>
                 <a href="#/archive" data-view="archive" data-text="archive"></a>
                 <a href="#/server-settings" data-view="server-settings" data-text="serverSettings"></a>

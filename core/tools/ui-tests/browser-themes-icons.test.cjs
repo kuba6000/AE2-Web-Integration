@@ -1252,7 +1252,7 @@ test('CPU overview and history products share atlas pages and respect the displa
         await fs.mkdir(process.env.UI_SCREENSHOT_DIR, { recursive: true });
         await page.screenshot({ path: path.join(process.env.UI_SCREENSHOT_DIR, 'product-icons-cpu.png') });
     }
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     const first = page.getByRole('link', { name: /Iron Ingot.*#1$/ });
     const missing = page.getByRole('link', { name: /Iron Ingot.*#2$/ });
     await page.waitForFunction(() =>

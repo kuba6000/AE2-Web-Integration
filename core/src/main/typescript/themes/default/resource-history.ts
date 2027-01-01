@@ -1,7 +1,7 @@
 import type { ThemeApplication, ThemeSettings, ThemeState, Translator } from '../../app/theme-api.js';
 import { createPinActions } from './pin-actions.js';
 import { resourceDevices, trackingCatalogHref, trackingHref } from '../../app/router.js';
-import { deviceRow } from './tracking-catalog.js';
+import { deviceRow, unattributedRow } from './tracking-catalog.js';
 import { createTrackingChart } from './tracking-chart.js';
 import { renderMinecraftText } from './minecraft-text.js';
 import { element } from './dom.js';
@@ -17,14 +17,12 @@ export function createResourceHistoryView(
     const section = element('section', '', full ? 'tracking-view' : 'resource-history');
     section.hidden = true;
     const heading = element('h2');
-    const resourceName = element('h3', '', 'tracking-resource-name');
+    const resourceName = element('h2', '', 'tracking-resource-name');
     const resourceIcon = createResourceIcon();
     const iconHost = element('div', '', 'tracking-resource');
     iconHost.append(resourceIcon, resourceName);
     const resourceKey = element('p', '', 'tracking-key');
-    resourceKey.hidden = true;
     const toolbar = element('div', '', 'tracking-toolbar');
-    toolbar.hidden = !full;
     const rangeLabel = element('label');
     const range = element('select');
     for (const [value, text] of [
@@ -51,24 +49,29 @@ export function createResourceHistoryView(
     }
     mode.value = settings.get('chartStroke', 'pixel') === 'smooth' ? 'smooth' : 'pixel';
     modeLabel.append(modeText, mode);
-    modeLabel.hidden = !full;
+    const details = element('details', '', 'tracking-chart-details');
+    const summary = element('summary');
+    details.append(summary, modeLabel, resourceKey);
+    const scopeText = element('p', '', 'tracking-chart-scope');
     const reset = element('button');
     reset.type = 'button';
-    reset.hidden = !full;
+    reset.hidden = true;
     const devices = element('a');
-    const end = element('time');
-    const live = element('a');
-    toolbar.append(rangeLabel, modeLabel, reset, end, live);
+    toolbar.append(rangeLabel, reset);
     const breakdown = element('section', '', 'tracking-breakdown');
     const breakdownHeading = element('h3');
     const breakdownBar = element('div', '', 'terminal-heading');
+    const interval = element('p', '', 'tracking-device-interval');
     const breakdownHelp = element('p', '', 'catalog-help');
     const breakdownStatus = element('p', '', 'history-status');
     breakdownStatus.role = 'status';
-    const initiators = element('ol', '', 'history-list catalog-list');
+    const rankedDevices = element('ol', '', 'history-list catalog-list');
+    const extra = element('ul', '', 'history-list catalog-list');
     breakdownBar.append(breakdownHeading, devices);
-    breakdown.append(breakdownBar, breakdownHelp, breakdownStatus, initiators);
+    breakdown.append(breakdownBar, interval, breakdownHelp, breakdownStatus, rankedDevices, extra);
     let shownDevices: ThemeState['trackingCatalog']['devices'] | undefined;
+    let shownUnattributed: ThemeState['trackingRelated']['unattributed'] | undefined;
+    let shownScopeLabel: string | undefined;
     let shownBack = '';
     let shownLocale: Translator | undefined;
     let shownItem: string | undefined;
@@ -86,7 +89,6 @@ export function createResourceHistoryView(
     const help = element('p', '', 'hint');
     const link = element('a', '', 'tracking-open');
     const back = element('a', '', 'tracking-back');
-    const headingBar = element('div', '', 'terminal-heading');
     const jump = element('button', '', 'tracking-jump');
     jump.type = 'button';
     breakdownHeading.tabIndex = -1;
@@ -94,13 +96,15 @@ export function createResourceHistoryView(
         breakdownHeading.focus({ preventScroll: true });
         breakdown.scrollIntoView({ block: 'start' });
     };
-    headingBar.append(heading, back);
-    if (full) headingBar.append(jump);
-    section.append(headingBar, iconHost, resourceKey, toolbar, status, totals, chartHost, help, link);
     const pins = createPinActions(application);
     if (full) {
-        iconHost.append(pins.element);
-        chartHost.after(breakdown);
+        iconHost.append(back, pins.element);
+        toolbar.append(jump, details);
+        section.append(iconHost, toolbar, status, scopeText, totals, chartHost, breakdown, help);
+    } else {
+        const headingBar = element('div', '', 'terminal-heading');
+        headingBar.append(heading);
+        section.append(headingBar, status, chartHost, link);
     }
     host.append(section);
     let displayInterval = 5000;
@@ -108,8 +112,9 @@ export function createResourceHistoryView(
         if (lastLocale)
             help.textContent = lastLocale.t('trackingChartHelp', { period: lastLocale.duration(displayInterval) });
     };
-    const chart = createTrackingChart(chartHost, !full, (interval) => {
-        displayInterval = interval;
+    const chart = createTrackingChart(chartHost, !full, (millis, zoomed) => {
+        reset.hidden = !zoomed;
+        displayInterval = millis;
         updateHelp();
     });
     const icons = application.icons.observe(section, paintResourceIcon);
@@ -133,7 +138,6 @@ export function createResourceHistoryView(
             return;
         }
         const itemKey = state.route.view === 'tracking' ? state.route.itemKey : state.selected?.itemKey;
-        resourceKey.hidden = !full || !itemKey;
         if (full && itemKey)
             resourceKey.replaceChildren(element('span', `${locale.t('resourceKey')}:`), ' ', element('code', itemKey));
         const history = state.resourceHistory;
@@ -144,39 +148,33 @@ export function createResourceHistoryView(
         const historicalResource =
             [...history.points].reverse().find((point) => point.resource?.itemKey === itemKey)?.resource ??
             history.baseline?.resource;
+        const listedResource =
+            full && !historicalResource && history.status !== 'error'
+                ? state.trackingCatalog.resources.find((entry) => entry.itemKey === itemKey)
+                : undefined;
         const resource =
             historicalResource ??
+            listedResource ??
             (history.status !== 'error' && state.selected?.itemKey === itemKey ? state.selected : null);
-        const iconMetadata = historicalResource ? history.icons : state.itemIcons;
-        heading.textContent = full
-            ? locale.t('trackingGridHistory')
-            : locale.t('trackingStockTrend', { period: locale.duration(3600000) });
-        resourceName.hidden = !full;
-        iconHost.hidden = !full;
+        const iconMetadata = historicalResource
+            ? history.icons
+            : listedResource
+              ? state.trackingCatalog.icons
+              : state.itemIcons;
+        heading.textContent = locale.t('trackingStockTrend', { period: locale.duration(3600000) });
         resourceIcon.hidden = !showIcons;
-        icons.update(full && showIcons && resource ? [{ element: iconHost, icon: resource.icon }] : [], iconMetadata);
+        icons.update(
+            full && showIcons && resource ? [{ element: iconHost, icon: resource.icon ?? null }] : [],
+            iconMetadata
+        );
         resourceName.replaceChildren(
             ...(resource ? [renderMinecraftText(resource.displayName)] : [document.createTextNode(itemKey ?? '')])
         );
-        back.hidden = !full;
         const catalog =
             state.route.view === 'tracking' && state.route.itemKey !== null ? state.route.catalog : undefined;
         if (full && itemKey && state.route.view === 'tracking') {
             const { gridKey, archive } = state.route;
             const identity = trackingHref(gridKey, itemKey, undefined, undefined, archive);
-            end.hidden = !catalog?.until;
-            live.hidden = end.hidden || !!archive;
-            if (catalog?.until) {
-                end.dateTime = new Date(catalog.until).toISOString();
-                end.textContent = locale.t('trackingUntil') + ' ' + locale.dateTime(catalog.until);
-                live.textContent = locale.t('trackingLive');
-                live.href = trackingHref(
-                    state.route.gridKey,
-                    itemKey,
-                    { ...catalog, until: null, after: null, back: null },
-                    history.rangeMillis
-                );
-            }
             if (shownItem !== identity) {
                 restoreOffset = false;
                 chartOffset = host.scrollTop = 0;
@@ -188,52 +186,98 @@ export function createResourceHistoryView(
                 itemKey,
                 catalog,
                 catalog?.minutes === minutes ? undefined : history.rangeMillis,
-                archive
+                archive,
+                state.route.until
             );
             const related = state.trackingRelated;
-            const scope = resourceDevices(gridKey, itemKey, history.rangeMillis, history.until, archive);
-            jump.textContent = breakdownHeading.textContent = locale.t('trackingInitiators');
-            breakdownHelp.textContent = locale.t('trackingBreakdown', {
-                period: locale.duration(scope.minutes * 60000)
+            const scope = {
+                ...resourceDevices(gridKey, itemKey, history.rangeMillis, history.until, archive),
+                scopeLabel: resource?.displayName
+            };
+            range.value = String(history.rangeMillis);
+            jump.textContent = locale.t('trackingDevices');
+            summary.textContent = locale.t('trackingChartDetails');
+            scopeText.textContent = locale.t('trackingGridHistory', {
+                period: range.selectedOptions[0].text
             });
+            breakdownHeading.textContent = locale.t('trackingMovingDevices');
+            const duration = scope.minutes * 60000;
+            const end = related.windowEnd;
+            interval.hidden = end === null;
+            if (end !== null) {
+                const timestamp = (value: number) => {
+                    const time = element('time', locale.dateTime(value));
+                    time.dateTime = new Date(value).toISOString();
+                    return time;
+                };
+                interval.replaceChildren(timestamp(Math.max(0, end - duration)), ' – ', timestamp(end));
+            }
+            breakdownHelp.textContent =
+                (duration < history.rangeMillis ? locale.t('trackingDeviceLimit') + ' ' : '') +
+                locale.t('trackingBreakdown');
             devices.textContent = locale.t('trackingAllInitiators');
             devices.href = trackingCatalogHref(gridKey, {
                 ...scope,
                 devices: true,
-                scopeLabel: resource?.displayName,
-                until: history.status === 'ready' ? history.until : null,
+                until: end ?? (history.status === 'ready' ? history.until : null),
                 back: parent
             });
+            const unattributed = history.status === 'ready' && end === history.until ? related.unattributed : null;
+            if (shownUnattributed !== unattributed || shownLocale !== locale) {
+                shownUnattributed = unattributed;
+                const row = unattributed && unattributedRow(unattributed, locale);
+                extra.hidden = !row;
+                extra.replaceChildren(...(row ? [row] : []));
+            }
+            rankedDevices.hidden = !related.devices.length;
+            const grid =
+                !related.devices.length && !archive && state.gridStatus === 'ready'
+                    ? state.grids.find((entry) => entry.key === gridKey)
+                    : undefined;
+            const disabled = grid?.isFlowTracked === false || grid?.deviceFlowTracked === false;
             breakdownStatus.textContent = related.error
                 ? locale.common(related.error)
                 : related.status !== 'ready'
                   ? locale.common('loading')
                   : !related.devices.length
-                    ? locale.t('trackingDevicesEmpty')
+                    ? locale.t(
+                          disabled
+                              ? 'trackingDeviceOff'
+                              : related.hasDeviceHistory === false
+                                ? 'trackingNoDevices'
+                                : 'trackingDevicesEmpty'
+                      )
                     : '';
             breakdownStatus.hidden = !breakdownStatus.textContent;
-            if (shownDevices !== related.devices || shownBack !== parent || shownLocale !== locale) {
+            if (
+                shownDevices !== related.devices ||
+                shownScopeLabel !== scope.scopeLabel ||
+                shownBack !== parent ||
+                shownLocale !== locale
+            ) {
                 shownDevices = related.devices;
+                shownScopeLabel = scope.scopeLabel;
                 shownBack = parent;
                 shownLocale = locale;
-                const numbers = new Intl.NumberFormat(state.preferences.language);
-                initiators.replaceChildren(
-                    ...related.devices.map((device) =>
-                        deviceRow(device, scope, parent, related.windowEnd, locale, numbers)
-                    )
+                rankedDevices.replaceChildren(
+                    ...related.devices.map((device) => deviceRow(device, scope, parent, related.windowEnd, locale))
                 );
             }
-            back.textContent = '← ' + (catalog || archive ? locale.t('trackingTab') : locale.common('terminal'));
+            back.textContent =
+                '← ' +
+                (catalog?.deviceId
+                    ? locale.t('trackingDeviceResources')
+                    : catalog || archive
+                      ? locale.t('trackingResources')
+                      : locale.common('terminal'));
             back.href =
                 catalog || archive
-                    ? trackingCatalogHref(gridKey, { ...catalog, archive })
+                    ? trackingCatalogHref(gridKey, { ...catalog, archive, until: state.route.until })
                     : `#/grids/${encodeURIComponent(gridKey)}/items`;
         }
-        link.hidden = full;
         link.textContent = locale.t('viewTracking');
         link.href = trackingHref(state.route.gridKey!, itemKey!);
         rangeText.textContent = locale.t('trackingRange');
-        range.value = String(history.rangeMillis);
         modeText.textContent = locale.t('trackingStroke');
         mode.options[0].textContent = locale.t('trackingPixel');
         mode.options[1].textContent = locale.t('trackingSmooth');
@@ -257,10 +301,11 @@ export function createResourceHistoryView(
             (!history.points.length && !history.baseline?.resource) ||
             (!full && !hasStock);
         chartHost.setAttribute('aria-label', locale.t(full ? 'trackingChart' : 'trackingStockHistory'));
-        help.hidden = !full;
+        help.hidden = chartHost.hidden;
+        if (chartHost.hidden) reset.hidden = true;
         updateHelp();
         totals.replaceChildren();
-        totals.hidden = !full;
+        scopeText.hidden = totals.hidden = !full || history.status !== 'ready';
         if (full && history.status === 'ready') {
             let input = 0n,
                 output = 0n,
@@ -279,7 +324,10 @@ export function createResourceHistoryView(
                     inputOperations += BigInt(point.inputOperations);
                     outputOperations += BigInt(point.outputOperations);
                 }
-            const numbers = new Intl.NumberFormat(state.preferences.language);
+            const compact = new Intl.NumberFormat(state.preferences.language, {
+                notation: 'compact',
+                maximumFractionDigits: 1
+            });
             for (const [label, value, color] of [
                 [locale.common('resourceHistoryInput'), input, 'tracking-positive'],
                 [locale.common('resourceHistoryOutput'), output, 'tracking-negative'],
@@ -287,20 +335,13 @@ export function createResourceHistoryView(
             ] as const) {
                 const stat = element('div');
                 const count = element('strong', '', color);
+                const exact = flowObserved ? locale.number(value) : '—';
                 count.append(
-                    element('span', flowObserved ? numbers.format(value) : '—', 'tracking-count-full'),
-                    element(
-                        'span',
-                        flowObserved
-                            ? new Intl.NumberFormat(state.preferences.language, {
-                                  notation: 'compact',
-                                  maximumFractionDigits: 1
-                              }).format(value)
-                            : '—',
-                        'tracking-count-short'
-                    )
+                    element('span', exact, 'tracking-count-full'),
+                    element('span', flowObserved ? compact.format(value) : '—', 'tracking-count-short')
                 );
-                count.setAttribute('aria-label', flowObserved ? numbers.format(value) : '—');
+                count.setAttribute('aria-label', exact);
+                count.title = exact;
                 stat.append(element('span', label), count);
                 totals.append(stat);
             }

@@ -4,7 +4,8 @@ import type {
     HistoricalResource,
     IconMetadata,
     StockObservation,
-    TrackingDevice
+    TrackingDevice,
+    Unattributed
 } from './api-types.js';
 import type { Route } from './router.js';
 
@@ -16,6 +17,9 @@ export type TrackingCatalogState = {
     activity: Record<string, ActivityTotals>;
     stock: Record<string, StockObservation>;
     windowEnd: number | null;
+    refreshedAt: number | null;
+    unattributed: Unattributed | null;
+    hasDeviceHistory?: boolean;
     lastObservedAt: Record<string, number>;
     nextAfter: string | null;
     error: string | null;
@@ -34,12 +38,16 @@ export function createTrackingCatalog(
         activity: {},
         stock: {},
         windowEnd: null,
+        refreshedAt: null,
+        unattributed: null,
+        hasDeviceHistory: undefined,
         lastObservedAt: {},
         nextAfter: null,
         error
     });
     const state = empty();
     let request: AbortController | undefined;
+    let pendingEnd: number | null = null;
     function clear(error: string | null = null) {
         request?.abort();
         request = undefined;
@@ -54,7 +62,11 @@ export function createTrackingCatalog(
             state.icons = null;
         },
         async load(route: Extract<Route, { itemKey: null }>, manual: boolean, onStale?: () => void) {
-            if (request || (state.status === 'ready' && !manual)) return;
+            if (request && pendingEnd === route.until) return;
+            if (!manual && (request || state.status === 'ready')) return;
+            // A new chart window can arrive while the previous device breakdown is still in flight.
+            request?.abort();
+            pendingEnd = route.until;
             const current = (request = new AbortController());
             if (state.status !== 'ready') state.status = 'loading';
             state.error = null;
@@ -66,6 +78,9 @@ export function createTrackingCatalog(
                         Object.assign(state, {
                             status: 'ready',
                             devices: page.data,
+                            refreshedAt: Date.now(),
+                            unattributed: page.unattributed ?? null,
+                            hasDeviceHistory: page.hasDeviceHistory,
                             windowEnd: page.windowEnd ?? null,
                             nextAfter: page.nextAfter ?? null
                         });
@@ -76,6 +91,7 @@ export function createTrackingCatalog(
                     Object.assign(state, {
                         status: 'ready',
                         resources: page.data,
+                        refreshedAt: Date.now(),
                         icons: page.icons,
                         activity: page.activity ?? {},
                         stock: page.stock ?? {},

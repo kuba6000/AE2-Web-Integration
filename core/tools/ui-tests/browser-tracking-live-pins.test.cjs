@@ -118,7 +118,9 @@ test('sparse stock remains held between real measurements and Net keeps exact in
     await page.mouse.move(bounds.x + bounds.width * 0.52, bounds.y + 40);
     await page.mouse.up();
     for (const style of ['pixel', 'smooth']) {
-        await page.locator('.tracking-view select').nth(1).selectOption(style);
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption(style);
+        await page.locator('.tracking-chart-details summary').click();
         bounds = await area.boundingBox();
         for (const [position, net, stored] of [
             [0.45, '3', '20'],
@@ -190,7 +192,9 @@ test('Net rendering leaves unobserved periods blank in pixel and smooth modes', 
     for (const name of ['Input', 'Output'])
         await page.locator('.tracking-view .u-legend tr').filter({ hasText: name }).locator('th').click();
     for (const mode of ['pixel', 'smooth']) {
-        await page.locator('.tracking-view select').nth(1).selectOption(mode);
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption(mode);
+        await page.locator('.tracking-chart-details summary').click();
         const raster = await page.locator('.tracking-view .uplot').evaluate((root) => {
             const canvas = root.querySelector('canvas');
             const box = canvas.getBoundingClientRect();
@@ -427,7 +431,9 @@ for (const touch of [false, true]) {
         await choose(0.747);
         await page.mouse.move(1, 1);
         assert.equal(await input.innerText(), '222', 'A new click moves the pinned timestamp');
-        await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+        await page.locator('.tracking-chart-details summary').click();
         assert.equal(await input.innerText(), '222', 'Changing rendering style preserves the pinned timestamp');
         await page.locator('#refresh').click();
         await page.waitForFunction(() => document.querySelector('#refresh')?.getAttribute('aria-busy') === 'false');
@@ -453,10 +459,8 @@ for (const touch of [false, true]) {
         await page.keyboard.press('Escape');
         await page.mouse.move(1, 1);
         assert.equal(await input.innerText(), '—');
-        await choose(0.247);
-        await page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' }).click();
-        await page.mouse.move(1, 1);
-        assert.equal(await input.innerText(), '—', 'Reset zoom also clears the pinned timestamp');
+        const reset = page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' });
+        assert.equal(await reset.count(), 0);
         await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
         bounds = await area.boundingBox();
         await choose(0.747);
@@ -490,7 +494,12 @@ for (const touch of [false, true]) {
             await page.mouse.dblclick(bounds.x + bounds.width * 0.5, bounds.y + 40);
             await page.mouse.move(1, 1);
             assert.equal(await input.innerText(), '—');
-        } else await page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' }).click();
+        } else {
+            await reset.click();
+            await page.mouse.move(1, 1);
+            assert.equal(await input.innerText(), '—', 'Reset zoom also clears the pinned timestamp');
+        }
+        assert.equal(await reset.count(), 0);
         await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
         bounds = await area.boundingBox();
         await choose(0.747);

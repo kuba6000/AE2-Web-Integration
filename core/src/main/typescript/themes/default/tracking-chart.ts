@@ -7,7 +7,7 @@ import { chartSamples, flowDisplayInterval, flowResolution, type ChartSample } f
 export function createTrackingChart(
     host: HTMLElement,
     compact: boolean,
-    intervalChanged: (millis: number) => void,
+    intervalChanged: (millis: number, zoomed: boolean) => void,
     height?: number
 ) {
     const readout = compact ? element('div', '', 'tracking-sparkline-readout') : null;
@@ -55,7 +55,7 @@ export function createTrackingChart(
         if (event.key === 'Escape' && pinned && host.getClientRects().length) clearPin();
     };
     window.addEventListener('keydown', releaseOnEscape);
-    const chartHeight = () => height ?? (compact ? 110 : mobile ? 280 : 380);
+    const chartHeight = () => height ?? (compact ? 110 : mobile ? 230 : 320);
     const pixelCanvas = document.createElement('canvas');
     const pixelContext = pixelCanvas.getContext('2d', { willReadFrequently: true })!;
     const amount = (value: bigint | null) =>
@@ -170,7 +170,7 @@ export function createTrackingChart(
         const sampleFrom = Math.max(history.from, Math.floor(visibleFrom / intervalMillis) * intervalMillis);
         const sampleUntil = Math.min(history.until, Math.ceil(visibleUntil / intervalMillis) * intervalMillis);
         samples = chartSamples(history, intervalMillis, sampleFrom, sampleUntil);
-        intervalChanged(intervalMillis);
+        intervalChanged(intervalMillis, visibleFrom > history.from || visibleUntil < history.until);
         const hasFlow = samples.some((sample) => sample.input !== null || sample.output !== null);
         const hasStock = samples.some((sample) => sample.stock !== null);
         const flowIntervals = samples.flatMap((sample, index) =>
@@ -199,7 +199,9 @@ export function createTrackingChart(
                 const left = chart.valToPos(sample.intervalFrom / 1000, 'x', true);
                 const right = chart.valToPos(sample.time / 1000, 'x', true);
                 const value = chart.valToPos(Number(amount) * (series === 1 ? 1 : -1), 'flow', true);
-                path.rect(left, Math.min(zero, value), right - left, Math.abs(zero - value));
+                // A short transfer can occupy less than one canvas pixel on a multi-day chart.
+                const x = right - left < 1 ? Math.floor((left + right) / 2) : left;
+                path.rect(x, Math.min(zero, value), Math.max(1, right - left), Math.abs(zero - value));
             }
             return { fill: path, stroke: null, flags: 0 };
         };

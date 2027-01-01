@@ -6,7 +6,17 @@ export type Translator = ReturnType<typeof createTranslator>;
 const translations: Dictionaries = {
     en: {
         archive: 'Server archive',
-        archiveIntro: 'Saved networks in this world, including those currently offline. Read-only.',
+        archiveIntro:
+            'Read-only history, newest measurement or finished job first. Dates show when the latest records reach their age limit. Row and job limits can remove data earlier. Baseline stock may remain longer.',
+        archiveOpenLive: 'Open live network',
+        archiveCopy: 'Copy key',
+        archiveCopied: 'Copied',
+        archiveManual: 'Select the full key to copy it.',
+        archiveJob: 'Last job ended',
+        archiveRows: '{amount} rows',
+        archiveJobs: '{amount} jobs',
+        archiveAge: 'Age limit',
+        archiveDays: '{days} d',
         archiveSearch: 'Network, key or resource',
         archiveEmpty: 'No saved networks match your search.',
         archiveReturn: 'All networks',
@@ -17,7 +27,6 @@ const translations: Dictionaries = {
         archiveStorage: 'Resource history',
         archiveDevices: 'Device transfers',
         archiveCrafting: 'Crafting history',
-        archiveDays: 'Retention {days} d',
         archiveFirst: 'First measurement',
         archiveLast: 'Last measurement',
         archiveBudget: '{count} of {max}',
@@ -638,7 +647,17 @@ const translations: Dictionaries = {
     },
     pl: {
         archive: 'Archiwum serwera',
-        archiveIntro: 'Zapisane sieci tego świata, także obecnie niedostępne. Tylko do odczytu.',
+        archiveIntro:
+            'Historia tylko do odczytu, od najnowszego pomiaru lub zakończenia zadania. Daty wskazują, kiedy najnowsze wpisy osiągną limit wieku. Limity wierszy i zadań mogą skrócić ten okres. Stan początkowy zapasów może pozostać dłużej.',
+        archiveOpenLive: 'Otwórz aktywną sieć',
+        archiveCopy: 'Kopiuj klucz',
+        archiveCopied: 'Skopiowano',
+        archiveManual: 'Zaznacz pełny klucz, aby go skopiować.',
+        archiveJob: 'Koniec ostatniego zadania',
+        archiveRows: 'Wiersze · {amount}',
+        archiveJobs: 'Zadania · {amount}',
+        archiveAge: 'Limit wieku',
+        archiveDays: '{days} dni',
         archiveSearch: 'Sieć, klucz lub zasób',
         archiveEmpty: 'Brak zapisanych sieci pasujących do wyszukiwania.',
         archiveReturn: 'Wszystkie sieci',
@@ -649,7 +668,6 @@ const translations: Dictionaries = {
         archiveStorage: 'Historia zasobów',
         archiveDevices: 'Transfery urządzeń',
         archiveCrafting: 'Historia craftingu',
-        archiveDays: 'Retencja {days} dni',
         archiveFirst: 'Pierwszy pomiar',
         archiveLast: 'Ostatni pomiar',
         archiveBudget: '{count} z {max}',
@@ -1353,7 +1371,7 @@ function createTranslator(language: string, dictionaries: Dictionaries) {
                 parts.push(translate(translations, 'durationSeconds', { count: remaining / 1000 }));
             return parts.join(' ');
         },
-        number: (value: number) => numbers.format(value),
+        number: (value: number | bigint) => numbers.format(value),
         bytes(value: number) {
             // AE2 uses binary steps with KB/MB labels, independently of item-count abbreviations.
             const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
