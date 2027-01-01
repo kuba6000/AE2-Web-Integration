@@ -41,8 +41,7 @@ class RecentTrackingServiceTest extends GridTestScope {
                 Arrays.asList(
                     new StorageObservation.Flow(iron, 17, 0, 1, 0),
                     new StorageObservation.Flow(other, 5, 0, 1, 0)),
-                Collections.emptyMap(),
-                Collections.emptyList());
+                Collections.emptyMap());
             assertTrue(service.submit(grid, 1, both, false, true));
             assertEquals(
                 2,
@@ -107,8 +106,7 @@ class RecentTrackingServiceTest extends GridTestScope {
                             Long.MAX_VALUE,
                             Long.MAX_VALUE,
                             Long.MAX_VALUE - 1)),
-                    Collections.emptyMap(),
-                    Collections.emptyList()),
+                    Collections.emptyMap()),
                 false,
                 true);
         }
@@ -308,8 +306,7 @@ class RecentTrackingServiceTest extends GridTestScope {
             false,
             Collections.emptyList(),
             Collections.singletonList(new StorageObservation.Flow(iron, input, 0, input > 0 ? 1 : 0, 0)),
-            Collections.emptyMap(),
-            Collections.emptyList());
+            Collections.emptyMap());
     }
 
     private @NotNull RecentResourceActivity.Summary awaitRecent(TerminalRegistry terminals, long at)

@@ -5,7 +5,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -19,6 +22,21 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 /** Shared identities. All operations except getDescription run on the server thread. */
 public final class ItemIdentityRegistry {
+
+    private static final Logger LOG = LogManager.getLogger("ae2webintegration");
+    private static final long WARNING_INTERVAL = TimeUnit.MINUTES.toNanos(1);
+    private long nextWarning = System.nanoTime();
+
+    /** One warning per registry per minute, without retaining native data or formatting arbitrary addon payloads. */
+    public void reportUnsupported(@NotNull IAEKey resource) {
+        long now = System.nanoTime();
+        if (now - nextWarning < 0) return;
+        nextWarning = now + WARNING_INTERVAL;
+        LOG.warn(
+            "Skipping resource without a safe stable identity ({}). Further warnings suppressed for one minute.",
+            resource.getClass()
+                .getName());
+    }
 
     // Values must not refer back to their owner: that would defeat the weak owner key.
     private final Cache<IIdentityHolder, Map<StableKey, Entry>> owners = CacheBuilder.newBuilder()
@@ -98,15 +116,16 @@ public final class ItemIdentityRegistry {
         return describe(entry, entry.identity);
     }
 
-    /** Capture detached metadata without retaining native data; unavailable identities remain unkeyed. */
-    public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
+    /** Capture detached metadata without retaining native data; skip unavailable identities. */
+    public @Nullable ResourceDescriptor describe(@NotNull IAEKey resource) {
         Entry entry;
         try {
             entry = findOrCreate(resource);
         } catch (RuntimeException unavailable) {
+            reportUnsupported(resource);
             entry = null;
         }
-        return entry == null ? ResourceDescriptor.capture(resource, null, null) : describe(entry, entry.identity);
+        return entry == null ? null : describe(entry, entry.identity);
     }
 
     private static @NotNull ResourceDescriptor describe(Entry entry, IAEKey source) {
@@ -114,6 +133,11 @@ public final class ItemIdentityRegistry {
             entry.description = ResourceDescriptor.capture(source, entry.key, resolveBaseKey(entry));
         }
         return entry.description;
+    }
+
+    /** Allows snapshot readers to skip collision cleanup in worlds with no observed conflicts. */
+    public boolean hasAmbiguities() {
+        return !ambiguous.isEmpty();
     }
 
     /** True when different native identities have collided on this key. */
@@ -132,6 +156,7 @@ public final class ItemIdentityRegistry {
         entries.invalidateAll();
         reverse.invalidateAll();
         ambiguous.clear();
+        nextWarning = System.nanoTime();
     }
 
     /** Probe the reverse cache without copying or retaining new entries at the storage capacity limit. */
@@ -140,12 +165,21 @@ public final class ItemIdentityRegistry {
         return entry == null ? null : entry.key;
     }
 
-    /** Check the shared identity without acquiring ownership or occupying a storage capture slot. */
-    public boolean canIdentify(@NotNull IAEKey resource) {
-        return findOrCreate(resource) != null;
+    private @Nullable Entry findOrCreate(@NotNull IAEKey resource) {
+        Entry entry;
+        try {
+            entry = identify(resource);
+        } catch (UnsupportedOperationException unavailable) {
+            entry = null;
+        } catch (IllegalArgumentException invalid) {
+            reportUnsupported(resource);
+            throw invalid;
+        }
+        if (entry == null) reportUnsupported(resource);
+        return entry;
     }
 
-    private @Nullable Entry findOrCreate(@NotNull IAEKey resource) {
+    private @Nullable Entry identify(@NotNull IAEKey resource) {
         Entry remembered = reverse.getIfPresent(resource);
         if (remembered != null) {
             if (ambiguous.contains(remembered.key)) throw new Ambiguous();
@@ -200,15 +234,15 @@ public final class ItemIdentityRegistry {
         }
 
         /** Capture display metadata from the listed stack before its transient fields are lost. */
-        public @NotNull ResourceDescriptor describe(@NotNull IAEKey resource) {
+        public @Nullable ResourceDescriptor describe(@NotNull IAEKey resource) {
             requireOpen();
             Entry entry;
             try {
                 entry = findOrCreate(resource);
-            } catch (IllegalArgumentException | UnsupportedOperationException unavailable) {
+            } catch (IllegalArgumentException unavailable) {
                 entry = null;
             }
-            if (entry == null) return ResourceDescriptor.capture(resource, null, null);
+            if (entry == null) return null;
             collected.put(entry.key, entry);
             return ItemIdentityRegistry.describe(entry, resource);
         }

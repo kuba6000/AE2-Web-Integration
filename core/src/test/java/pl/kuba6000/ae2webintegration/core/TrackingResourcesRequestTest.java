@@ -321,8 +321,7 @@ class TrackingResourcesRequestTest extends GridTestScope {
                         true,
                         Collections.singletonList(new StorageObservation.Row(key, 17, false)),
                         Collections.emptyList(),
-                        Collections.singletonMap(key, aer),
-                        Collections.emptyList()),
+                        Collections.singletonMap(key, aer)),
                     true,
                     false,
                     0));
@@ -393,8 +392,7 @@ class TrackingResourcesRequestTest extends GridTestScope {
                         true,
                         Arrays.asList(new StorageObservation.Row(a, 1, false), new StorageObservation.Row(b, 2, false)),
                         Collections.emptyList(),
-                        descriptions,
-                        Collections.emptyList()),
+                        descriptions),
                     true,
                     false,
                     0));

@@ -27,7 +27,6 @@ import java.io.StringReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -429,8 +428,7 @@ class TerminalStreamsHttpTest extends GridTestScope {
                         Collections.emptyList(),
                         Collections.singletonList(
                             new StorageObservation.Flow(iron, Long.MAX_VALUE, 100, Long.MAX_VALUE - 1, 2)),
-                        Collections.emptyMap(),
-                        Collections.emptyList()),
+                        Collections.emptyMap()),
                     false,
                     true);
                 fixture.state.recent(fixture.grid, 5, fixture.state.recentToken(fixture.grid, 5), recent.snapshot());
@@ -703,9 +701,7 @@ class TerminalStreamsHttpTest extends GridTestScope {
             assertTrue(
                 !update.has("icons") || update.get("icons")
                     .isJsonNull());
-            assertTrue(
-                !update.has("unkeyed") || update.get("unkeyed")
-                    .isJsonNull());
+            assertFalse(update.has("unkeyed"));
         }
     }
 
@@ -732,16 +728,16 @@ class TerminalStreamsHttpTest extends GridTestScope {
     }
 
     @Test
-    void updatesPreserveExactKeysCraftabilityAndUnkeyedReplacement() throws Exception {
+    void updatesPreserveExactKeysAndCraftability() throws Exception {
         StableKey removed = TestGridFixtures.key(50);
         StableKey added = TestGridFixtures.key(51);
-        try (Fixture fixture = new Fixture(Arrays.asList(row(removed, "Stone", 4), row(null, "Essentia", 9)));
+        try (Fixture fixture = new Fixture(Collections.singletonList(row(removed, "Stone", 4)));
             Connection connection = fixture.open(fixture.reserve())) {
             assertEquals("ready", readEvent(connection.input).name());
             StorageObservationFixtures.Row craftable = new StorageObservationFixtures.Row(
                 row(added, "Iron", 0).resource(),
                 true);
-            fixture.publish(2, Arrays.asList(craftable, row(null, "Essentia", 3)));
+            fixture.publish(2, Collections.singletonList(craftable));
             Event update = readEvent(connection.input);
             assertEquals("delta", update.name());
             assertEquals(
@@ -765,20 +761,6 @@ class TerminalStreamsHttpTest extends GridTestScope {
                     .getAsJsonObject()
                     .get("craftable")
                     .getAsBoolean());
-            assertEquals(
-                3,
-                update.data()
-                    .getAsJsonArray("unkeyed")
-                    .get(0)
-                    .getAsJsonObject()
-                    .get("quantity")
-                    .getAsLong());
-            fixture.publish(3, Collections.singletonList(craftable));
-            assertEquals(
-                0,
-                readEvent(connection.input).data()
-                    .getAsJsonArray("unkeyed")
-                    .size());
         }
     }
 

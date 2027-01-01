@@ -40,11 +40,12 @@ public record CompletedCrafting(@NotNull ResourceSnapshot finalOutput, long time
         List<Resource> resources = new ArrayList<>();
         for (Map.Entry<IAEKey, Long> entry : info.timeSpentOn.entrySet()) {
             IAEKey key = entry.getKey();
+            ResourceSnapshot snapshot = info.resourceSnapshots.get(key);
+            if (snapshot == null) continue;
             Set<String> recordedProviders = info.resourceProviders.get(key);
             List<String> providers = recordedProviders == null ? new ArrayList<>() : new ArrayList<>(recordedProviders);
             Collections.sort(providers);
-            resources.add(
-                new Resource(info.resourceSnapshots.get(key), entry.getValue(), info.itemShare.get(key), providers));
+            resources.add(new Resource(snapshot, entry.getValue(), info.itemShare.get(key), providers));
         }
         List<Provider> providers = new ArrayList<>();
         for (Map.Entry<AE2JobTracker.AEInterface, ArrayList<Interval>> entry : info.interfaceShare.entrySet()) {

@@ -71,18 +71,17 @@ class CpuItemsTest {
 
     @Test
     void activeResourcesComeFirstThenPendingThenStoredEachByDescendingAmount() {
-        List<CpuObservation.Row> rows = Arrays
-            .asList(row(1, work(0, 0, 9)), row(2, work(0, 3, 0)), row(3, work(2, 0, 0)), row(4, work(7, 0, 0)));
-        CpuObservation.UnkeyedRow unkeyed = new CpuObservation.UnkeyedRow(
-            new ResourceDescriptor("test", "u", 0, 0, "U", ResourceType.OTHER, null, null),
-            work(0, 5, 0));
-
-        List<CpuResource> items = CpuTopic
-            .items(rows, descriptions, Collections.singletonList(unkeyed), UNTRACKED, 5000, null);
+        List<CpuObservation.Row> rows = Arrays.asList(
+            row(1, work(0, 0, 9)),
+            row(2, work(0, 3, 0)),
+            row(3, work(2, 0, 0)),
+            row(4, work(7, 0, 0)),
+            row(5, work(0, 5, 0)));
+        List<CpuResource> items = CpuTopic.items(rows, descriptions, UNTRACKED, 5000, null);
 
         List<String> order = new ArrayList<>();
         for (CpuResource item : items) order.add(item.registryPath);
-        assertEquals(Arrays.asList("r4", "r3", "u", "r2", "r1"), order);
+        assertEquals(Arrays.asList("r4", "r3", "r5", "r2", "r1"), order);
     }
 
     @Test
@@ -90,7 +89,7 @@ class CpuItemsTest {
         List<CpuObservation.Row> rows = Arrays
             .asList(row(1, measured(8, 300, 0)), row(2, measured(2, 0, 1500)), row(3, work(1, 0, 0)));
 
-        List<CpuResource> items = CpuTopic.items(rows, descriptions, Collections.emptyList(), TRACKED, 2500, null);
+        List<CpuResource> items = CpuTopic.items(rows, descriptions, TRACKED, 2500, null);
 
         CpuResource finished = named(items, "r1");
         assertEquals(300, finished.timeSpentCrafting);
@@ -113,18 +112,13 @@ class CpuItemsTest {
     void shareCombinedIsCappedAndAMeasuredResourceWithoutTimeHasAFullShare() {
         List<CpuObservation.Row> rows = Arrays.asList(row(1, measured(1, 5000, 0)), row(2, measured(0, 0, 0)));
 
-        List<CpuResource> items = CpuTopic.items(rows, descriptions, Collections.emptyList(), TRACKED, 2000, null);
+        List<CpuResource> items = CpuTopic.items(rows, descriptions, TRACKED, 2000, null);
 
         assertEquals(1d, named(items, "r1").shareInCraftingTimeCombined);
         assertEquals(0d, named(items, "r2").shareInCraftingTime);
 
-        List<CpuResource> idle = CpuTopic.items(
-            Collections.singletonList(row(3, measured(0, 0, 0))),
-            descriptions,
-            Collections.emptyList(),
-            TRACKED,
-            2000,
-            null);
+        List<CpuResource> idle = CpuTopic
+            .items(Collections.singletonList(row(3, measured(0, 0, 0))), descriptions, TRACKED, 2000, null);
         assertEquals(1d, named(idle, "r3").shareInCraftingTime);
         assertEquals(0d, named(idle, "r3").shareInCraftingTimeCombined);
     }
@@ -133,7 +127,7 @@ class CpuItemsTest {
     void anElapsedTimeThatIsNotPositiveYieldsNoCombinedShare() {
         List<CpuObservation.Row> rows = Collections.singletonList(row(1, measured(4, 500, 0)));
 
-        List<CpuResource> items = CpuTopic.items(rows, descriptions, Collections.emptyList(), TRACKED, 500, null);
+        List<CpuResource> items = CpuTopic.items(rows, descriptions, TRACKED, 500, null);
 
         assertEquals(0d, items.get(0).shareInCraftingTimeCombined);
         assertEquals(4 / 0.5, items.get(0).craftsPerSec, 0.000001);

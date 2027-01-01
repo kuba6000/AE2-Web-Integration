@@ -87,13 +87,9 @@ class ItemIdentityRegistryTest {
         assertSame(description, registry.describe(key), "Existing legitimate ownership shares detached metadata");
 
         ResourceDescriptor conflicting = registry.describe(new Resource("other", false, "collision"));
-        assertNull(conflicting.itemKey());
-        assertEquals("other", conflicting.displayName());
+        assertNull(conflicting);
         assertThrows(ItemIdentityRegistry.Ambiguous.class, () -> registry.resolve(key));
-        assertNull(
-            registry.describe(original)
-                .itemKey(),
-            "An observed collision remains unkeyed on later capture");
+        assertNull(registry.describe(original));
     }
 
     @Test
@@ -201,6 +197,8 @@ class ItemIdentityRegistryTest {
         assertNull(registry.remember(owner, unsupported));
         ItemIdentityRegistry.Listing listing = registry.beginListing(owner);
         assertNull(listing.remember(unsupported));
+        assertNull(listing.describe(unsupported));
+        assertNull(registry.describe(unsupported));
         listing.commit();
         StableKey supported = registry.remember(owner, new Resource("known", false));
         assertNotNull(supported);

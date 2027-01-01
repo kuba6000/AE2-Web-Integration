@@ -31,8 +31,8 @@ public record ResourceDescriptor(@Nullable String registryNamespace, @Nullable S
             null);
     }
 
-    /** Read only on the native server thread. Unsupported identities remain displayable without a key. */
-    public static @NotNull ResourceDescriptor capture(@NotNull IAEKey key, @Nullable StableKey itemKey,
+    /** Read only on the native server thread. Only historical descriptions may lack an exact key. */
+    public static @NotNull ResourceDescriptor capture(@NotNull IAEKey key, @NotNull StableKey itemKey,
         @Nullable StableKey baseKey) {
         return new ResourceDescriptor(
             key.web$getRegistryNamespace(),

@@ -25,7 +25,6 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
-import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 
 /** Producer-owned stable keys and primitive counters; native identities belong to the shared registry. */
 public final class StorageCapture implements IIdentityHolder, AutoCloseable {
@@ -43,7 +42,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private long sequence;
     private int absoluteDepth;
     private boolean absoluteFailed;
-    private boolean hasUnkeyedResources;
     private StockDemand stockDemand = StockDemand.LIVE;
     private boolean closed;
     private final List<Entry> staged = new ArrayList<>();
@@ -81,7 +79,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         // A returning viewer cannot apply deltas across an interval without incremental capture.
         invalidate();
         if (demand != StockDemand.NONE) return;
-        hasUnkeyedResources = false;
         for (Iterator<Entry> iterator = resources.values()
             .iterator(); iterator.hasNext();) {
             Entry entry = iterator.next();
@@ -124,7 +121,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         try {
             return admit(resource);
         } catch (RuntimeException failure) {
-            hasUnkeyedResources = true;
             markGap();
             return null;
         }
@@ -132,17 +128,19 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     private @Nullable Entry admit(IAEKey resource) {
         if (closed) return null;
-        if (!resource.web$supportsStableIdentity()) {
-            hasUnkeyedResources = true;
-            return null;
-        }
         // At saturation, avoid retaining new identities in this capture's shared registry ownership.
         if (resources.size() >= maxResources) {
             StableKey key = AE2Controller.itemIdentities.knownKey(resource);
-            if (key == null) key = resource.web$getKey();
             if (key == null) {
-                hasUnkeyedResources = true;
-                return null;
+                try {
+                    if (resource.web$supportsStableIdentity()) key = resource.web$getKey();
+                } catch (UnsupportedOperationException unsupported) {
+                    // The native codec explicitly declined this variant.
+                }
+                if (key == null) {
+                    AE2Controller.itemIdentities.reportUnsupported(resource);
+                    return null;
+                }
             }
             if (!resources.containsKey(key)) {
                 markGap();
@@ -153,10 +151,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         IAEGrid owner = grid.get();
         if (owner == null) throw new IllegalStateException("Storage grid is no longer available");
         StableKey key = AE2Controller.itemIdentities.remember(this, resource);
-        if (key == null) {
-            hasUnkeyedResources = true;
-            return null;
-        }
+        if (key == null) return null;
         return resources.computeIfAbsent(key, Entry::new);
     }
 
@@ -300,9 +295,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         boolean complete = full || requested;
         List<StorageObservation.Row> rows = new ArrayList<>();
         Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
-        List<StorageObservation.UnkeyedRow> unkeyed = new ArrayList<>();
-        boolean scanUnkeyed = hasUnkeyedResources;
-        hasUnkeyedResources = false;
         try {
             IStackList list = complete ? grid.web$getStorageGrid()
                 .web$getStorageSnapshot()
@@ -322,14 +314,13 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
                 }
                 for (IAEGenericStack stack : list.web$stacks()) {
                     IAEKey key = stack.web$what();
-                    row(grid, key, stack.web$amount(), rows, descriptions, unkeyed);
+                    row(grid, key, stack.web$amount(), rows, descriptions);
                     included.add(key);
                 }
                 for (IAEKey craftable : craftables) {
-                    if (included.add(craftable)) row(grid, craftable, 0, rows, descriptions, unkeyed);
+                    if (included.add(craftable)) row(grid, craftable, 0, rows, descriptions);
                 }
             } else {
-                Set<IAEKey> included = new HashSet<>();
                 for (int index = 0; index < pending.size();) {
                     Entry entry = pending.get(index);
                     if (entry.dirty != 0 && entry.dirty <= through) {
@@ -339,22 +330,9 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
                             continue;
                         }
                         long amount = entry.hasAbsolute ? entry.absolute : list.web$getAmount(identity);
-                        row(grid, identity, amount, rows, descriptions, unkeyed);
-                        included.add(identity);
+                        row(grid, identity, amount, rows, descriptions);
                     }
                     index++;
-                }
-                if (scanUnkeyed || hasUnkeyedResources) {
-                    for (IAEGenericStack stack : list.web$stacks()) {
-                        IAEKey key = stack.web$what();
-                        if (needsUnkeyedRead(key) && included.add(key))
-                            unkeyed.add(unkeyedRow(grid, key, stack.web$amount()));
-                    }
-                    for (IAEKey craftable : grid.web$getCraftingGrid()
-                        .web$getCraftables(null)) {
-                        if (needsUnkeyedRead(craftable) && included.add(craftable))
-                            unkeyed.add(unkeyedRow(grid, craftable, 0));
-                    }
                 }
             }
             List<StorageObservation.Flow> flows = flushFlow ? drainFlow(descriptions) : Collections.emptyList();
@@ -364,8 +342,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
                 flushFlow ? !lost.getAndSet(false) : !lost.get(),
                 rows,
                 flows,
-                descriptions,
-                unkeyed);
+                descriptions);
             for (Entry entry : pending) {
                 if (entry.dirty <= through) {
                     entry.dirty = 0;
@@ -375,7 +352,6 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             prunePending();
             return result;
         } catch (RuntimeException failure) {
-            hasUnkeyedResources |= scanUnkeyed;
             invalidate();
             throw failure;
         }
@@ -394,8 +370,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             false,
             Collections.emptyList(),
             flows,
-            descriptions,
-            Collections.emptyList());
+            descriptions);
     }
 
     private List<StorageObservation.Flow> drainFlow(Map<StableKey, ResourceDescriptor> descriptions) {
@@ -457,23 +432,18 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private void row(IAEGrid grid, IAEKey key, long amount, List<StorageObservation.Row> rows,
-        Map<StableKey, ResourceDescriptor> descriptions, List<StorageObservation.UnkeyedRow> unkeyed) {
+        Map<StableKey, ResourceDescriptor> descriptions) {
         Entry entry;
         try {
             entry = admit(key);
-        } catch (IllegalArgumentException | UnsupportedOperationException invalidIdentity) {
+        } catch (IllegalArgumentException invalidIdentity) {
             markGap();
-            unkeyed.add(unkeyedRow(grid, key, amount));
             return;
         }
-        if (entry == null) {
-            unkeyed.add(unkeyedRow(grid, key, amount));
-            return;
-        }
+        if (entry == null) return;
         IAEKey identity = identity(entry);
         if (identity == null) {
             discard(entry);
-            unkeyed.add(unkeyedRow(grid, key, amount));
             return;
         }
         descriptions.put(entry.key, AE2Controller.itemIdentities.describe(entry.key));
@@ -530,25 +500,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         pending.remove(entry);
         flowPending.remove(entry);
         staged.remove(entry);
-        hasUnkeyedResources = true;
         markGap();
-    }
-
-    private boolean needsUnkeyedRead(IAEKey key) {
-        // The fallback scan only supplies display-only rows. Keyed changes have their own event path.
-        try {
-            return !AE2Controller.itemIdentities.canIdentify(key);
-        } catch (IllegalArgumentException | UnsupportedOperationException invalidIdentity) {
-            markGap();
-            return true;
-        }
-    }
-
-    private StorageObservation.UnkeyedRow unkeyedRow(IAEGrid grid, IAEKey key, long amount) {
-        hasUnkeyedResources = true;
-        return new StorageObservation.UnkeyedRow(
-            ResourceSnapshot.capture(key, amount, null),
-            key.web$isCraftable(grid));
     }
 
     private long add(Entry entry, long current, long amount) {

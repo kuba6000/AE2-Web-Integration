@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jetbrains.annotations.NotNull;
@@ -484,10 +483,11 @@ class StorageCaptureTest {
         }
     }
 
-    @Test
-    void unsupportedVariantAtCapacityStaysUnkeyedWithoutLosingKnownFlow() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void unsupportedVariantAtCapacityIsSkippedWithoutLosingKnownFlow(boolean throwsOnEncode) {
         IAEKey known = resource(new AtomicInteger());
-        IAEKey variant = unsupported(true);
+        IAEKey variant = unsupported(true, throwsOnEncode);
         IAEGrid grid = grid(Arrays.asList(known, variant));
         StorageCapture capture = new StorageCapture(grid, 1);
         capture.recordFlow(known, 4, 0);
@@ -498,16 +498,6 @@ class StorageCaptureTest {
             1,
             observation.rows()
                 .size());
-        assertEquals(
-            1,
-            observation.unkeyed()
-                .size());
-        assertNull(
-            observation.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
         assertEquals(
             1,
             observation.flows()
@@ -749,16 +739,6 @@ class StorageCaptureTest {
                 1,
                 stock.rows()
                     .size());
-            assertEquals(
-                1,
-                stock.unkeyed()
-                    .size());
-            assertNull(
-                stock.unkeyed()
-                    .get(0)
-                    .resource()
-                    .description()
-                    .itemKey());
             StableKey healthyKey = healthy.web$getKey();
             assertNotNull(healthyKey);
             assertTrue(
@@ -856,34 +836,7 @@ class StorageCaptureTest {
     }
 
     @Test
-    void probingNewCraftablesForUnkeyedRowsDoesNotConsumeCapacity() {
-        List<IAEKey> craftables = new ArrayList<>();
-        craftables.add(unsupported(false));
-        IAEGrid grid = grid(craftables);
-        StorageCapture capture = new StorageCapture(grid, 1);
-        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
-        capture.observe(grid, 1000, true);
-        craftables.add(resource(new AtomicInteger()));
-        assertEquals(
-            1,
-            capture.observe(grid, 2000, false)
-                .unkeyed()
-                .size());
-        craftables.remove(1);
-        IAEKey changed = resource(new AtomicInteger());
-        capture.recordFlow(changed, 3, 0);
-        StorageObservation next = capture.observe(grid, 3000, false);
-        assertFalse(next.full());
-        assertTrue(next.flowComplete());
-        assertEquals(
-            1,
-            next.flows()
-                .size());
-        capture.close();
-    }
-
-    @Test
-    void unsafeCopyStaysVisibleWithoutForcingFullReconciliation() {
+    void unsafeCopyIsSkippedWithoutRetryOrFullReconciliation() {
         AtomicInteger attempts = new AtomicInteger();
         IAEKey metadata = resource(new AtomicInteger());
         IAEKey unsafe = (IAEKey) Proxy
@@ -898,34 +851,35 @@ class StorageCaptureTest {
         IAEGrid grid = grid(Collections.singletonList(unsafe));
         StorageCapture capture = new StorageCapture(grid, 10);
         capture.setStockDemand(StorageCapture.StockDemand.LIVE);
-        assertEquals(
-            1,
+        assertTrue(
             capture.observe(grid, 1000, true)
-                .unkeyed()
-                .size());
+                .rows()
+                .isEmpty());
         StorageObservation next = capture.observe(grid, 2000, false);
         assertTrue(next.flowComplete());
         assertFalse(next.full());
-        assertEquals(
-            1,
-            next.unkeyed()
-                .size());
-        assertEquals(2, attempts.get());
+        assertTrue(
+            next.rows()
+                .isEmpty());
+        assertEquals(1, attempts.get());
         capture.close();
     }
 
     @Test
-    void supportedAddonDoesNotRescanMixedInventoryDuringLiveUpdates() {
+    void unsupportedNotificationsDoNotRescanMixedStockOrCraftables() {
         AtomicInteger copies = new AtomicInteger();
-        AtomicInteger visits = new AtomicInteger();
+        AtomicInteger stockReads = new AtomicInteger();
+        AtomicInteger craftableReads = new AtomicInteger();
+        IAEKey unsupported = unsupported(false);
+        IAEKey unsupportedCraftable = unsupported(true);
+        IAEKey craftable = resource(copies);
         List<IAEGenericStack> stacks = new ArrayList<>();
         IAEKey aspect = resource(copies, StableKey.random(), ResourceType.OTHER);
-        for (int i = 0; i <= 1024; i++) {
-            IAEKey key = i == 0 ? aspect : resource(copies);
+        for (int i = 0; i <= 1025; i++) {
+            IAEKey key = i == 0 ? aspect : i == 1 ? unsupported : resource(copies);
             stacks.add(new IAEGenericStack() {
 
                 public @NotNull IAEKey web$what() {
-                    visits.incrementAndGet();
                     return key;
                 }
 
@@ -934,94 +888,63 @@ class StorageCaptureTest {
                 }
             });
         }
-        IAEGrid grid = grid(Collections.emptyList(), stacks);
-        StorageCapture capture = new StorageCapture(grid, 2048);
-        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
-        assertEquals(
-            stacks.size(),
-            capture.observe(grid, 1000, true)
-                .rows()
-                .size());
-        int initialVisits = visits.get();
-        for (int i = 1; i <= 10; i++) {
-            capture.recordFlow(aspect, 2, 1);
-            capture.beginAbsoluteChanges();
-            capture.absoluteChanged(aspect, 10 + i);
-            capture.endAbsoluteChanges(true);
-            StorageObservation update = capture.observe(grid, 1000 + i, false);
-            assertFalse(update.full());
+        IAEGrid grid = grid(Arrays.asList(unsupportedCraftable, craftable), stacks, stockReads, craftableReads);
+        try (StorageCapture capture = new StorageCapture(grid, 2048)) {
+            capture.setStockDemand(StorageCapture.StockDemand.LIVE);
+            StorageObservation baseline = capture.observe(grid, 1000, true);
             assertEquals(
-                1,
-                update.flows()
+                1026,
+                baseline.rows()
                     .size());
             assertEquals(
-                10 + i,
-                update.rows()
-                    .get(0)
-                    .quantity());
+                1026,
+                baseline.descriptions()
+                    .size());
             assertTrue(
-                update.unkeyed()
-                    .isEmpty());
+                baseline.descriptions()
+                    .containsKey(craftable.web$getKey()));
+            assertTrue(baseline.flowComplete());
+            assertEquals(1, stockReads.get());
+            assertEquals(1, craftableReads.get());
+            for (int i = 1; i <= 10; i++) {
+                capture.markChanged(unsupportedCraftable);
+                capture.recordFlow(unsupported, 7, 0);
+                capture.recordFlow(aspect, 2, 1);
+                capture.beginAbsoluteChanges();
+                capture.absoluteChanged(unsupported, i);
+                capture.absoluteChanged(aspect, 10 + i);
+                capture.endAbsoluteChanges(true);
+                StorageObservation update = capture.observe(grid, 1000 + i, false);
+                assertFalse(update.full());
+                assertTrue(update.flowComplete());
+                assertFalse(capture.requiresReconciliation());
+                assertEquals(
+                    1,
+                    update.flows()
+                        .size());
+                assertEquals(
+                    aspect.web$getKey(),
+                    update.flows()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    1,
+                    update.rows()
+                        .size());
+                assertEquals(
+                    10 + i,
+                    update.rows()
+                        .get(0)
+                        .quantity());
+            }
+            assertEquals(1, stockReads.get());
+            assertEquals(1, craftableReads.get());
+            assertEquals(1026, copies.get());
         }
-        assertEquals(initialVisits, visits.get());
-        assertEquals(stacks.size(), copies.get());
-        capture.close();
     }
 
     @Test
-    void unsupportedResourcesRemainVisibleWithoutKeysCopiesFlowOrCoverageLoss() {
-        IAEKey unsupported = unsupported(false);
-        AtomicLong amount = new AtomicLong(42);
-        List<IAEGenericStack> stacks = new ArrayList<>();
-        stacks.add(new IAEGenericStack() {
-
-            public @NotNull IAEKey web$what() {
-                return unsupported;
-            }
-
-            public long web$amount() {
-                return amount.get();
-            }
-        });
-        IAEGrid grid = grid(Collections.emptyList(), stacks);
-        StorageCapture capture = new StorageCapture(grid, 1);
-        capture.markChanged(resource(new AtomicInteger()));
-        capture.recordFlow(unsupported, 10, 3);
-        StorageObservation baseline = capture.observe(grid, 1000, true);
-        assertTrue(baseline.flowComplete());
-        assertTrue(
-            baseline.flows()
-                .isEmpty());
-        assertNull(
-            baseline.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
-        assertEquals(
-            42,
-            baseline.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
-        amount.set(7);
-        StorageObservation update = capture.observe(grid, 2000, false);
-        assertFalse(update.full());
-        assertEquals(
-            7,
-            update.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
-        stacks.clear();
-        assertTrue(
-            capture.observe(grid, 3000, false)
-                .unkeyed()
-                .isEmpty());
-    }
-
-    @Test
-    void anUnavailableEncoderKeepsDisplayButDropsUnidentifiableFlow() {
+    void canonicalWriterFailureMarksCoverageIncompleteAndDropsInvalidRows() {
         IAEKey metadata = resource(new AtomicInteger());
         IAEKey unencodable = (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
@@ -1051,24 +974,14 @@ class StorageCaptureTest {
         assertTrue(
             observed.flows()
                 .isEmpty());
-        assertNull(
-            observed.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
-        assertEquals(
-            21,
-            observed.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
+        assertTrue(
+            observed.rows()
+                .isEmpty());
         capture.recordFlow(unencodable, 2, 0);
         StorageObservation update = capture.observe(grid, 2000, false);
-        assertEquals(
-            1,
-            update.unkeyed()
-                .size());
+        assertTrue(
+            update.rows()
+                .isEmpty());
         assertTrue(
             update.flows()
                 .isEmpty());
@@ -1076,6 +989,10 @@ class StorageCaptureTest {
     }
 
     static IAEKey unsupported(boolean claimsSupport) {
+        return unsupported(claimsSupport, false);
+    }
+
+    private static IAEKey unsupported(boolean claimsSupport, boolean throwsOnEncode) {
         return (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
                 switch (method.getName()) {
@@ -1090,6 +1007,8 @@ class StorageCaptureTest {
                         throw new AssertionError("Unsupported resource must not be copied");
                     case "web$getKey":
                     case "web$getCopiedKey":
+                        if (throwsOnEncode) throw new UnsupportedOperationException();
+                        return null;
                     case "web$getAddonType":
                         return null;
                     case "web$getRegistryNamespace":
@@ -1258,6 +1177,11 @@ class StorageCaptureTest {
     }
 
     static IAEGrid grid(List<IAEKey> craftables, List<IAEGenericStack> stacks) {
+        return grid(craftables, stacks, new AtomicInteger(), new AtomicInteger());
+    }
+
+    private static IAEGrid grid(List<IAEKey> craftables, List<IAEGenericStack> stacks, AtomicInteger stockReads,
+        AtomicInteger craftableReads) {
         IStackList list = new IStackList() {
 
             public long web$getAmount(IAEKey key) {
@@ -1265,6 +1189,7 @@ class StorageCaptureTest {
             }
 
             public Iterable<IAEGenericStack> web$stacks() {
+                stockReads.incrementAndGet();
                 return stacks;
             }
         };
@@ -1291,8 +1216,12 @@ class StorageCaptureTest {
         IAECraftingGrid crafting = (IAECraftingGrid) Proxy.newProxyInstance(
             IAECraftingGrid.class.getClassLoader(),
             new Class<?>[] { IAECraftingGrid.class },
-            (proxy, method, args) -> method.getName()
-                .equals("web$isCurrentlyCraftable") ? craftables.contains(args[0]) : new HashSet<>(craftables));
+            (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("web$isCurrentlyCraftable")) return craftables.contains(args[0]);
+                craftableReads.incrementAndGet();
+                return new HashSet<>(craftables);
+            });
         return (IAEGrid) Proxy.newProxyInstance(
             IAEGrid.class.getClassLoader(),
             new Class<?>[] { IAEGrid.class },

@@ -54,6 +54,18 @@ class CpuReaderTest extends GridTestScope {
     }
 
     @Test
+    void laterCollisionRemovesTheOutputAndEarlierWorkButPreservesHealthyRows() {
+        cpu.set(iron, 1, 0, 0).set(gear, 2, 0, 0);
+        // A distinct native identity encodes the same name as the CPU output.
+        cpu.work.put(new ItemIdentityRequestTest.Resource("gear", 0, false), new long[] { 3, 0, 0 });
+        CpuObservation full = CpuReader.read(cpu, true);
+        assertNull(full.header().finalOutput());
+        assertEquals(Collections.singleton(iron.key()), full.descriptions().keySet());
+        assertEquals(1, full.rows().size());
+        assertEquals(iron.key(), full.rows().get(0).itemKey());
+    }
+
+    @Test
     void untrackedBusyCpuExposesDetachedNativeNameWithoutInventingRequesterIdentity() {
         cpu.nativeRequesterName = "Native crafter";
         CpuObservation initial = CpuReader.read(cpu, true);
@@ -232,9 +244,6 @@ class CpuReaderTest extends GridTestScope {
             observation.descriptions()
                 .get(iron.key())
                 .displayName());
-        assertTrue(
-            observation.unkeyed()
-                .isEmpty());
     }
 
     @Test
@@ -320,14 +329,11 @@ class CpuReaderTest extends GridTestScope {
         assertTrue(
             observation.rows()
                 .isEmpty());
-        assertTrue(
-            observation.unkeyed()
-                .isEmpty());
         assertEquals(0, cpu.bulkReads, "An idle CPU has no work to list");
     }
 
     @Test
-    void resourceWithoutAStableIdentityIsReadAsAnUnkeyedRow() {
+    void fullReadSkipsOnlyResourcesWithoutStableIdentity() {
         cpu.set(iron, 1, 0, 0)
             .set(exotic, 7, 0, 0);
 
@@ -339,20 +345,7 @@ class CpuReaderTest extends GridTestScope {
                 .size());
         assertEquals(
             1,
-            observation.unkeyed()
-                .size());
-        CpuObservation.UnkeyedRow unkeyed = observation.unkeyed()
-            .get(0);
-        assertEquals(
-            "Display exotic",
-            unkeyed.description()
-                .displayName());
-        assertNull(
-            unkeyed.description()
-                .itemKey());
-        assertEquals(
-            7,
-            unkeyed.amounts()
+            row(observation, iron).amounts()
                 .active());
     }
 
@@ -441,18 +434,26 @@ class CpuReaderTest extends GridTestScope {
     }
 
     @Test
-    void partialReadOfAnUnkeyedResourceOrAnIdleCpuIsAFullRead() {
+    void unsupportedChangesDoNotForceAFullReadWhileIdleCpusStillReset() {
         cpu.set(iron, 1, 0, 0)
             .set(exotic, 3, 0, 0);
 
-        CpuObservation withUnkeyed = CpuReader.read(cpu, cpu, Collections.singletonList(exotic));
-        assertTrue(withUnkeyed.full());
-        assertEquals(1, cpu.bulkReads, "The fallback decision is made before any native list is read");
-        assertNotNull(withUnkeyed.header());
+        CpuObservation skipped = CpuReader.read(cpu, cpu, Collections.singletonList(exotic));
+        assertFalse(skipped.full());
+        assertTrue(
+            skipped.rows()
+                .isEmpty());
+        assertEquals(0, cpu.bulkReads);
+        CpuObservation mixed = CpuReader.read(cpu, cpu, Arrays.asList(exotic, iron));
+        assertFalse(mixed.full());
         assertEquals(
             1,
-            withUnkeyed.unkeyed()
+            mixed.rows()
                 .size());
+        assertEquals(
+            1,
+            row(mixed, iron).amounts()
+                .active());
 
         cpu.busy = false;
         CpuObservation idle = CpuReader.read(cpu, cpu, Collections.singletonList(iron));

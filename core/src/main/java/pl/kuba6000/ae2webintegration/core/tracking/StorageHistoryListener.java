@@ -147,8 +147,7 @@ final class StorageHistoryListener {
             includeStock,
             includeStock ? observation.rows() : Collections.emptyList(),
             flows,
-            descriptions,
-            includeStock ? observation.unkeyed() : Collections.emptyList());
+            descriptions);
         pendingFlow.clear();
         pendingFlowComplete = true;
         return history;

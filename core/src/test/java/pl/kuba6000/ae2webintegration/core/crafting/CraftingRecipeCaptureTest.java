@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.crafting.CraftingRecipeCapture.SummaryKind;
+import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @SuppressWarnings("PMD.AvoidMagicNumbers")
@@ -155,7 +156,17 @@ class CraftingRecipeCaptureTest {
     }
 
     @Test
-    void rejectsDanglingResourceReferencesAndKeepsUnkeyedResourcesSeparate() {
+    void stopsAtUnavailableResourceWithoutPublishingADanglingIndex() {
+        CraftingRecipeCapture.Builder capture = new CraftingRecipeCapture.Builder(20, 100);
+        assertEquals(-1, capture.addResource(() -> null));
+        assertTrue(
+            capture.build()
+                .limits()
+                .contains(CraftingRecipeCapture.Limit.UNSUPPORTED_RESOURCE));
+    }
+
+    @Test
+    void rejectsDanglingResourceReferencesAndKeepsEqualNamesSeparate() {
         CraftingRecipeCapture.Builder capture = new CraftingRecipeCapture.Builder(20, 100);
         int first = capture.addResource(() -> resource("same"));
         int second = capture.addResource(() -> resource("same"));
@@ -260,6 +271,6 @@ class CraftingRecipeCaptureTest {
     }
 
     private static ResourceDescriptor resource(String name) {
-        return new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, null, null);
+        return new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, StableKey.random(), null);
     }
 }

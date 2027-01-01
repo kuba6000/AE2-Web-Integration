@@ -142,7 +142,7 @@ public final class GetItems extends LiveSnapshotRequest {
                 HTTP_OK,
                 new Response(
                     ApiStatus.OK,
-                    StorageTopic.resources(bootstrap.rows(), bootstrap.descriptions(), bootstrap.unkeyed(), mappings),
+                    StorageTopic.resources(bootstrap.rows(), bootstrap.descriptions(), mappings),
                     mappings,
                     bootstrap.view(),
                     subscription,
@@ -159,7 +159,7 @@ public final class GetItems extends LiveSnapshotRequest {
         ItemIdentityRegistry.Listing listing = AE2Controller.itemIdentities.beginListing(grid);
         List<StoredResource> items;
         if (active != null) {
-            items = StorageTopic.resources(active.rows(), active.descriptions(), active.unkeyed(), mappings);
+            items = StorageTopic.resources(active.rows(), active.descriptions(), mappings);
             for (StableKey key : active.descriptions()
                 .keySet()) listing.retain(key);
         } else {
@@ -192,11 +192,12 @@ public final class GetItems extends LiveSnapshotRequest {
         ObjLongConsumer<IAEKey> add = (key, amount) -> {
             int previousSize = visible.size();
             ResourceDescriptor description = listing.describe(key);
+            if (description == null) return;
             StableKey item = description.itemKey();
-            boolean craftable = item == null ? key.web$isCraftable(grid) : crafting.web$isCurrentlyCraftable(key);
+            boolean craftable = crafting.web$isCurrentlyCraftable(key);
             if (amount == 0 && !craftable) {
                 // A duplicate empty stack must not hide a row already included in the response.
-                if (item != null && visible.size() > previousSize) listing.exclude(item);
+                if (visible.size() > previousSize) listing.exclude(item);
                 return;
             }
             if (visible.size() > limit) throw new IllegalStateException("Storage resource capacity reached");

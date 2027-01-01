@@ -545,8 +545,7 @@ class IconDeliveryHttpTest {
                 Collections.emptyList(),
                 Collections.singletonMap(
                     item,
-                    new ResourceDescriptor("test", "gold", 0, 0, "Gold", ResourceType.ITEM, item, item)),
-                Collections.emptyList()));
+                    new ResourceDescriptor("test", "gold", 0, 0, "Gold", ResourceType.ITEM, item, item))));
         AtomicReference<WebPrincipal> principal = new AtomicReference<>(TestGridFixtures.principal(OWNER_ID));
         ApiRouter router = new ApiRouter(
             exchange -> new AE2Controller.RequestContext(exchange, principal.get()),
@@ -783,8 +782,7 @@ class IconDeliveryHttpTest {
                 Collections.emptyList(),
                 Collections.singletonMap(
                     item,
-                    new ResourceDescriptor("test", "iron", 0, 0, "Iron", ResourceType.ITEM, item, item)),
-                Collections.emptyList()));
+                    new ResourceDescriptor("test", "iron", 0, 0, "Iron", ResourceType.ITEM, item, item))));
         String body = "{\"itemKey\":\"" + item + "\",\"placement\":\"terminal\"}";
         String path = "/api/grids/" + gridKey + "/resource-pins";
         assertEquals(403, pinRequest("POST", path, body, false).code());
@@ -912,8 +910,7 @@ class IconDeliveryHttpTest {
                     Collections.emptyList(),
                     Collections.singletonMap(
                         item,
-                        new ResourceDescriptor("test", "item", 0, 0, "Item", ResourceType.ITEM, item, null)),
-                    Collections.emptyList()),
+                        new ResourceDescriptor("test", "item", 0, 0, "Item", ResourceType.ITEM, item, null))),
                 true,
                 false,
                 observedAt));
@@ -1009,8 +1006,7 @@ class IconDeliveryHttpTest {
                         new StorageObservation.Row(missing, 7, false)),
                     Collections
                         .singletonList(new StorageObservation.Flow(exact, Long.MAX_VALUE, 6, Long.MAX_VALUE - 1, 2)),
-                    descriptions,
-                    Collections.emptyList()),
+                    descriptions),
                 true,
                 true,
                 observedAt - 60000));

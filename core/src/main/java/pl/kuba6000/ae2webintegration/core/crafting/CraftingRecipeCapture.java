@@ -52,7 +52,8 @@ public record CraftingRecipeCapture(@Nullable Amount result, boolean simulated,
 
     public enum Limit {
         ENTRIES,
-        DESCRIPTION_CHARACTERS
+        DESCRIPTION_CHARACTERS,
+        UNSUPPORTED_RESOURCE
     }
 
     @Desugar

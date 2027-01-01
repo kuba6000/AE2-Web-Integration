@@ -36,8 +36,8 @@ import pl.kuba6000.ae2webintegration.core.tracking.crafting.CompletedCrafting;
  * @example wasCancelled false
  */
 @Desugar
-public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStarted, long timeDone, boolean wasCancelled,
-    @NotNull ArrayList<ResourceTiming> items, @NotNull ArrayList<ProviderTiming> interfaceShare,
+public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeStarted, long timeDone,
+    boolean wasCancelled, @NotNull ArrayList<ResourceTiming> items, @NotNull ArrayList<ProviderTiming> interfaceShare,
     @NotNull List<CraftingRequester> requesters) {
 
     /**
@@ -51,9 +51,28 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
     @Desugar
     public record Timing(long started, long ended) {}
 
+    /** Saved output. A legacy crafting record can lack a stable key. */
+    public static final class HistoricalStack extends ResourceMetadata {
+
+        /** Stable resource key, or null in older history. */
+        public final @Nullable StableKey itemKey;
+        /** Number of resource units. */
+        public final long quantity;
+
+        public HistoricalStack(@NotNull ResourceSnapshot snapshot, @Nullable IconMappings mappings) {
+            super(snapshot.description(), mappings);
+            itemKey = snapshot.description()
+                .itemKey();
+            quantity = snapshot.quantity();
+        }
+    }
+
     /** Completed processing measurements for one resource identity. */
     @SuppressWarnings("unused") // Gson reads the fields reflectively.
-    public static final class ResourceTiming extends ResourceDescription {
+    public static final class ResourceTiming extends ResourceMetadata {
+
+        /** Stable resource key, or null in older history. */
+        public final @Nullable StableKey itemKey;
 
         /**
          * Measured processing time for this resource, in milliseconds.
@@ -99,16 +118,8 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
             @Nullable AddonType addonType, long timeSpentOn, long craftedTotal, double shareInCraftingTime,
             double shareInCraftingTimeCombined, double craftsPerSec, @NotNull ArrayList<Timing> timings,
             @Nullable IconMappings.Reference icon, @Nullable StableKey itemKey, @NotNull List<String> providers) {
-            super(
-                registryNamespace,
-                registryPath,
-                displayName,
-                componentCount,
-                damage,
-                resourceType,
-                addonType,
-                itemKey,
-                icon);
+            super(registryNamespace, registryPath, displayName, componentCount, damage, resourceType, addonType, icon);
+            this.itemKey = itemKey;
             this.timeSpentOn = timeSpentOn;
             this.craftedTotal = craftedTotal;
             this.shareInCraftingTime = shareInCraftingTime;
@@ -189,7 +200,7 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
         }
         interfaceShare.sort((first, second) -> Long.compare(second.timingsCombined(), first.timingsCombined()));
         return new CraftingHistory(
-            new ResourceStack(info.finalOutput(), mappings),
+            new HistoricalStack(info.finalOutput(), mappings),
             info.timeStarted(),
             info.timeDone(),
             info.wasCancelled(),

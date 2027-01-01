@@ -350,7 +350,7 @@ class CpuLiveStreamsHttpTest extends GridTestScope {
     }
 
     @Test
-    void aCpuThatMovedGridsCannotPublishForeignWorkEvenForAnUnkeyedChange() throws Exception {
+    void aCpuThatMovedGridsCannotPublishForeignWorkEvenForAnUnsupportedChange() throws Exception {
         cpu.set(exotic, 4, 0, 0);
         try (Connection stream = open(view(cpu), cpu)) {
             int reads = cpu.bulkReads;
@@ -464,10 +464,6 @@ class CpuLiveStreamsHttpTest extends GridTestScope {
             bootstrap.descriptions()
                 .get(iron.key())
                 .displayName());
-        assertEquals(
-            1,
-            bootstrap.unkeyed()
-                .size());
         assertTrue(
             bootstrap.header()
                 .busy());
@@ -535,9 +531,7 @@ class CpuLiveStreamsHttpTest extends GridTestScope {
             assertTrue(
                 delta.get("cpu")
                     .isJsonNull());
-            assertTrue(
-                delta.get("unkeyed")
-                    .isJsonNull());
+            assertFalse(delta.has("unkeyed"));
             assertNotNull(delta.getAsJsonObject("view"));
         }
     }
@@ -651,41 +645,25 @@ class CpuLiveStreamsHttpTest extends GridTestScope {
     }
 
     @Test
-    void unkeyedResourcesAreReplacedAsAWholeOnlyWhenTheyChange() throws Exception {
+    void unsupportedChangesDoNotPublishOrBlockTheNextValidUpdate() throws Exception {
         cpu.set(iron, 4, 0, 0)
             .set(exotic, 7, 0, 0);
         try (Connection stream = open(view(cpu), cpu)) {
-            cpu.set(iron, 3, 0, 0);
-            coordinator.dirty(cpu, iron);
-            tick(100);
-            assertTrue(
-                delta(stream).get("unkeyed")
-                    .isJsonNull());
-
             cpu.set(exotic, 8, 0, 0);
             coordinator.dirty(cpu, exotic);
             tick(100);
-            JsonObject replaced = delta(stream);
-            JsonArray unkeyed = replaced.getAsJsonArray("unkeyed");
-            assertEquals(1, unkeyed.size());
+            cpu.set(iron, 3, 0, 0);
+            coordinator.dirty(cpu, iron);
+            tick(100);
+            JsonObject update = delta(stream);
+            assertKeys(update.getAsJsonArray("updates"), iron);
             assertEquals(
-                8,
-                unkeyed.get(0)
+                3,
+                update.getAsJsonArray("updates")
+                    .get(0)
                     .getAsJsonObject()
                     .get("active")
                     .getAsLong());
-            assertEquals(
-                0,
-                replaced.getAsJsonArray("updates")
-                    .size());
-
-            cpu.set(exotic, 0, 0, 0);
-            coordinator.dirty(cpu, exotic);
-            tick(100);
-            assertEquals(
-                0,
-                delta(stream).getAsJsonArray("unkeyed")
-                    .size());
         }
     }
 

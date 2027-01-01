@@ -44,7 +44,7 @@ class ChannelIdentityTest {
     }
 
     @Test
-    void codecFailuresAreUnkeyedButCanonicalWriterErrorsPropagate() {
+    void codecRejectionsReturnNullButCanonicalWriterErrorsPropagate() {
         ChannelTypes types = new ChannelTypes();
         Channel channel = new Channel(types);
         types.register(IEssentiaStorageChannel.class, channel);

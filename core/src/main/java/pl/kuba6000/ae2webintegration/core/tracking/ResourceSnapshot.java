@@ -20,28 +20,27 @@ public record ResourceSnapshot(@NotNull ResourceDescriptor description, long qua
         return capture(stack.web$what(), stack.web$amount());
     }
 
-    public static @NotNull ResourceSnapshot capture(@NotNull IAEKey key, long quantity) {
-        return new ResourceSnapshot(AE2Controller.itemIdentities.describe(key), quantity);
+    public static @Nullable ResourceSnapshot capture(@NotNull IAEKey key, long quantity) {
+        ResourceDescriptor description = AE2Controller.itemIdentities.describe(key);
+        return description == null ? null : new ResourceSnapshot(description, quantity);
     }
 
-    public static @NotNull ResourceSnapshot capture(@NotNull IAEKey key, long quantity, @Nullable StableKey itemKey) {
+    public static @NotNull ResourceSnapshot capture(@NotNull IAEKey key, long quantity, @NotNull StableKey itemKey) {
         return new ResourceSnapshot(describe(key, itemKey), quantity);
     }
 
-    /** The shared retained description of a keyed resource, or a detached capture of an unkeyed or conflicted one. */
-    public static @NotNull ResourceDescriptor describe(@NotNull IAEKey key, @Nullable StableKey itemKey) {
+    /** Use the captured key if its registry entry has since expired. */
+    public static @NotNull ResourceDescriptor describe(@NotNull IAEKey key, @NotNull StableKey itemKey) {
         ResourceDescriptor description = null;
-        if (itemKey != null) {
-            try {
-                description = AE2Controller.itemIdentities.describe(itemKey);
-            } catch (ItemIdentityRegistry.Ambiguous unavailable) {
-                // Preserve the captured identity when description lookup discovers a conflict.
-            }
+        try {
+            description = AE2Controller.itemIdentities.describe(itemKey);
+        } catch (ItemIdentityRegistry.Ambiguous unavailable) {
+            // Preserve the captured identity when description lookup discovers a conflict.
         }
         if (description == null) {
             StableKey baseKey = null;
             try {
-                if (itemKey != null) baseKey = key.web$getBaseKey();
+                baseKey = key.web$getBaseKey();
             } catch (RuntimeException unavailable) {
                 // Optional normalization must not prevent displaying an unregistered resource.
             }

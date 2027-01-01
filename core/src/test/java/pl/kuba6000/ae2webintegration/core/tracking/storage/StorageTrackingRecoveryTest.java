@@ -726,8 +726,7 @@ class StorageTrackingRecoveryTest {
                         true,
                         Collections.singletonList(row(item, 5)),
                         Collections.emptyList(),
-                        Collections.singletonMap(item, description(item)),
-                        Collections.emptyList()),
+                        Collections.singletonMap(item, description(item))),
                     true,
                     false,
                     0));
@@ -914,8 +913,7 @@ class StorageTrackingRecoveryTest {
                     true,
                     Collections.emptyList(),
                     Collections.singletonList(new StorageObservation.Flow(item, 7, 0, 1, 0)),
-                    Collections.singletonMap(item, description(item)),
-                    Collections.emptyList());
+                    Collections.singletonMap(item, description(item)));
                 assertTrue(service.submit(grid, 1, partial, true, true, start));
                 assertTrue(service.submit(grid, 1, flow(start + 3000, item, 11, true), false, true, start + 2000));
                 assertTrue(service.submit(grid, 1, stock(start + 4000, row(item, 9)), true, false, 0));
@@ -1104,14 +1102,7 @@ class StorageTrackingRecoveryTest {
     private static StorageObservation stock(long at, StorageObservation.Row... rows) {
         Map<StableKey, ResourceDescriptor> descriptions = Arrays.stream(rows)
             .collect(Collectors.toMap(StorageObservation.Row::itemKey, row -> description(row.itemKey())));
-        return new StorageObservation(
-            at,
-            true,
-            true,
-            Arrays.asList(rows),
-            Collections.emptyList(),
-            descriptions,
-            Collections.emptyList());
+        return new StorageObservation(at, true, true, Arrays.asList(rows), Collections.emptyList(), descriptions);
     }
 
     private static StorageObservation.Row row(StableKey key, long quantity) {
@@ -1127,8 +1118,7 @@ class StorageTrackingRecoveryTest {
                 false,
                 Collections.emptyList(),
                 Collections.emptyList(),
-                Collections.singletonMap(key, description(key)),
-                Collections.emptyList()),
+                Collections.singletonMap(key, description(key))),
             key,
             input,
             complete);
@@ -1143,8 +1133,7 @@ class StorageTrackingRecoveryTest {
             observation.stockObserved(),
             observation.rows(),
             Collections.singletonList(new StorageObservation.Flow(key, input, 0, 1, 0)),
-            observation.descriptions(),
-            observation.unkeyed());
+            observation.descriptions());
     }
 
     private static ResourceDescriptor description(StableKey key) {

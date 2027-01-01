@@ -31,7 +31,7 @@ import pl.kuba6000.ae2webintegration.core.terminal.StorageTopic;
  * @event invalidate The snapshot is no longer valid; close the stream and fetch a new live snapshot and subscription.
  * @event revoked Access or login expired; close the stream and restore access before reconnecting.
  * @eventExample delta
- *               {"view":{"generation":"1.0","revision":"2"},"updates":[{"itemKey":"AAAAAAAAAAAAAAAAAAAAAA","quantity":64,"craftable":true}],"definitions":[],"removed":[],"unkeyed":null,"icons":null,"recent":null}
+ *               {"view":{"generation":"1.0","revision":"2"},"updates":[{"itemKey":"AAAAAAAAAAAAAAAAAAAAAA","quantity":64,"craftable":true}],"definitions":[],"removed":[],"icons":null,"recent":null}
  *
  * @pathParam gridKey Persistent network identifier.
  * @response 200 Server-sent ready, delta, heartbeat, reset, invalidate and revoked events.

@@ -20,7 +20,7 @@ public final class LiveSubscription {
 
     /** Changes since the last drain; ownership passes to the caller. */
     @Desugar
-    public record Pending(@NotNull Set<StableKey> changed, @NotNull Set<StableKey> definitions, boolean unkeyedChanged,
+    public record Pending(@NotNull Set<StableKey> changed, @NotNull Set<StableKey> definitions,
         @NotNull Set<StableKey> summaryKeys, boolean summaryChanged) {}
 
     final String token;
@@ -35,7 +35,6 @@ public final class LiveSubscription {
     private Set<StableKey> changed = new HashSet<>();
     private Set<StableKey> definitions = new HashSet<>();
     private Set<StableKey> summaryKeys = new HashSet<>();
-    private boolean unkeyedChanged;
     private boolean summaryChanged;
 
     LiveSubscription(String token, LiveTopic topic, AuthSession session, boolean icons, @Nullable String packId,
@@ -57,12 +56,11 @@ public final class LiveSubscription {
         return topic;
     }
 
-    void accept(Set<StableKey> changedKeys, Set<StableKey> definitionKeys, boolean unkeyed, Set<StableKey> summary,
+    void accept(Set<StableKey> changedKeys, Set<StableKey> definitionKeys, Set<StableKey> summary,
         boolean summaryUpdated) {
         changed.addAll(changedKeys);
         definitions.addAll(definitionKeys);
         summaryKeys.addAll(summary);
-        unkeyedChanged |= unkeyed;
         summaryChanged |= summaryUpdated;
     }
 
@@ -71,15 +69,14 @@ public final class LiveSubscription {
     }
 
     boolean hasPending() {
-        return !changed.isEmpty() || unkeyedChanged || summaryChanged;
+        return !changed.isEmpty() || summaryChanged;
     }
 
     Pending take() {
-        Pending pending = new Pending(changed, definitions, unkeyedChanged, summaryKeys, summaryChanged);
+        Pending pending = new Pending(changed, definitions, summaryKeys, summaryChanged);
         changed = new HashSet<>();
         definitions = new HashSet<>();
         summaryKeys = new HashSet<>();
-        unkeyedChanged = false;
         summaryChanged = false;
         return pending;
     }
@@ -94,7 +91,6 @@ public final class LiveSubscription {
         changed.clear();
         definitions.clear();
         summaryKeys.clear();
-        unkeyedChanged = false;
         summaryChanged = false;
     }
 }

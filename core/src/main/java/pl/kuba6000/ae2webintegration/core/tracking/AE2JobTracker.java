@@ -249,7 +249,8 @@ public class AE2JobTracker {
         info.timeDone = now;
         for (IAEKey resource : info.timeSpentOn.keySet()) {
             long returned = info.craftedTotal.getOrDefault(resource, 0L);
-            info.resourceSnapshots.put(resource, ResourceSnapshot.capture(resource, returned));
+            ResourceSnapshot snapshot = ResourceSnapshot.capture(resource, returned);
+            if (snapshot != null) info.resourceSnapshots.put(resource, snapshot);
         }
         CraftingHistoryService history = CoreEngine.getCraftingHistory();
         if (history != null) history.enqueue(key, CompletedCrafting.capture(info));

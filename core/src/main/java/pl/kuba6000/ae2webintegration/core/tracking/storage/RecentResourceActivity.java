@@ -155,8 +155,6 @@ public final class RecentResourceActivity {
         while (stockSamples.size() > 1 && (stockSamples.getFirst() < cutoff || stockSamples.size() > MAX_STOCK_SAMPLES))
             stockSamples.removeFirst();
         for (Entry entry : resources.values()) entry.pruneStock(stockSamples.getFirst());
-        if (!observation.unkeyed()
-            .isEmpty()) stockLostAt = now;
     }
 
     /** A native topology/read gap invalidates stock baselines without borrowing flow or durable history. */

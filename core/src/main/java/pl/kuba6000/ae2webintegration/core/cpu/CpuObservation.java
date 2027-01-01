@@ -23,14 +23,12 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
  */
 @Desugar
 public record CpuObservation(boolean full, @NotNull Header header, @NotNull List<Row> rows,
-    @NotNull Set<StableKey> missing, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
-    @NotNull List<UnkeyedRow> unkeyed) {
+    @NotNull Set<StableKey> missing, @NotNull Map<StableKey, ResourceDescriptor> descriptions) {
 
     public CpuObservation {
         rows = Collections.unmodifiableList(rows);
         missing = Collections.unmodifiableSet(missing);
         descriptions = Collections.unmodifiableMap(descriptions);
-        unkeyed = Collections.unmodifiableList(unkeyed);
     }
 
     /**
@@ -78,7 +76,4 @@ public record CpuObservation(boolean full, @NotNull Header header, @NotNull List
     @Desugar
     public record Row(@NotNull StableKey itemKey, @NotNull Amounts amounts) {}
 
-    /** A resource whose native identity cannot be encoded; the live view only ever replaces all of them together. */
-    @Desugar
-    public record UnkeyedRow(@NotNull ResourceDescriptor description, @NotNull Amounts amounts) {}
 }

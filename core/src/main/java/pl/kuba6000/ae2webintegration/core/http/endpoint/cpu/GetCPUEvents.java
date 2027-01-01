@@ -37,7 +37,7 @@ import pl.kuba6000.ae2webintegration.core.live.LiveTopic;
  * @event invalidate The snapshot is no longer valid; close the stream and fetch a new live snapshot and subscription.
  * @event revoked Access or login expired; close the stream and restore access before reconnecting.
  * @eventExample delta
- *               {"view":{"generation":"1.0","revision":"2"},"updates":[{"itemKey":"AAAAAAAAAAAAAAAAAAAAAA","active":16,"pending":32,"stored":8,"craftedTotal":64,"timeSpentCrafting":5000,"crafting":true}],"definitions":[],"removed":[],"unkeyed":null,"cpu":null,"icons":null}
+ *               {"view":{"generation":"1.0","revision":"2"},"updates":[{"itemKey":"AAAAAAAAAAAAAAAAAAAAAA","active":16,"pending":32,"stored":8,"craftedTotal":64,"timeSpentCrafting":5000,"crafting":true}],"definitions":[],"removed":[],"cpu":null,"icons":null}
  *
  * @pathParam gridKey Persistent network identifier.
  * @pathParam cpuKey Crafting CPU identifier.

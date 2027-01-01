@@ -51,11 +51,11 @@ class OpenApiDocletTest {
             public class Grids {}
             class Payloads {
                 /** @param updates changed resources
-                 * @param unkeyed replacement list, or null when unchanged
-                 * @example unkeyed null
+                 * @param notes optional notes for this update
+                 * @example notes null
                  */
                 private record Delta(Map<StableKey, Amount> updates,
-                    @Nullable List<String> unkeyed) {}
+                    @Nullable List<String> notes) {}
                 /** @param quantity current stored quantity
                  * @example quantity 64
                  */
@@ -80,11 +80,11 @@ class OpenApiDocletTest {
         JsonObject delta = definitions.getAsJsonObject(deltaRef.substring(deltaRef.lastIndexOf('/') + 1));
         assertTrue(
             delta.getAsJsonArray("required")
-                .contains(JsonParser.parseString("\"unkeyed\"")));
+                .contains(JsonParser.parseString("\"notes\"")));
         assertEquals(
             "null",
             delta.getAsJsonObject("properties")
-                .getAsJsonObject("unkeyed")
+                .getAsJsonObject("notes")
                 .getAsJsonArray("anyOf")
                 .get(1)
                 .getAsJsonObject()
@@ -111,7 +111,7 @@ class OpenApiDocletTest {
                 .getAsBoolean());
         String description = operation.get("description")
             .getAsString();
-        for (String field : List.of("updates", "unkeyed", "quantity"))
+        for (String field : List.of("updates", "notes", "quantity"))
             assertTrue(description.contains("`" + field + "`"));
         JsonObject media = operation.getAsJsonObject("responses")
             .getAsJsonObject("200")
@@ -138,7 +138,7 @@ class OpenApiDocletTest {
                 .strip())
             .getAsJsonObject();
         assertTrue(
-            payload.get("unkeyed")
+            payload.get("notes")
                 .isJsonNull());
         assertEquals(
             64,

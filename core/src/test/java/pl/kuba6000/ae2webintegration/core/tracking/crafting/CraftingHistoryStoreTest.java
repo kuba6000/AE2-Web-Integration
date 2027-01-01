@@ -224,7 +224,7 @@ class CraftingHistoryStoreTest {
                     0,
                     "Aer",
                     category,
-                    null,
+                    StableKey.random(),
                     null,
                     type);
                 CompletedCrafting invalid = new CompletedCrafting(
@@ -550,7 +550,7 @@ class CraftingHistoryStoreTest {
     }
 
     @Test
-    void completedJobWithUnkeyedResourcesAndProviderLocationsSurvivesReopen() throws Exception {
+    void completedJobWithAddonResourcesAndProviderLocationsSurvivesReopen() throws Exception {
         StableKey grid = StableKey.random();
         StableKey output = StableKey.random();
         long now = System.currentTimeMillis();
@@ -571,7 +571,7 @@ class CraftingHistoryStoreTest {
                             0,
                             "Essentia Łódź 🧪",
                             ResourceType.OTHER,
-                            null,
+                            StableKey.random(),
                             null,
                             new AddonType("essentia", "Essentia")),
                         80),
@@ -860,7 +860,15 @@ class CraftingHistoryStoreTest {
         long now = System.currentTimeMillis();
         CompletedCrafting job = new CompletedCrafting(
             new ResourceSnapshot(
-                new ResourceDescriptor(null, null, 0, 0, "Unknown product", ResourceType.OTHER, null, null),
+                new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Unknown product",
+                    ResourceType.OTHER,
+                    StableKey.random(),
+                    null),
                 1),
             now - 10,
             now,
@@ -1081,7 +1089,15 @@ class CraftingHistoryStoreTest {
     private CompletedCrafting simpleJob(long now, int x) {
         return new CompletedCrafting(
             new ResourceSnapshot(
-                new ResourceDescriptor(null, null, 0, 0, "Unknown product", ResourceType.OTHER, null, null),
+                new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Unknown product",
+                    ResourceType.OTHER,
+                    StableKey.random(),
+                    null),
                 1),
             now - 100,
             now,

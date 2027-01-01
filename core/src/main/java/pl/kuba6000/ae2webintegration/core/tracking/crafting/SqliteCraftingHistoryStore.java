@@ -64,7 +64,7 @@ public final class SqliteCraftingHistoryStore {
             Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
             describe(descriptions, job.finalOutput());
             for (CompletedCrafting.Resource resource : job.resources()) describe(descriptions, resource.snapshot());
-            if (!descriptions.isEmpty()) ResourceCatalogue.upsert(db, descriptions, descriptions.keySet());
+            ResourceCatalogue.upsert(db, descriptions, descriptions.keySet());
             long id;
             try (PreparedStatement insert = db.prepareStatement("""
                 INSERT INTO crafting_jobs(grid_id, time_started, time_done, cancelled) VALUES (?, ?, ?, ?)
@@ -183,6 +183,7 @@ public final class SqliteCraftingHistoryStore {
     private static void validate(ResourceSnapshot resource) throws RejectedCraftingException {
         if (resource.quantity() < 0) throw new RejectedCraftingException("Negative resource quantity");
         ResourceDescriptor description = resource.description();
+        if (description.itemKey() == null) throw new RejectedCraftingException("Missing resource identity");
         AddonType type = description.addonType();
         if (type != null && (description.resourceType() != ResourceType.OTHER || !AddonType.validId(type.id())
             || !AddonType.validId(type.label()))) {
@@ -200,7 +201,7 @@ public final class SqliteCraftingHistoryStore {
 
     private static void describe(Map<StableKey, ResourceDescriptor> descriptions, ResourceSnapshot resource) {
         ResourceDescriptor description = resource.description();
-        if (description.itemKey() != null) descriptions.put(description.itemKey(), description);
+        descriptions.put(description.itemKey(), description);
     }
 
     private static long generatedId(PreparedStatement insert) throws SQLException {
@@ -221,34 +222,13 @@ public final class SqliteCraftingHistoryStore {
             insert.setLong(1, job);
             insert.setString(
                 2,
-                description.itemKey() == null ? null
-                    : description.itemKey()
-                        .toString());
+                description.itemKey()
+                    .toString());
             insert.setInt(3, ordinal);
             insert.setLong(4, snapshot.quantity());
             insert.setLong(5, timeSpent);
             insert.executeUpdate();
             id = generatedId(insert);
-        }
-        if (description.itemKey() == null) {
-            try (PreparedStatement insert = db.prepareStatement(
-                """
-                    INSERT INTO crafting_resource_descriptions(crafting_resource_id, registry_namespace, registry_path,
-                        components, damage, display_name, resource_type, addon_type, addon_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """)) {
-                insert.setLong(1, id);
-                insert.setString(2, description.registryNamespace());
-                insert.setString(3, description.registryPath());
-                insert.setInt(4, description.componentCount());
-                insert.setInt(5, description.damage());
-                insert.setString(6, description.displayName());
-                insert.setString(
-                    7,
-                    description.resourceType()
-                        .name());
-                ResourceCatalogue.bindAddonType(insert, 8, description.addonType());
-                insert.executeUpdate();
-            }
         }
         return id;
     }

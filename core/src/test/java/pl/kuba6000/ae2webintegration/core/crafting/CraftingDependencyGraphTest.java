@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.crafting.CraftingRecipeCapture.SummaryKind;
+import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @SuppressWarnings("PMD.AvoidMagicNumbers")
@@ -351,6 +352,7 @@ class CraftingDependencyGraphTest {
     }
 
     private static int resource(CraftingRecipeCapture.Builder builder, String name) {
-        return builder.addResource(() -> new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, null, null));
+        return builder.addResource(
+            () -> new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, StableKey.random(), null));
     }
 }
