@@ -1,6 +1,7 @@
 import type { Api, ApiFailure } from './api.js';
 import type {
     ActivityTotals,
+    AddonType,
     HistoricalResource,
     IconMetadata,
     StockObservation,
@@ -12,6 +13,7 @@ import type { Route } from './router.js';
 export type TrackingCatalogState = {
     status: 'idle' | 'loading' | 'ready' | 'error';
     resources: HistoricalResource[];
+    addonTypes: AddonType[];
     devices: TrackingDevice[];
     icons: IconMetadata | null;
     activity: Record<string, ActivityTotals>;
@@ -33,6 +35,7 @@ export function createTrackingCatalog(
     const empty = (error: string | null = null): TrackingCatalogState => ({
         status: error ? 'error' : 'idle',
         resources: [],
+        addonTypes: [],
         devices: [],
         icons: null,
         activity: {},
@@ -91,6 +94,7 @@ export function createTrackingCatalog(
                     Object.assign(state, {
                         status: 'ready',
                         resources: page.data,
+                        addonTypes: page.addonTypes ?? [],
                         refreshedAt: Date.now(),
                         icons: page.icons,
                         activity: page.activity ?? {},

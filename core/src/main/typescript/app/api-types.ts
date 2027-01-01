@@ -26,8 +26,10 @@ export type AvailableUpdate = {
     releaseUrl: string;
     skipped: boolean;
 };
+export type AddonType = { id: string; label: string };
 export type ResourceDescription = {
     resourceType: 'ITEM' | 'FLUID' | 'OTHER';
+    addonType: AddonType | null;
     itemKey: string | null;
     icon: IconReference | null;
     displayName: string;
@@ -130,6 +132,7 @@ export type ResourceResponse<T> = {
     recent?: RecentTracking;
     nextAfter?: string | null;
     lastObservedAt?: Record<string, number>;
+    addonTypes?: AddonType[];
     activity?: Record<string, ActivityTotals>;
     stock?: Record<string, StockObservation>;
     windowEnd?: number;

@@ -1,4 +1,5 @@
 import type { HistoricalResource } from './api-types.js';
+import { isAddonTypeId } from './addon-types.js';
 
 const stockSorts = ['STOCK', 'STOCK_GAIN', 'STOCK_LOSS'] as const;
 const catalogSorts = [
@@ -27,6 +28,7 @@ export type TrackingCatalogLocation = {
     search: string;
     after: string | null;
     type: HistoricalResource['resourceType'] | null;
+    addonType?: string | null;
     sort: (typeof catalogSorts)[number] | (typeof deviceSorts)[number];
     devices: boolean;
     resourceKey: string | null;
@@ -49,6 +51,7 @@ function readUntil(params: URLSearchParams) {
 
 function readCatalog(params: URLSearchParams, archive = false): TrackingCatalogLocation {
     const requestedType = params.get('type');
+    const addonType = params.get('addonType');
     const requestedSort = params.get('sort');
     const devices = params.get('devices') === '1';
     const id = params.get('deviceId');
@@ -71,6 +74,7 @@ function readCatalog(params: URLSearchParams, archive = false): TrackingCatalogL
         search: params.get('search') ?? '',
         after: params.get('after'),
         type: devices ? null : (catalogTypes.find((value) => value === requestedType) ?? defaultType),
+        ...(!devices && requestedType === 'OTHER' && isAddonTypeId(addonType) ? { addonType } : {}),
         sort,
         minutes: minutes === '15' ? 15 : minutes === '1440' ? 1440 : 60,
         until: readUntil(params)
@@ -83,6 +87,7 @@ export function trackingCatalogParams(options: Partial<TrackingCatalogLocation>)
     if (options.deviceId) params.set('deviceId', options.deviceId);
     if (options.search) params.set('search', options.search);
     if (options.type) params.set('type', options.type);
+    if (options.type === 'OTHER' && options.addonType) params.set('addonType', options.addonType);
     if (options.sort) params.set('sort', options.sort);
     if (options.minutes && options.minutes !== 60) params.set('minutes', String(options.minutes));
     if (options.until) params.set('until', String(options.until));

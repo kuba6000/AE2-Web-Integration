@@ -5,6 +5,8 @@ import { standingOrdersHref, trackingHref } from '../../app/router.js';
 import { recentTrackingLines } from './recent-tracking.js';
 import type { Translator } from '../../app/i18n.js';
 import { filterResources, registryId, selectResources, sortResources } from '../../app/resource-helpers.js';
+import { addonLabels } from '../../app/addon-types.js';
+import type { AddonType } from '../../app/api-types.js';
 import { plainMinecraftText } from '../../app/minecraft-text.js';
 import { renderMinecraftText } from './minecraft-text.js';
 import { element } from './dom.js';
@@ -25,12 +27,16 @@ function iconButton(group: 'filter' | 'sort' | 'sortOrder' | 'showItems' | 'show
 }
 
 export function resourceMetadata(
-    item: Pick<ThemeState['items'][number], 'registryNamespace' | 'registryPath' | 'damage' | 'componentCount'>,
+    item: Pick<
+        ThemeState['items'][number],
+        'registryNamespace' | 'registryPath' | 'damage' | 'componentCount' | 'addonType'
+    >,
     tag: 'span' | 'p',
     locale: Translator
 ) {
     const id = registryId(item);
     const lines: HTMLElement[] = id ? [element('code', id)] : [];
+    if (item.addonType) lines.push(element(tag, item.addonType.label || item.addonType.id));
     if (item.damage !== 0) {
         lines.push(element(tag, `${locale.t('damage')}: ${locale.number(item.damage)}`));
     }
@@ -185,6 +191,63 @@ export function createResourceTerminal(
             };
         }
     > = root.querySelectorAll('.tool-button');
+    const addonButton = element('button', '…', 'tool-button');
+    addonButton.type = 'button';
+    addonButton.hidden = true;
+    const addonMenu = element('div', '', 'window-frame resource-menu addon-types');
+    addonMenu.popover = 'auto';
+    addonButton.popoverTargetElement = addonMenu;
+    controls.terminalTools.querySelector('[data-theme-label="resourceKinds"]')!.append(addonButton, addonMenu);
+    addonMenu.addEventListener('toggle', () => {
+        if (!addonMenu.matches(':popover-open')) return;
+        const bounds = addonButton.getBoundingClientRect();
+        addonMenu.style.left = `${Math.max(8, Math.min(bounds.right + 4, innerWidth - addonMenu.offsetWidth - 8))}px`;
+        addonMenu.style.top = `${Math.max(8, Math.min(bounds.top, innerHeight - addonMenu.offsetHeight - 8))}px`;
+        addonMenu.querySelector('input')?.focus();
+    });
+    const addonChecks = new Map<string, HTMLInputElement>();
+    function renderAddonTypes(types: Map<string, AddonType> | undefined) {
+        if (types) {
+            for (const [id, check] of addonChecks) {
+                if (!types.has(id)) {
+                    check.parentElement!.remove();
+                    addonChecks.delete(id);
+                }
+            }
+            for (const [id, name] of addonLabels(types.values())) {
+                let check = addonChecks.get(id);
+                if (!check) {
+                    const input = element('input');
+                    input.type = 'checkbox';
+                    input.onchange = () => {
+                        const hidden = state.preferences.hiddenAddonTypes;
+                        application.preference(
+                            'hiddenAddonTypes',
+                            input.checked ? hidden.filter((value) => value !== id) : [...hidden, id]
+                        );
+                    };
+                    const label = element('label');
+                    label.append(input, element('span'));
+                    addonMenu.append(label);
+                    addonChecks.set(id, input);
+                    check = input;
+                }
+                const caption = check.nextElementSibling!;
+                if (caption.textContent !== name) caption.textContent = name;
+            }
+            addonButton.hidden = !types.size;
+            if (!types.size) addonMenu.hidePopover();
+        }
+        addonButton.title = locale.t('addonTypes');
+        addonButton.setAttribute('aria-label', addonButton.title);
+        const hidden = state.preferences.hiddenAddonTypes;
+        let visible = 0;
+        for (const [id, check] of addonChecks) {
+            check.checked = !hidden.includes(id);
+            if (check.checked) visible++;
+        }
+        addonButton.textContent = visible === addonChecks.size ? '…' : `${visible}/${addonChecks.size}`;
+    }
     const itemIcons = application.icons.observe(controls.itemScroll, iconCanvas.paint);
     const slots = createSlotGrid(controls.items, controls.itemScroll, controls.terminal);
     lifetime.onCleanup(() => slots.dispose());
@@ -298,6 +361,7 @@ export function createResourceTerminal(
             state.preferences.sortOrder,
             state.preferences.showItems,
             state.preferences.showFluids,
+            JSON.stringify(state.preferences.hiddenAddonTypes),
             state.preferences.autoRefresh,
             language,
             state.route.gridKey,
@@ -319,6 +383,17 @@ export function createResourceTerminal(
             ? state.items.filter((item) => !item.itemKey || !pinnedKeys.has(item.itemKey))
             : state.items;
         if (changed) {
+            type Item = ThemeState['items'][number];
+            const current = resetOrder ? null : new Map<string | Item, Item>();
+            const types = listInput?.items === state.items ? undefined : new Map<string, AddonType>();
+            // Reuse the live update pass, including pinned and filtered-out rows.
+            if (types) {
+                for (const item of state.items) {
+                    if (item.addonType) types.set(item.addonType.id, item.addonType);
+                    current?.set(item.itemKey ?? item, item);
+                }
+            }
+            renderAddonTypes(types);
             if (listInput?.signature !== signature) {
                 page = 0;
                 controls.itemScroll.scrollTop = 0;
@@ -329,14 +404,14 @@ export function createResourceTerminal(
                 filter: state.preferences.filter,
                 showItems: state.preferences.showItems,
                 showFluids: state.preferences.showFluids,
+                hiddenAddonTypes: state.preferences.hiddenAddonTypes,
                 sort: state.preferences.sort,
                 sortOrder: state.preferences.sortOrder
             };
-            if (resetOrder) {
+            if (!current) {
                 allFiltered = selectResources(ordinaryItems, options);
                 scheduleOrdering();
             } else {
-                const current = new Map(state.items.map((item) => [item.itemKey ?? item, item]));
                 const existing = new Set(allFiltered.map((item) => item.itemKey ?? item));
                 const added = filterResources(
                     ordinaryItems.filter((item) => !existing.has(item.itemKey ?? item)),
@@ -839,6 +914,7 @@ export function createResourceTerminal(
                 refreshItemTooltip();
             } else {
                 stopOrdering();
+                addonMenu.hidePopover();
                 changedOrderKeys.clear();
                 listInput = undefined;
                 if (itemTooltip || toolTooltip) hideTooltip();

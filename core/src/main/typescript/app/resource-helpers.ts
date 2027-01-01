@@ -12,7 +12,7 @@ export {
 type ResourceIdentity = Readonly<Pick<ResourceDescription, 'registryNamespace' | 'registryPath'>>;
 type SearchableResource = ResourceIdentity & Readonly<Pick<ResourceDescription, 'displayName'>>;
 type FilterableResource = SearchableResource &
-    Readonly<Pick<StoredResource, 'resourceType' | 'quantity' | 'craftable'>>;
+    Readonly<Pick<StoredResource, 'resourceType' | 'addonType' | 'quantity' | 'craftable'>>;
 type SortableResource = SearchableResource & Readonly<Pick<StoredResource, 'quantity' | 'itemKey'>>;
 type SelectableResource = FilterableResource & SortableResource;
 
@@ -22,6 +22,7 @@ export type ResourceFilterOptions = Readonly<{
     filter: 'all' | 'stored' | 'craftable';
     showItems: boolean;
     showFluids: boolean;
+    hiddenAddonTypes?: readonly string[];
 }>;
 export type ResourceSortOptions = Readonly<{
     language: string;
@@ -69,10 +70,12 @@ function filterNamed<T extends FilterableResource>(
     options: ResourceFilterOptions
 ): NamedResource<T>[] {
     const terms = searchTerms(options.search, options.language);
+    const hidden = options.hiddenAddonTypes?.length ? new Set(options.hiddenAddonTypes) : null;
     return resources.filter(({ item, name }) => {
         if (!matchesSearch(item, name, terms, options.language)) return false;
         if (item.resourceType === 'ITEM' && !options.showItems) return false;
         if (item.resourceType === 'FLUID' && !options.showFluids) return false;
+        if (item.addonType && hidden?.has(item.addonType.id)) return false;
         if (options.filter === 'stored') return item.quantity > 0;
         if (options.filter === 'craftable') return item.craftable;
         return true;
@@ -127,7 +130,7 @@ export function resourceSearch<T extends SelectableResource>(items: readonly T[]
     };
 }
 
-/** Match all whitespace-separated terms; @terms search the registry namespace. OTHER remains visible. */
+/** Match all whitespace-separated terms; @terms search the registry namespace. Unknown types remain visible. */
 export function filterResources<T extends FilterableResource>(
     resources: readonly T[],
     options: ResourceFilterOptions

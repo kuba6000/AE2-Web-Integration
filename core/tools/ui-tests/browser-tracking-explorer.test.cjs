@@ -695,6 +695,42 @@ test('Polish mobile catalog links to known initiators without inferring zero act
     );
 });
 
+test('archive discovers addon types outside the page and keeps exact IDs through paging', async (t) => {
+    const { page, base, options } = await fixture(t);
+    options.isAdmin = true;
+    const addonType = { id: 'Addon:energy+flux', label: 'Energy' };
+    let query;
+    await page.route('**/tracking/resources?**', (route) => {
+        query = new URL(route.request().url()).searchParams;
+        const flux = { ...iron, resourceType: 'OTHER', addonType, displayName: 'Flux' };
+        return route.fulfill({
+            json: {
+                status: 'OK',
+                data: [query.has('addonType') ? flux : { ...iron, resourceType: 'OTHER', displayName: 'Legacy' }],
+                addonTypes: [addonType],
+                nextAfter: query.has('after') ? null : '23'
+            }
+        });
+    });
+    await page.goto(base + '#/archive/' + gridA + '/tracking');
+    const catalog = page.locator('.tracking-catalog');
+    await catalog.getByText('Legacy').first().waitFor();
+    const type = catalog.getByRole('combobox', { name: 'Resource type' });
+    await type.selectOption({ label: 'Energy' }, { timeout: 3000 });
+    await catalog.getByText('Flux').first().waitFor();
+    assert.equal(query.get('type'), 'OTHER');
+    assert.equal(query.get('addonType'), addonType.id);
+    await catalog.getByRole('link', { name: 'Next page' }).click();
+    await page.waitForURL(/after=23/);
+    await page.reload();
+    await catalog.getByText('Flux').first().waitFor();
+    assert.equal(await type.locator('option:checked').innerText(), 'Energy');
+    await type.selectOption('OTHER');
+    await catalog.getByText('Legacy').first().waitFor();
+    assert.equal(query.has('addonType'), false);
+    assert.equal(query.has('after'), false);
+});
+
 test('archive filters and paging remain anchored to the last measurement', async (t) => {
     const { page, base, options } = await fixture(t);
     options.isAdmin = true;

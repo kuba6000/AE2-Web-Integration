@@ -775,6 +775,31 @@ test('terminal sort criterion cycles independently of order and persists both', 
     assert.equal(await order.getAttribute('aria-pressed'), null);
 });
 
+test('terminal filters addon types by ID across reloads while retaining unknown resources', async (t) => {
+    const { page, options, base } = await fixture(t);
+    const aspect = { ...iron, resourceType: 'OTHER', addonType: { id: 'thaumic.api.IEssentia', label: 'Essentia' } };
+    options.itemsA = [
+        { ...aspect, displayName: 'Aer', itemKey: 'aer' },
+        { ...aspect, displayName: 'Ignis', itemKey: 'ignis' },
+        { ...aspect, displayName: 'Unknown', itemKey: null, addonType: null }
+    ];
+    await page.goto(base + '#/grids/' + gridA + '/items');
+    await page.locator('#items button').first().waitFor();
+    const toggle = page.getByRole('button', { name: 'Additional resource types' });
+    await toggle.click({ timeout: 3000 });
+    const check = page.getByRole('checkbox', { name: 'Essentia' });
+    await check.uncheck();
+    assert.deepEqual(await page.locator('#items strong').allTextContents(), ['Unknown']);
+    const renamedType = { ...aspect.addonType, label: 'Aspects' };
+    options.itemsA = options.itemsA.map((row) => (row.addonType ? { ...row, addonType: renamedType } : row));
+    await page.reload();
+    await toggle.click();
+    const renamed = page.getByRole('checkbox', { name: 'Aspects' });
+    assert.equal(await renamed.isChecked(), false);
+    await renamed.check();
+    assert.deepEqual(await page.locator('#items strong').allTextContents(), ['Aer', 'Ignis', 'Unknown']);
+});
+
 test('terminal item and fluid switches intersect filters and preserve other resource kinds', async (t) => {
     const { page, options, base } = await fixture(t, '/ae2');
     options.itemsA = [

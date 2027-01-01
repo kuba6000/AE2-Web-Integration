@@ -28,7 +28,7 @@ function storageUseLevel(fraction: number) {
 
 export type CraftingTooltipPresenter = TooltipBindings & {
     metadata(
-        resource: Pick<ResourceStack, 'registryNamespace' | 'registryPath' | 'damage' | 'componentCount'>
+        resource: Pick<ResourceStack, 'registryNamespace' | 'registryPath' | 'damage' | 'componentCount' | 'addonType'>
     ): HTMLElement[];
 };
 
