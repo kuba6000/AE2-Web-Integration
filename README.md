@@ -238,6 +238,8 @@ input/output tracking in the network settings. This option is off by default. In
 Opening a resource from this list shows the whole network's chart. The device breakdown below it
 covers up to 24 hours, even on a longer chart. When a player uses a terminal, AE2 can report
 the terminal or a wireless access point as the device. Device history stores no player identity.
+Web requests and Standing Orders do not count as use of a terminal. To see who requested
+a job, open its crafting history.
 Transfers without a known device or beyond the detail budget still count toward network totals.
 Switching device recording on or off keeps the network's current flow interval.
 

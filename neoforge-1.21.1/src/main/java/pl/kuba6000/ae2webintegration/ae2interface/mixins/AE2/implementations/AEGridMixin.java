@@ -42,6 +42,7 @@ import appeng.parts.reporting.AbstractTerminalPart;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPermissions;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
 import pl.kuba6000.ae2webintegration.ae2interface.implementations.AE;
+import pl.kuba6000.ae2webintegration.ae2interface.implementations.WebPlayerSource;
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
@@ -277,7 +278,7 @@ public abstract class AEGridMixin implements IAEGrid, IGridPlayerSource, IGridPe
             controllerProfile = new PlayerIdentity(AE2Controller.AEControllerUUID, "AE2CONTROLLER");
         }
 
-        return new PlayerSource(
+        return new WebPlayerSource(
             FakePlayerFactory.get(world, new GameProfile(controllerProfile.uuid, controllerProfile.name)),
             actionHost);
     }
