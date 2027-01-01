@@ -32,14 +32,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState;
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.auth.AuthSession;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetItems;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEMeInventoryItem;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
@@ -47,11 +53,13 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
+import pl.kuba6000.ae2webintegration.core.terminal.StorageTopic;
 import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.DeviceFlows;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.InMemoryStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
@@ -472,7 +480,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
     }
 
     @Test
-    void listenerReceivesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() {
+    void listenerReceivesFullReadsAtTheGridIntervalWithoutHistoryOrTerminalActivation() throws IOException {
         ItemIdentityRequestTest.Resource iron = new ItemIdentityRequestTest.Resource("periodic-iron", 20, false);
         ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710101, iron);
         StableKey key = TestGridFixtures.resolvedKey(grid);
@@ -1128,6 +1136,80 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         }
     }
 
+    private static IAEActionSource deviceSource() {
+        IAEGridNode initiator = () -> new GridNodeDescriptor(
+            new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NONE, "test:interface"),
+            null);
+        return grid -> initiator;
+    }
+
+    @Test
+    void deviceTrackingChangesPreserveTheLiveViewAndOpenFlowInterval() throws Exception {
+        ItemIdentityRequestTest.Resource item = new ItemIdentityRequestTest.Resource("device-toggle", 20, false);
+        ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(710093, item);
+        StableKey key = TestGridFixtures.resolvedKey(grid);
+        GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
+        assertNotNull(data);
+        GridSettingsData settings = data.getSettings();
+        settings.setFlowTracked(true);
+        settings.setFlowFlushIntervalSeconds(10);
+        LiveHub hub = new LiveHub();
+        TerminalRegistry terminals = new TerminalRegistry(hub);
+        InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
+        try (StorageTrackingService service = new StorageTrackingService(store, 100);
+            StorageTrackingCoordinator coordinator = new StorageTrackingCoordinator(
+                service,
+                GRID_IDENTITIES,
+                new ConfigSettings.ResourceTracking(),
+                terminals)) {
+            coordinator.prepareForViewer(grid, 1000);
+            StorageCapture capture = grid.web$getStorageCapture();
+            assertNotNull(capture);
+            var topic = hub.topic(StorageTopic.keyOf(key));
+            assertNotNull(topic);
+            IAEActionSource source = deviceSource();
+            capture.recordFlow(item, 2, 0, source);
+            settings.setDeviceFlowTracked(true);
+            coordinator.tick(TestGridFixtures.ae(grid), 3000);
+            assertSame(capture, grid.web$getStorageCapture());
+            capture.recordFlow(item, 3, 1, source);
+            coordinator.tick(TestGridFixtures.ae(grid), 6000);
+            settings.setDeviceFlowTracked(false);
+            coordinator.tick(TestGridFixtures.ae(grid), 7000);
+            assertSame(capture, grid.web$getStorageCapture());
+            assertSame(topic, hub.topic(StorageTopic.keyOf(key)));
+            capture.recordFlow(item, 4, 0, source);
+            coordinator.prepareForViewer(grid, 11000);
+            RecentResourceActivity.Amount amount = awaitRecent(terminals, key, 11000).resources()
+                .get(item.web$getKey());
+            assertNotNull(amount);
+            assertEquals("9", amount.input());
+            service.close();
+            List<StorageHistoryPoint> points = store.read(key, item.web$getKey(), 0, 100)
+                .points();
+            assertEquals(
+                1,
+                points.stream()
+                    .filter(point -> point.kind() == StorageHistoryPoint.Kind.GAP)
+                    .count());
+            List<StorageHistoryPoint> flows = points.stream()
+                .filter(point -> point.kind() == StorageHistoryPoint.Kind.FLOW)
+                .collect(Collectors.toList());
+            assertEquals(1, flows.size());
+            StorageHistoryPoint flow = flows.get(0);
+            assertEquals(1000, flow.flowFrom());
+            assertEquals(11000, flow.observedAt());
+            assertEquals(9, flow.input());
+            assertEquals(3, flow.inputOperations());
+            assertEquals(1, flow.output());
+            List<DeviceFlows.Transfer> details = flow.devices();
+            assertEquals(1, details.size());
+            DeviceFlows.Transfer detail = details.get(0);
+            assertEquals(3, detail.input());
+            assertEquals(1, detail.output());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void orderlyClosePersistsAcceptedFlowBeforeItsFirstDurableDeadline(boolean finalDrainFails) throws Exception {
@@ -1138,6 +1220,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         assertNotNull(data);
         data.getSettings()
             .setFlowTracked(true);
+        data.getSettings()
+            .setDeviceFlowTracked(true);
+        IAEActionSource source = deviceSource();
         ConfigSettings.ResourceTracking settings = new ConfigSettings.ResourceTracking();
         GRID_IDENTITIES.getPersistentData(key)
             .getSettings()
@@ -1153,10 +1238,11 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt);
                 StorageCapture capture = grid.web$getStorageCapture();
                 assertNotNull(capture);
-                capture.recordFlow(iron, 7, 2);
+                capture.recordFlow(iron, 7, 2, source);
                 coordinator.tick(TestGridFixtures.ae(grid), startedAt + 5000);
-                IAEKey finalResource = finalDrainFails
-                    ? new ItemIdentityRequestTest.Resource("broken-description", 0, false) {
+                capture.recordFlow(iron, 3, 1, source);
+                if (finalDrainFails) {
+                    IAEKey finalResource = new ItemIdentityRequestTest.Resource("broken-description", 0, false) {
 
                         @Override
                         public @NotNull IAEKey web$copyIdentity() {
@@ -1167,9 +1253,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
                         public @NotNull String web$getDisplayName() {
                             throw new IllegalStateException("Native description unavailable during shutdown");
                         }
-                    }
-                    : iron;
-                capture.recordFlow(finalResource, 3, 1);
+                    };
+                    capture.recordFlow(finalResource, 1, 0);
+                }
                 capture.markFlowGap();
                 stoppedAfter = System.currentTimeMillis();
             }
@@ -1180,6 +1266,20 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             .filter(point -> point.kind() == StorageHistoryPoint.Kind.FLOW)
             .collect(Collectors.toList());
         assertEquals(1, flows.size());
+        List<DeviceFlows.Transfer> details = flows.get(0)
+            .devices();
+        if (finalDrainFails) assertTrue(details.isEmpty(), "Undrained device amounts must never exceed the saved flow");
+        else {
+            assertEquals(1, details.size());
+            assertEquals(
+                10,
+                details.get(0)
+                    .input());
+            assertEquals(
+                3,
+                details.get(0)
+                    .output());
+        }
         assertEquals(
             finalDrainFails ? 7 : 10,
             flows.get(0)
@@ -1834,6 +1934,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         IStorageHistoryStore blocked = new IStorageHistoryStore() {
 
             @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
+            @Override
             public void append(@NotNull StableKey gridKey, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 entered.countDown();
@@ -1847,7 +1953,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             }
 
             public @NotNull StorageHistory read(@NotNull StableKey gridKey, @Nullable StableKey resource, long from,
-                int limit) {
+                long until, int limit) {
                 return new StorageHistory(Collections.emptyList(), Collections.emptyMap(), true, false);
             }
         };
@@ -1916,6 +2022,12 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         IStorageHistoryStore failing = new IStorageHistoryStore() {
 
             @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
+            @Override
             public void append(@NotNull StableKey gridKey, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 appends.incrementAndGet();
@@ -1923,7 +2035,7 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             }
 
             public @NotNull StorageHistory read(@NotNull StableKey gridKey, @Nullable StableKey resource, long from,
-                int limit) {
+                long until, int limit) {
                 return new StorageHistory(Collections.emptyList(), Collections.emptyMap(), true, false);
             }
         };

@@ -1,7 +1,14 @@
 import type { ApiError } from '../../app/api.js';
 import type { ThemeApplication, ThemeContext, ThemeState } from '../../app/theme-api.js';
 import type { Translator } from '../../app/i18n.js';
-import { cpuHref, historyHref, standingOrdersHref } from '../../app/router.js';
+import {
+    isArchive,
+    cpuHref,
+    historyHref,
+    standingOrdersHref,
+    trackingCatalogHref,
+    trackingTabLinks
+} from '../../app/router.js';
 import { networkLabel } from './network.js';
 import { craftingHammer } from './icons/pixel/terminal.js';
 import { userIcon } from './icons/hackernoon/user.js';
@@ -13,7 +20,7 @@ import type { TooltipBindings } from './tooltip-bindings.js';
 
 export function createHeader(
     application: ThemeApplication,
-    { user, logout, updateNotice }: Pick<ThemeContext, 'user' | 'logout' | 'updateNotice'>,
+    { user, logout, updateNotice, lifetime }: Pick<ThemeContext, 'user' | 'logout' | 'updateNotice' | 'lifetime'>,
     { bind: bindTooltip }: TooltipBindings
 ) {
     const root = document.createElement('div');
@@ -37,15 +44,36 @@ export function createHeader(
                 </div>
             </header>
             <nav class="view-tabs">
-                <a href="#/" data-view="home" data-text="home"></a>
-                <a id="settings-link" data-view="settings" data-text="network" hidden></a>
-                <a id="terminal-link" data-view="items" data-text="terminal" hidden></a>
-                <a id="cpu-link" data-view="cpus" data-text="cpus" hidden></a>
-                <a id="history-link" data-view="history" data-text="history" hidden></a>
-                <a id="standing-orders-link" data-view="standing-orders" data-text="standingOrders" hidden></a>
-                <a href="#/server-settings" data-view="server-settings" data-text="serverSettings"></a>
-                <a href="#/web-settings" data-view="web-settings" data-text="webSettings"></a>
-                <a href="#/about" data-view="about" data-text="about"></a>
+                <div class="primary-tabs">
+                    <div class="tab-group">
+                        <a href="#/" data-view="home" data-text="home"></a>
+                        <a id="settings-link" data-view="settings" data-text="network" hidden></a>
+                    </div>
+                    <div class="tab-group">
+                        <a id="terminal-link" data-view="items" data-text="terminal" hidden></a>
+                        <a id="cpu-link" data-view="cpus" data-text="cpus" hidden></a>
+                        <a id="standing-orders-link" data-view="standing-orders" data-text="automation" hidden></a>
+                    </div>
+                    <div class="global-tabs">
+                        <a id="tracking-link" data-section="tracking" data-theme-text="trackingTab" hidden></a>
+                        <a href="#/archive" data-section="admin" data-text="administration"></a>
+                        <a href="#/web-settings" data-section="preferences" data-text="gridSettings"></a>
+                    </div>
+                </div>
+                <div class="section-tabs" id="tracking-tabs" role="group" data-theme-label="trackingTab" hidden>
+                    <a data-view="tracking" data-theme-text="trackingResources"></a>
+                    <a data-view="devices" data-theme-text="trackingDevices"></a>
+                    <a id="history-link" data-view="history" data-text="history"></a>
+                </div>
+                <div class="section-tabs" id="admin-tabs" role="group" data-label="administration">
+                    <a href="#/archive" data-view="archive" data-text="archive"></a>
+                    <a href="#/database" data-view="database" data-text="database"></a>
+                    <a href="#/server-settings" data-view="server-settings" data-text="serverSettings"></a>
+                </div>
+                <div class="section-tabs" id="preferences-tabs" role="group" data-label="gridSettings">
+                    <a href="#/web-settings" data-view="web-settings" data-text="webSettings"></a>
+                    <a href="#/about" data-view="about" data-text="about"></a>
+                </div>
                 <span id="updated" aria-live="off"></span>
             </nav>
             <p id="session-message" class="api-error" role="alert" hidden></p>
@@ -63,14 +91,35 @@ export function createHeader(
         activityText: panel.querySelector<HTMLSpanElement>('#activity-text')!,
         terminalLink: panel.querySelector<HTMLAnchorElement>('#terminal-link')!,
         cpuLink: panel.querySelector<HTMLAnchorElement>('#cpu-link')!,
+        trackingLink: panel.querySelector<HTMLAnchorElement>('#tracking-link')!,
+        trackingTabs: panel.querySelector<HTMLElement>('#tracking-tabs')!,
+        resourcesLink: panel.querySelector<HTMLAnchorElement>('[data-view="tracking"]')!,
+        devicesLink: panel.querySelector<HTMLAnchorElement>('[data-view="devices"]')!,
         historyLink: panel.querySelector<HTMLAnchorElement>('#history-link')!,
         standingOrdersLink: panel.querySelector<HTMLAnchorElement>('#standing-orders-link')!,
         settingsLink: panel.querySelector<HTMLAnchorElement>('#settings-link')!,
         updated: panel.querySelector<HTMLSpanElement>('#updated')!
     };
     const navigation = panel.querySelector<HTMLElement>('.view-tabs')!;
-    navigation.querySelector<HTMLAnchorElement>('[data-view="server-settings"]')!.hidden = !user.isAdmin;
+    const sections = Array.from(navigation.querySelectorAll<HTMLAnchorElement>('[data-section]'), (link) => {
+        const tabs = navigation.querySelector<HTMLElement>('#' + link.dataset.section + '-tabs')!;
+        if (link.dataset.section === 'admin' && !user.isAdmin) link.hidden = tabs.hidden = true;
+        return { link, tabs };
+    });
     const links = navigation.querySelectorAll<HTMLAnchorElement>('[data-view]');
+    const { trackingLink, trackingTabs } = controls;
+    const alignTracking = new ResizeObserver(() => {
+        const link = trackingLink.getBoundingClientRect();
+        const width = trackingTabs.getBoundingClientRect().width;
+        if (!link.width || !width) return;
+        const bounds = navigation.getBoundingClientRect();
+        const start = link.left - bounds.left + (link.width - width) / 2;
+        trackingTabs.style.setProperty('--tracking-offset', Math.max(0, Math.min(start, bounds.width - width)) + 'px');
+    });
+    alignTracking.observe(navigation);
+    alignTracking.observe(trackingLink);
+    alignTracking.observe(trackingTabs);
+    lifetime.onCleanup(() => alignTracking.disconnect());
     controls.username.textContent = user.username;
     let state: ThemeState;
     let locale: Translator;
@@ -118,28 +167,49 @@ export function createHeader(
         const gridKey = state.route.gridKey;
         const grid = state.grids.find((grid) => grid.key === gridKey);
         const selectedNetwork = controls.selectedNetwork;
-        selectedNetwork.hidden = !gridKey;
+        selectedNetwork.hidden = !gridKey || isArchive(state.route);
         const label = grid ? networkLabel(grid) : gridKey || '';
         if (selectedNetwork.textContent !== label) selectedNetwork.textContent = label;
         selectedNetwork.setAttribute('aria-label', `${locale.common('currentNetwork')}: ${label}`);
     }
 
     function renderNavigation(state: ThemeState) {
+        const { route } = state;
+        const archive = isArchive(route);
+        const navigationGridKey = (archive ? null : route.gridKey) || state.selectedGridKey;
+        const tracking =
+            route.view === 'tracking' && !archive ? trackingTabLinks(route, state.resourceHistory.rangeMillis) : null;
+        trackingLink.hidden = trackingTabs.hidden = !navigationGridKey;
+        if (navigationGridKey) {
+            const resources = trackingCatalogHref(navigationGridKey);
+            trackingLink.href = resources;
+            controls.resourcesLink.href = tracking?.resources ?? resources;
+            controls.devicesLink.href = tracking?.devices ?? trackingCatalogHref(navigationGridKey, { devices: true });
+            controls.historyLink.href = historyHref(navigationGridKey);
+        }
+        const view = archive
+            ? 'archive'
+            : tracking?.showDevices
+              ? 'devices'
+              : route.view === 'plan'
+                ? 'items'
+                : route.view;
         links.forEach((link) => {
-            if (
-                link.dataset.view === state.route.view ||
-                (link.dataset.view === 'items' && (state.route.view === 'plan' || state.route.view === 'tracking'))
-            )
-                link.setAttribute('aria-current', 'page');
+            if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
             else link.removeAttribute('aria-current');
         });
-        const navigationGridKey = state.route.gridKey || state.selectedGridKey;
+        for (const { link, tabs } of sections) {
+            const active = tabs.querySelector<HTMLAnchorElement>('[aria-current="page"]');
+            if (active) {
+                link.setAttribute('aria-current', 'true');
+                link.href = active.href;
+            } else link.removeAttribute('aria-current');
+        }
+        controls.standingOrdersLink.title = locale.common('standingOrders');
         controls.cpuLink.hidden = !navigationGridKey;
         controls.terminalLink.hidden = !navigationGridKey;
         controls.terminalLink.href = `#/grids/${encodeURIComponent(String(navigationGridKey))}/items`;
         controls.cpuLink.href = cpuHref(navigationGridKey);
-        controls.historyLink.hidden = !navigationGridKey;
-        controls.historyLink.href = historyHref(navigationGridKey);
         controls.standingOrdersLink.hidden = !navigationGridKey;
         controls.standingOrdersLink.href = standingOrdersHref(navigationGridKey);
         controls.settingsLink.hidden = !navigationGridKey;
@@ -158,6 +228,8 @@ export function createHeader(
             (state.route.view === 'standing-orders' && state.standingOrders.pending) ||
             (state.route.view === 'server-settings' && state.serverSettings.saving);
         const viewLoading =
+            state.database.loading ||
+            state.archive.status === 'loading' ||
             (state.route.view === 'cpus' && (state.cpus.reading || state.cpus.status === 'loading')) ||
             (craftingVisible && ['loading', 'calculating'].includes(state.crafting.status)) ||
             (state.route.view === 'history' && (state.history.reading || state.history.status === 'loading')) ||

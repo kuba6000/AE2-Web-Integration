@@ -63,7 +63,7 @@ test('global settings tabs preserve grid navigation and browser preferences', as
     options.isAdmin = true;
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
-    await page.getByRole('link', { name: 'Web settings', exact: true }).click();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
     assert.match(page.url(), /#\/web-settings$/);
     const header = page.locator('#app header');
     await header.getByText(options.username, { exact: true }).waitFor();
@@ -124,7 +124,7 @@ test('About shows runtime metadata and resource links while retaining the select
     const { page, options, base } = await fixture(t, '/ae2');
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
-    await page.getByRole('link', { name: 'About', exact: true }).click();
+    await clickTab(page, 'About');
     assert.match(page.url(), /#\/about$/);
     const about = page.getByRole('region', { name: 'About', exact: true });
     await about.getByText(options.modVersion).waitFor();
@@ -381,7 +381,7 @@ test('Minecraft names retain formatting across crafting plans, CPU work and hist
     assert.equal(await page.getByRole('tooltip').getByText('example:cobalt_ingot', { exact: true }).isVisible(), true);
     const cpuOutput = page.getByRole('paragraph').filter({ hasText: /^Cobalt Ingot\s*× 12$/ });
     await assertFormatted(cpuOutput);
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     const historyLink = page.getByRole('link', { name: /Cobalt Ingot.*#1/ });
     await historyLink.waitFor();
     await assertFormatted(historyLink);
@@ -973,12 +973,14 @@ test('history rows keep product names primary and scroll beneath a stationary he
     const first = page.getByRole('link', { name: /Long precision assembly component.*#100/ });
     await first.waitFor();
     assert.doesNotMatch(await first.innerText(), /#100/, 'opaque job identity is not the primary title');
-    const region = page.getByRole('region', { name: 'History', exact: true });
-    const title = page.getByRole('heading', { name: 'History', exact: true });
+    const region = page.getByRole('region', { name: 'Crafting history', exact: true });
+    const title = page.getByRole('heading', { name: 'Crafting history', exact: true });
     const before = await title.boundingBox();
     await region.hover();
     await page.mouse.wheel(0, 900);
-    await page.waitForFunction(() => document.querySelector('[role="region"][aria-label="History"]').scrollTop > 0);
+    await page.waitForFunction(
+        () => document.querySelector('[role="region"][aria-label="Crafting history"]').scrollTop > 0
+    );
     const after = await title.boundingBox();
     assert.ok(Math.abs(before.y - after.y) < 1, 'history heading stays above its contained scroll');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -987,7 +989,7 @@ test('history rows keep product names primary and scroll beneath a stationary he
     await page.keyboard.press('Enter');
     await page.getByRole('heading', { name: 'Iron Ingot', level: 3, exact: true }).waitFor();
     assert.match(page.url(), /\/history\/100$/);
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     await first.waitFor();
 });
 
@@ -1072,7 +1074,7 @@ test('history preserves entry identity and opens measured cancelled work through
     const { page, options, base } = await refreshingFixture(t, '/ae2');
     options.history = [{ ...historyEntry, id: 2 }, historyEntry];
     await page.goto(`${base}#/grids/${gridA}/items`);
-    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await clickTab(page, 'Crafting history');
     await page.getByRole('link', { name: /Iron Ingot.*#2/ }).click();
     await page.getByRole('heading', { name: 'Iron Ingot', level: 3, exact: true }).waitFor();
     assert.match(page.url(), /\/history\/2$/);
@@ -1101,7 +1103,7 @@ test('history opens a deeply scrolled job at the start of its detail and preserv
     await page.goto(`${base}#/grids/${gridA}/history`);
     const last = page.getByRole('link', { name: /Iron Ingot.*#30$/ });
     await last.scrollIntoViewIfNeeded();
-    const region = page.getByRole('region', { name: 'History', exact: true });
+    const region = page.getByRole('region', { name: 'Crafting history', exact: true });
     assert.ok(await region.evaluate((node) => node.scrollTop > 0));
     await last.click();
     await page.getByRole('heading', { name: 'Iron Ingot', level: 3, exact: true }).waitFor();
@@ -1115,7 +1117,7 @@ test('history opens a deeply scrolled job at the start of its detail and preserv
         readingPosition,
         'polling does not reset reading position'
     );
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     await page.getByRole('link', { name: /Iron Ingot.*#1$/ }).waitFor();
     assert.equal(await region.evaluate((node) => node.scrollTop), 0, 'return to the list starts at its beginning');
 });
@@ -1142,7 +1144,7 @@ test('history list keeps its terminal alignment and readable rows on mobile in d
                 style = getComputedStyle(node);
             return {
                 x: box.x,
-                y: innerWidth <= 600 ? box.y - node.closest('#window').getBoundingClientRect().y : box.y,
+                y: box.y - node.closest('#window').getBoundingClientRect().y,
                 height: box.height,
                 right: box.right,
                 fontSize: style.fontSize,
@@ -1158,14 +1160,14 @@ test('history list keeps its terminal alignment and readable rows on mobile in d
         await page.getByRole('button', { name: /Iron Ingot/ }).waitFor();
         const expected = await measure(page.getByRole('heading', { name: 'Terminal', exact: true }));
         const expectedScroll = await measure(page.getByRole('region', { name: 'Resources', exact: true }));
-        await clickTab(page, 'History');
+        await clickTab(page, 'Crafting history');
         const first = page.getByRole('link', { name: /Precision assembly.*#100/ });
         await first.waitFor();
-        const heading = await measure(page.getByRole('heading', { name: 'History', exact: true }));
+        const heading = await measure(page.getByRole('heading', { name: 'Crafting history', exact: true }));
         for (const key of viewport.width > 600 ? ['x', 'y'] : ['x'])
             assert.ok(Math.abs(heading[key] - expected[key]) < 0.1, `${key} history heading matches terminal`);
         for (const key of ['fontSize', 'color']) assert.equal(heading[key], expected[key]);
-        const region = page.getByRole('region', { name: 'History', exact: true });
+        const region = page.getByRole('region', { name: 'Crafting history', exact: true });
         const actualScroll = await measure(region);
         for (const key of viewport.width > 600 ? ['x', 'y', 'right'] : ['x', 'right'])
             assert.ok(Math.abs(actualScroll[key] - expectedScroll[key]) < 0.1, `${key} scroll viewport matches`);
@@ -1204,7 +1206,7 @@ test('history list keeps its terminal alignment and readable rows on mobile in d
     }
     await page.getByRole('link', { name: /Precision assembly.*#100/ }).click();
     await page.getByRole('heading', { name: 'Iron Ingot', level: 3, exact: true }).waitFor();
-    const historyRegion = page.getByRole('region', { name: 'History', exact: true });
+    const historyRegion = page.getByRole('region', { name: 'Crafting history', exact: true });
     await page.getByRole('button', { name: 'Pattern providers', exact: true }).click();
     const provider = page.getByRole('region', { name: 'Smelter', exact: true });
     await provider.locator('summary').click();
@@ -1225,18 +1227,24 @@ test('history list keeps its terminal alignment and readable rows on mobile in d
         });
     }
     options.history = [options.history[0]];
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     await page.getByRole('link', { name: /Precision assembly.*#100/ }).waitFor();
     await page.reload();
     await page.getByRole('link', { name: /Precision assembly.*#100/ }).waitFor();
-    assert.equal(await page.getByRole('region', { name: 'History', exact: true }).getByRole('listitem').count(), 1);
+    assert.equal(
+        await page.getByRole('region', { name: 'Crafting history', exact: true }).getByRole('listitem').count(),
+        1
+    );
     options.history = [];
     await page.reload();
     await page
         .getByRole('status')
         .filter({ hasText: /No crafting history/ })
         .waitFor();
-    assert.equal(await page.getByRole('region', { name: 'History', exact: true }).getByRole('listitem').count(), 0);
+    assert.equal(
+        await page.getByRole('region', { name: 'Crafting history', exact: true }).getByRole('listitem').count(),
+        0
+    );
 });
 
 // Public seam: an authorized grid user edits a draft and saves one explicit PATCH. Access
@@ -1466,7 +1474,7 @@ test('history reentry during grid discovery clears unavailable snapshots', async
     });
     await poll(page);
     const discovery = await captured;
-    await clickTab(page, 'History');
+    await clickTab(page, 'Crafting history');
     await page.getByRole('link', { name: /Iron Ingot.*#1/ }).waitFor();
     options.historyError = 'TRACKING_NOT_FOUND';
     await page.getByRole('link', { name: /Iron Ingot.*#1/ }).click();

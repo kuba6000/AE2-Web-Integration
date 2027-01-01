@@ -11,6 +11,7 @@ const gridA = 'AAAAAAAAAAAAAAAAAAAAAA';
 const gridB = 'BBBBBBBBBBBBBBBBBBBBBA';
 const defaultSettingsLimits = {
     historyMaxRowsPerGrid: 250000,
+    deviceHistoryMaxRowsPerGrid: 1000000,
     stockSampleIntervalSeconds: { min: 1, max: 86400, defaultValue: 300 },
     flowFlushIntervalSeconds: { min: 1, max: 86400, defaultValue: 60 },
     historyRetentionDays: { min: 1, max: 365, defaultValue: 7 }
@@ -301,6 +302,7 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 trackMachineCrafting: false,
                 isStorageTracked: false,
                 isFlowTracked: false,
+                deviceFlowTracked: false,
                 standingOrdersEnabled: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,
@@ -318,6 +320,7 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                 trackMachineCrafting: false,
                 isStorageTracked: false,
                 isFlowTracked: false,
+                deviceFlowTracked: false,
                 standingOrdersEnabled: true,
                 stockSampleIntervalSeconds: 300,
                 flowFlushIntervalSeconds: 60,
@@ -981,8 +984,22 @@ async function pauseClock(page) {
 
 async function clickTab(page, name) {
     const link = page.getByRole('link', { name, exact: true });
-    if (page.viewportSize().width <= 600 && !(await link.isVisible()))
-        await page.getByRole('button', { name: /^(Navigation|Nawigacja)$/ }).click();
+    if (page.viewportSize().width <= 600) {
+        if (!(await link.isVisible())) await page.getByRole('button', { name: /^(Navigation|Nawigacja)$/ }).click();
+    } else {
+        const parent = {
+            'Crafting history': 'Tracking',
+            'Web settings': 'Settings',
+            About: 'Settings',
+            'Server settings': 'Administration',
+            Database: 'Administration',
+            'Server archive': 'Administration'
+        }[name];
+        if (parent && !(await link.isVisible())) {
+            await page.getByRole('navigation').getByRole('link', { name: parent, exact: true }).click();
+            if ((await link.getAttribute('aria-current')) === 'page') return;
+        }
+    }
     await link.click();
 }
 
@@ -993,6 +1010,13 @@ async function openMobilePane(page, name) {
 async function closeMobilePane(page) {
     const close = page.getByRole('button', { name: 'Close panel', exact: true });
     if (await close.isVisible()) await close.click();
+}
+
+async function trackingTotal(page, label) {
+    const metric = page
+        .locator('.tracking-view .tracking-balance > div')
+        .filter({ has: page.getByText(label, { exact: true }) });
+    return (await metric.locator('.tracking-count-full').innerText()).replace(/,/g, '');
 }
 
 async function settleFrames(page) {
@@ -1116,5 +1140,6 @@ module.exports = {
     serverState,
     settleFrames,
     settleResponse,
-    textStyle
+    textStyle,
+    trackingTotal
 };

@@ -7,6 +7,7 @@ import static pl.kuba6000.ae2webintegration.core.api.ServerCapability.CRAFTING_L
 import static pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderStatus.*;
 import static pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingTestFixtures.awaitHistory;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1669,7 +1670,7 @@ class StandingOrderEngineTest extends GridTestScope {
     // ----- Stock source -----
 
     @Test
-    void anUntrackedGridIsSampledOnlyWhileAnOrderIsEnabledAndWritesNoHistory() {
+    void anUntrackedGridIsSampledOnlyWhileAnOrderIsEnabledAndWritesNoHistory() throws IOException {
         grid.addCpu();
         grid.stock("so-plastic", 5000);
         grid.craftable("so-plastic");

@@ -14,6 +14,8 @@ const views: readonly ThemeView[] = [
     'home',
     'web-settings',
     'server-settings',
+    'archive',
+    'database',
     'about',
     'items',
     'settings',

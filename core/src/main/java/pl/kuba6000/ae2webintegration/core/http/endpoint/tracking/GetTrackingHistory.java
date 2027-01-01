@@ -13,7 +13,6 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
-import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
 import pl.kuba6000.ae2webintegration.core.http.ErrorResponse;
@@ -56,7 +55,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.crafting.SqliteCraftingHistor
  * @responseExample 503 {"status":"SERVER_STOPPING","data":null}
  */
 @Endpoint(method = HttpMethod.GET, path = "/api/grids/{gridKey}/crafting-history")
-public final class GetTrackingHistory extends IAsyncRequest {
+public final class GetTrackingHistory extends HistoryRequest {
 
     /** Include product icons and atlas metadata; defaults to false. */
     @QueryParam("icons")

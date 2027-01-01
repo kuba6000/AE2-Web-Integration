@@ -114,18 +114,18 @@ for (const display of ['both', 'icons'])
             let checked = 0;
             for (let step = 0; step < 24; step++) {
                 const index = await viewport.evaluate((element, direction) => {
+                    const previous = element.scrollTop;
+                    element.scrollTop += direction * 32;
+                    const moved = element.scrollTop - previous;
                     const bounds = element.getBoundingClientRect();
-                    const top = bounds.top + element.clientTop;
-                    const bottom = top + element.clientHeight;
+                    // iconColor samples a whole CSS pixel. The bottom edge is already outside the scrollport.
+                    const visible = (y) => Math.floor(y) >= bounds.top && Math.floor(y) + 1 <= bounds.bottom;
                     return [...element.querySelectorAll('#items .resource-icon')].findIndex((icon) => {
                         const box = icon.getBoundingClientRect();
                         const center = box.top + box.height / 2;
-                        return direction > 0
-                            ? center > bottom && center <= bottom + 32
-                            : center < top && center >= top - 32;
+                        return visible(center) && !visible(center + moved);
                     });
                 }, direction);
-                await viewport.evaluate((element, direction) => (element.scrollTop += direction * 32), direction);
                 if (index >= 0) {
                     checked++;
                     assert.equal(

@@ -1,7 +1,10 @@
+import { trackingCatalogParams, type TrackingCatalogLocation } from './router.js';
 import type { TreeDocument, TreeQuery } from './crafting-tree.js';
 import type { ThemeManifest } from './theme-manifest.js';
 import type { ServerSettingsResponse, ServerSettingsUpdate } from './server-settings.js';
 import type {
+    ArchivedGrid,
+    DatabaseStatistics,
     Grid,
     StoredResource,
     Plan,
@@ -9,6 +12,8 @@ import type {
     CpuDetail,
     CpuDelta,
     HistoryEntry,
+    HistoricalResource,
+    TrackingDevice,
     CraftingHistory,
     GridSettings,
     GridSettingsResponse,
@@ -16,13 +21,12 @@ import type {
     ResourcePin,
     ResourcePinUpdate,
     HomePinGroupUpdate,
-    HomePinGroup,
     PinPlacement,
     StandingOrderPatch,
     StandingOrderDefinitionInput,
     StandingOrdersListing
 } from './api-types.js';
-import type { ResourceResponse, IconMetadata, ApplicationContext, TerminalView, TerminalDelta } from './api-types.js';
+import type { ResourceResponse, ApplicationContext, TerminalDelta } from './api-types.js';
 
 /** Wire codes declared by core ApiStatus; unrecognized replies leave mutations unconfirmed. */
 const responseStatuses = new Set([
@@ -40,6 +44,7 @@ const responseStatuses = new Set([
     'ITEM_NOT_FOUND',
     'ITEM_IDENTITY_UNKNOWN',
     'TRACKING_NOT_FOUND',
+    'STALE_CURSOR',
     'INVALID_ID',
     'CPU_PAUSE_UNSUPPORTED',
     'CPU_NOT_BUSY',
@@ -83,6 +88,7 @@ export type Api = {
         query: TreeQuery,
         signal?: AbortSignal
     ): Promise<ResourceResponse<TreeDocument>>;
+    database(signal?: AbortSignal): Promise<DatabaseStatistics>;
     serverSettings(signal?: AbortSignal): Promise<ServerSettingsResponse>;
     saveServerSettings(body: ServerSettingsUpdate): Promise<ServerSettingsResponse>;
     resourcePins(signal?: AbortSignal, icons?: boolean): Promise<ResourceResponse<ResourcePin[]>>;
@@ -177,24 +183,43 @@ export type Api = {
     ) => () => void;
     cancelCpu: (gridKey: string, cpuKey: string) => Promise<null>;
     pauseCpu: (gridKey: string, cpuKey: string, paused: boolean) => Promise<null>;
+    archive: (
+        query: { search?: string; after?: string | null; key?: string },
+        signal: AbortSignal
+    ) => Promise<ResourceResponse<ArchivedGrid[]>>;
     history: (
         gridKey: string,
         signal?: AbortSignal,
         icons?: boolean,
-        before?: string | null
+        before?: string | null,
+        archive?: boolean
     ) => Promise<ResourceResponse<HistoryEntry[]>>;
     historyEntry: (
         gridKey: string,
         entryId: string,
         signal?: AbortSignal,
-        icons?: boolean
+        icons?: boolean,
+        archive?: boolean
     ) => Promise<ResourceResponse<CraftingHistory>>;
+    trackingDevices: (
+        gridKey: string,
+        options: TrackingCatalogLocation,
+        signal: AbortSignal
+    ) => Promise<ResourceResponse<TrackingDevice[]>>;
+    historicalResources: (
+        gridKey: string,
+        options: TrackingCatalogLocation,
+        signal: AbortSignal,
+        icons?: boolean
+    ) => Promise<ResourceResponse<HistoricalResource[]>>;
     resourceHistory: (
         gridKey: string,
         itemKey: string,
         signal?: AbortSignal,
         from?: number,
-        icons?: boolean
+        icons?: boolean,
+        until?: number | null,
+        archive?: boolean
     ) => Promise<ResourceResponse<ResourceHistory>>;
     settings: (gridKey: string, signal?: AbortSignal) => Promise<GridSettingsResponse>;
     saveSettings: (gridKey: string, body: Partial<GridSettings>) => Promise<GridSettingsResponse>;
@@ -315,23 +340,22 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
             (parsed.status === 'OK' && (!response.ok || !Object.hasOwn(parsed, 'data')))
         )
             throw new ApiError('INVALID_RESPONSE', response.status);
-        const envelope = parsed as {
-            status: string;
-            data: T;
-            icons?: IconMetadata | null;
-            nextBefore?: string | null;
-            view?: TerminalView;
-            subscription?: string;
-            groups?: HomePinGroup[];
-            recent?: import('./api-types.js').RecentTracking;
-        };
+        const envelope = parsed as Partial<ResourceResponse<T>> & { status: string; data: T };
         if (!response.ok || envelope.status !== 'OK') {
             throw new ApiError(envelope.status, response.status, envelope.data);
         }
         return {
             data: envelope.data,
+            limits: envelope.limits,
             recent: envelope.recent,
             icons: envelope.icons ?? null,
+            nextAfter: envelope.nextAfter ?? null,
+            lastObservedAt: envelope.lastObservedAt,
+            activity: envelope.activity,
+            stock: envelope.stock,
+            windowEnd: envelope.windowEnd,
+            unattributed: envelope.unattributed,
+            hasDeviceHistory: envelope.hasDeviceHistory,
             nextBefore: envelope.nextBefore ?? null,
             view: envelope.view,
             subscription: envelope.subscription,
@@ -514,21 +538,58 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
                 method: 'POST',
                 body: { paused }
             }),
-        history: (gridKey, signal, icons = false, before = null) => {
+        archive: ({ search, after, key }, signal) => {
+            const query = new URLSearchParams({ limit: '50' });
+            if (search) query.set('search', search);
+            if (after) query.set('after', after);
+            if (key) query.set('key', key);
+            return read('api/admin/archive?' + query, { signal });
+        },
+        history: (gridKey, signal, icons = false, before = null, archive = false) => {
             const query = new URLSearchParams({ limit: '50' });
             if (icons) query.set('icons', 'true');
             if (before !== null) query.set('before', before);
+            if (archive) query.set('archive', 'true');
             return read(`api/grids/${encodeURIComponent(gridKey)}/crafting-history?${query}`, { signal });
         },
-        historyEntry: (gridKey, entryId, signal, icons = false) =>
-            read(`api/grids/${encodeURIComponent(gridKey)}/crafting-history/${entryId}${icons ? '?icons=true' : ''}`, {
-                signal
-            }),
-        resourceHistory: (gridKey, itemKey, signal, from = Date.now() - 900000, icons = false) =>
-            read(
-                `api/grids/${encodeURIComponent(gridKey)}/resource-history?itemKey=${encodeURIComponent(itemKey)}&from=${from}&limit=10000${icons ? '&icons=true' : ''}`,
+        historyEntry: (gridKey, entryId, signal, icons = false, archive = false) => {
+            const query = new URLSearchParams();
+            if (icons) query.set('icons', 'true');
+            if (archive) query.set('archive', 'true');
+            return read(
+                `api/grids/${encodeURIComponent(gridKey)}/crafting-history/${entryId}${query.size ? '?' + query : ''}`,
                 { signal }
-            ),
+            );
+        },
+        trackingDevices: (gridKey, options, signal) => {
+            const query = trackingCatalogParams(options);
+            if (options.archive) query.set('archive', 'true');
+            query.set('limit', '50');
+            return read(`api/grids/${encodeURIComponent(gridKey)}/tracking/devices?${query}`, { signal });
+        },
+        historicalResources: (gridKey, options, signal, icons = false) => {
+            const query = trackingCatalogParams(options);
+            if (options.archive) query.set('archive', 'true');
+            if (icons) query.set('icons', 'true');
+            query.set('limit', '50');
+            return read(`api/grids/${encodeURIComponent(gridKey)}/tracking/resources?${query}`, { signal });
+        },
+        resourceHistory: (
+            gridKey,
+            itemKey,
+            signal,
+            from = Date.now() - 900000,
+            icons = false,
+            until = null,
+            archive = false
+        ) => {
+            const query = new URLSearchParams({ itemKey, from: String(from), limit: '10000' });
+            if (archive) query.set('archive', 'true');
+            if (until !== null) query.set('until', String(until));
+            if (icons) query.set('icons', 'true');
+            return read(`api/grids/${encodeURIComponent(gridKey)}/resource-history?${query}`, { signal });
+        },
+        database: (signal) => request('api/admin/database', { signal }),
         serverSettings: (signal) => request('api/server/settings', { signal }),
         saveServerSettings: (body) => request('api/server/settings', { method: 'POST', body }),
         settings: (gridKey, signal) => request(`api/grids/${encodeURIComponent(gridKey)}/settings`, { signal }),

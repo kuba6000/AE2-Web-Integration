@@ -19,12 +19,56 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 
 class StorageTrackingServiceTest {
+
+    @Test
+    void excessDevicesCannotRejectAnOtherwiseAdmissibleFlow() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey item = StableKey.random();
+        DeviceFlows devices = new DeviceFlows();
+        for (int i = 0; i < 3; i++) devices.record(
+            item,
+            new GridNodeDescriptor(
+                new GridDeviceKey(new DimensionalCoords("0", i, 2, 3), GridSide.UP, "test:bus"),
+                null),
+            1,
+            0,
+            3);
+        InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
+        try (StorageTrackingService service = new StorageTrackingService(store, 2)) {
+            service.open(grid, 1);
+            var observation = new StorageObservation(
+                1000,
+                false,
+                true,
+                false,
+                Collections.emptyList(),
+                Collections.singletonList(new StorageObservation.Flow(item, 3, 0, 3, 0)),
+                Collections.singletonMap(item, resource(item, 0).description()),
+                Collections.emptyList());
+            assertTrue(service.submit(grid, 1, observation, false, true, 0L, devices));
+            drain(service);
+            StorageHistoryPoint flow = store.read(grid, item, 1000, 100)
+                .points()
+                .stream()
+                .filter(p -> p.kind() == StorageHistoryPoint.Kind.FLOW)
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+            assertTrue(
+                flow.devices()
+                    .isEmpty());
+            assertEquals(3, flow.input());
+        }
+    }
 
     @Test
     void liveQueueLimitChangesAdmissionWithoutReplacingTheWriter() throws Exception {
@@ -413,13 +457,19 @@ class StorageTrackingServiceTest {
         AtomicInteger closeCalls = new AtomicInteger();
         IStorageHistoryStore store = new IStorageHistoryStore() {
 
+            @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
             public void append(@NotNull StableKey grid, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) {
                 written.set(true);
             }
 
             public @NotNull StorageHistory read(@NotNull StableKey grid, @Nullable StableKey resource, long from,
-                int limit) {
+                long until, int limit) {
                 return new StorageHistory(Collections.emptyList(), Collections.emptyMap(), true, false);
             }
 
@@ -644,6 +694,12 @@ class StorageTrackingServiceTest {
         InMemoryStorageHistoryStore stored = new InMemoryStorageHistoryStore();
         IStorageHistoryStore blocked = new IStorageHistoryStore() {
 
+            @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
             public void append(@NotNull StableKey key, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 entered.countDown();
@@ -658,8 +714,8 @@ class StorageTrackingServiceTest {
             }
 
             public @NotNull StorageHistory read(@NotNull StableKey key, @Nullable StableKey resource, long from,
-                int limit) {
-                return stored.read(key, resource, from, limit);
+                long until, int limit) {
+                return stored.read(key, resource, from, until, limit);
             }
         };
         try (StorageTrackingService service = new StorageTrackingService(blocked, 4)) {
@@ -800,7 +856,7 @@ class StorageTrackingServiceTest {
     }
 
     @Test
-    void retirementAndShutdownKeepAcceptedDetachedHistoryWithoutPublishingOldGeneration() {
+    void retirementAndShutdownKeepAcceptedDetachedHistoryWithoutPublishingOldGeneration() throws IOException {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();
         InMemoryStorageHistoryStore store = new InMemoryStorageHistoryStore();
@@ -839,6 +895,12 @@ class StorageTrackingServiceTest {
         InMemoryStorageHistoryStore stored = new InMemoryStorageHistoryStore();
         IStorageHistoryStore failing = new IStorageHistoryStore() {
 
+            @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
             public void append(@NotNull StableKey key, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 if (failNextWrite.getAndSet(false)) throw new IOException("Disk full");
@@ -846,8 +908,8 @@ class StorageTrackingServiceTest {
             }
 
             public @NotNull StorageHistory read(@NotNull StableKey key, @Nullable StableKey resource, long from,
-                int limit) {
-                return stored.read(key, resource, from, limit);
+                long until, int limit) {
+                return stored.read(key, resource, from, until, limit);
             }
         };
         try (StorageTrackingService service = new StorageTrackingService(failing, 100)) {

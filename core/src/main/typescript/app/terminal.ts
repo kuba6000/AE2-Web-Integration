@@ -1,7 +1,10 @@
+import { createDatabase, type DatabaseState } from './database.js';
+import { createArchive, type ArchiveState } from './archive.js';
+import { createTrackingCatalog, type TrackingCatalogState } from './tracking-catalog.js';
 import { createPins, type PinsState } from './pins.js';
 import { createStandingOrders, type StandingOrdersState } from './standing-orders.js';
 import { createServerSettings, type ServerSettingsState } from './server-settings.js';
-import type { Route } from './router.js';
+import { isArchive, parentDevices, resourceDevices, trackingCatalogHref, trackingHref, type Route } from './router.js';
 import type {
     Grid,
     StoredResource,
@@ -57,6 +60,10 @@ export type TerminalState = TerminalData & {
     crafting: CraftingState;
     cpus: CpuState;
     history: HistoryState;
+    trackingCatalog: TrackingCatalogState;
+    trackingRelated: TrackingCatalogState;
+    archive: ArchiveState;
+    database: DatabaseState;
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;
@@ -64,6 +71,14 @@ export type TerminalState = TerminalData & {
     pins: PinsState;
     standingOrders: StandingOrdersState;
 };
+
+function applyGridSettings(grid: Grid, saved: GridSettings) {
+    grid.name = saved.name;
+    grid.isTrackingEnabled = saved.isTracked;
+    grid.isStorageTracked = saved.isStorageTracked;
+    grid.isFlowTracked = saved.isFlowTracked;
+    grid.deviceFlowTracked = saved.deviceFlowTracked;
+}
 
 /** Shared state/actions for terminal renderers; a theme does not own requests or refresh timers. */
 export function createTerminal(
@@ -126,7 +141,23 @@ export function createTerminal(
         },
         () => iconsEnabled && state.iconPack.available === true
     );
-    const resourceHistory = createResourceHistory(api, notify, () => iconsEnabled && state.iconPack.available === true);
+    const trackingCatalog = createTrackingCatalog(api, notify, () => iconsEnabled && state.iconPack.available === true);
+    const trackingRelated = createTrackingCatalog(api, notify, () => false);
+    const archive = createArchive(api, notify);
+    const resourceHistory = createResourceHistory(
+        api,
+        notify,
+        () => iconsEnabled && state.iconPack.available === true,
+        (range, until, reload) => {
+            const route = state.route;
+            if (route.view !== 'tracking' || route.itemKey === null) return;
+            if (state.resourceHistory.status !== 'ready') trackingRelated.clear();
+            void trackingRelated.load(
+                resourceDevices(route.gridKey, route.itemKey, range, until, route.archive),
+                reload
+            );
+        }
+    );
     const pins = createPins(
         api,
         notify,
@@ -151,16 +182,13 @@ export function createTerminal(
         },
         (key, saved) => {
             if (refreshingGrids) discoveryUpdates.set(key, saved);
-            for (const grid of state.grids)
-                if (grid.key === key) {
-                    grid.name = saved.name;
-                    grid.isTrackingEnabled = saved.isTracked;
-                }
+            for (const grid of state.grids) if (grid.key === key) applyGridSettings(grid, saved);
             notify();
         },
         notifications.publish
     );
 
+    const database = createDatabase(api, notify);
     const serverSettings = createServerSettings(api, notify, isAdmin);
     const state: TerminalState = {
         get refreshingView() {
@@ -187,6 +215,10 @@ export function createTerminal(
         crafting: crafting.state,
         cpus: cpus.state,
         history: history.state,
+        trackingCatalog: trackingCatalog.state,
+        trackingRelated: trackingRelated.state,
+        archive: archive.state,
+        database: database.state,
         resourceHistory: resourceHistory.state,
         recent: null,
         pins: pins.state,
@@ -234,7 +266,10 @@ export function createTerminal(
     });
 
     function restoreSelectedGrid() {
-        const key = state.route.gridKey || state.selectedGridKey || preferences.values.selectedGridKey;
+        const key =
+            (!isArchive(state.route) && state.route.gridKey) ||
+            state.selectedGridKey ||
+            preferences.values.selectedGridKey;
         state.selectedGridKey = state.grids.some((grid) => grid.key === key) ? key : null;
         if (state.selectedGridKey && state.selectedGridKey !== preferences.values.selectedGridKey)
             preferences.set('selectedGridKey', state.selectedGridKey);
@@ -370,6 +405,7 @@ export function createTerminal(
                 cpus.invalidateIcons();
                 crafting.invalidateIcons();
                 history.invalidateIcons();
+                if (iconsEnabled) trackingCatalog.invalidateIcons();
                 resourceHistory.invalidateIcons();
                 pins.invalidateIcons();
                 standingOrders.invalidateIcons();
@@ -380,6 +416,7 @@ export function createTerminal(
                 void loadCpus();
                 void loadCrafting();
                 if (state.route.view === 'history') void loadHistory();
+                if (iconsEnabled) void loadTrackingCatalog(true);
                 void resourceHistory.refresh();
                 void pins.refresh();
                 void loadStandingOrders();
@@ -393,7 +430,13 @@ export function createTerminal(
     }
     function schedule() {
         clearTimeout(timer);
-        if (disposed || state.route.view === 'server-settings') return;
+        if (
+            disposed ||
+            state.route.view === 'database' ||
+            state.route.view === 'server-settings' ||
+            isArchive(state.route)
+        )
+            return;
         if (crafting.pending) timer = setTimeout(() => crafting.refresh(), 1000);
         else if (state.preferences.autoRefresh) timer = setTimeout(() => refresh({ automatic: true }), 5000);
     }
@@ -408,9 +451,81 @@ export function createTerminal(
         else return cpus.refresh(automatic);
     }
     function loadHistory(reloadDetail = false) {
-        if (state.route.view !== 'history' || state.gridStatus !== 'ready') return;
+        if (state.route.view !== 'history') return;
+        if (state.route.archive) return history.refresh(reloadDetail);
+        if (state.gridStatus !== 'ready') return;
         if (!state.grids.some((grid) => grid.key === state.route.gridKey)) history.block('GRID_NOT_FOUND');
         else return history.refresh(reloadDetail);
+    }
+    function catalogAddress(route: Route) {
+        if (route.view !== 'tracking') return null;
+        const catalog = route.itemKey === null ? route : route.catalog;
+        return catalog ? trackingCatalogHref(route.gridKey, catalog) : null;
+    }
+    function deviceListAddress(route: Route) {
+        return route.view === 'tracking' && route.itemKey === null && route.deviceId
+            ? trackingCatalogHref(route.gridKey, parentDevices(route))
+            : null;
+    }
+    function loadTrackingChart(automatic?: boolean) {
+        const route = state.route;
+        if (
+            route.view !== 'tracking' ||
+            route.itemKey === null ||
+            (!route.archive && !state.grids.some((grid) => grid.key === route.gridKey))
+        )
+            return;
+        if (automatic !== undefined && resourceHistory.state.status !== 'idle')
+            return resourceHistory.refresh(automatic);
+        const { gridKey, itemKey, chartRange, catalog, archive } = route;
+        return resourceHistory.select(
+            gridKey,
+            itemKey,
+            chartRange ?? (catalog ? catalog.minutes * 60000 : undefined),
+            route.until,
+            archive
+        );
+    }
+    function restartTrackingPage(parent = false) {
+        const route = state.route;
+        if (route.view !== 'tracking') return;
+        const { gridKey, itemKey } = route;
+        const catalog = itemKey === null ? route : route.catalog;
+        if (!catalog) return;
+        const first =
+            parent && route.itemKey === null
+                ? { ...catalog, back: trackingCatalogHref(gridKey, { ...parentDevices(route), after: null }) }
+                : { ...catalog, after: null };
+        notifications.publish({ kind: 'warning', message: 'STALE_CURSOR' });
+        location.replace(
+            itemKey === null
+                ? trackingCatalogHref(gridKey, first)
+                : trackingHref(gridKey, itemKey, first, route.chartRange)
+        );
+    }
+    function loadTrackingCatalog(manual = false) {
+        const route = state.route;
+        if (route.view !== 'tracking' || (!route.archive && state.gridStatus !== 'ready')) return;
+        if (!route.archive && !state.grids.some((grid) => grid.key === route.gridKey)) {
+            invalidateItems();
+            trackingCatalog.clear('GRID_NOT_FOUND');
+            trackingRelated.clear('GRID_NOT_FOUND');
+            return;
+        }
+        const catalog = route.itemKey === null ? route : route.catalog;
+        if (!catalog) return;
+        if (route.itemKey === null && route.deviceId) {
+            void trackingRelated.load(
+                { ...parentDevices(route), view: 'tracking', itemKey: null, gridKey: route.gridKey },
+                manual,
+                () => restartTrackingPage(true)
+            );
+        }
+        return trackingCatalog.load(
+            { ...catalog, view: 'tracking', itemKey: null, gridKey: route.gridKey },
+            manual,
+            restartTrackingPage
+        );
     }
     function loadStandingOrders(automatic = false) {
         if (state.route.view !== 'standing-orders' || state.gridStatus !== 'ready') return;
@@ -430,6 +545,14 @@ export function createTerminal(
     }
     async function refresh({ reloadDetail = false, automatic = false } = {}): Promise<void> {
         if (disposed) return;
+        if (state.route.view === 'database' && reloadDetail && !automatic) return database.load();
+        // Archive reads are independent of live discovery. A busy server can still serve saved history.
+        if (isArchive(state.route) && reloadDetail && !automatic) {
+            void archive.load(state.route, true);
+            void loadHistory(true);
+            void loadTrackingCatalog(true);
+            if (state.route.view === 'tracking') void resourceHistory.refresh();
+        }
         if (state.route.view === 'server-settings') {
             if (!automatic) await serverSettings.refresh();
             if (disposed) return;
@@ -443,11 +566,12 @@ export function createTerminal(
         const homeRefresh = state.route.view === 'home' ? pins.refresh() : undefined;
         if (homeRefresh) void homeRefresh.then(schedule);
         if (refreshingGrids) {
+            if (isArchive(state.route)) return refreshingGrids;
             if (homeRefresh) {
                 await Promise.all([homeRefresh, refreshingGrids]);
                 return;
             }
-            if (!automatic && (['items', 'cpus'].includes(state.route.view) || editingOrder())) {
+            if (!automatic && (['items', 'cpus', 'tracking'].includes(state.route.view) || editingOrder())) {
                 if (!refreshingAutomatically) return refreshingGrids;
                 const route = state.route;
                 return refreshingGrids.then(() => {
@@ -472,16 +596,14 @@ export function createTerminal(
                 // Grid-scoped settings results outrank discovery that was already in flight.
                 for (const grid of grids) {
                     const saved = discoveryUpdates.get(grid.key);
-                    if (saved) {
-                        grid.name = saved.name;
-                        grid.isTrackingEnabled = saved.isTracked;
-                    }
+                    if (saved) applyGridSettings(grid, saved);
                 }
                 state.grids = grids;
                 restoreSelectedGrid();
                 state.gridStatus = 'ready';
                 state.gridError = null;
                 notify();
+                if (isArchive(state.route)) return;
                 if (!automatic || (!live.active && !live.reconnecting && !state.refreshing)) await loadItems(automatic);
                 else if (!state.grids.some((grid) => grid.key === state.route.gridKey)) invalidateItems();
                 else if (state.selected) await resourceHistory.refresh(automatic);
@@ -489,8 +611,9 @@ export function createTerminal(
                 await loadCpus(automatic);
                 await loadHistory(reloadDetail);
                 await loadSettings();
+                await loadTrackingCatalog(!automatic);
                 await loadStandingOrders(automatic);
-                if (state.route.view === 'tracking') await resourceHistory.refresh(automatic);
+                await loadTrackingChart(automatic);
                 if (!homeRefresh || state.route.view !== 'home') await pins.refresh(automatic);
             } catch (caught) {
                 const error = caught as ApiFailure;
@@ -510,10 +633,13 @@ export function createTerminal(
                 state.grids = [];
                 state.selectedGridKey = null;
                 state.gridError = error.status || 'NETWORK_ERROR';
+                if (isArchive(state.route)) return;
                 invalidateItems();
                 crafting.block(state.gridError);
                 cpus.block(state.gridError);
                 history.block(state.gridError);
+                trackingCatalog.clear(state.gridError);
+                trackingRelated.clear(state.gridError);
                 settings.block(state.gridError);
                 standingOrders.block(state.gridError);
                 if (state.route.view !== 'home' || status === 'UNAUTHORIZED') pins.block(state.gridError);
@@ -539,7 +665,21 @@ export function createTerminal(
         serverSettings,
         pins,
         standingOrders,
-        resourceHistory,
+        resourceHistory: {
+            ...resourceHistory,
+            range(millis: number) {
+                const route = state.route;
+                if (route.view === 'tracking' && route.itemKey !== null && Number.isSafeInteger(millis) && millis > 0) {
+                    state.route = { ...route, chartRange: millis };
+                    window.history.replaceState(
+                        window.history.state,
+                        '',
+                        trackingHref(route.gridKey, route.itemKey, route.catalog, millis, route.archive, route.until)
+                    );
+                }
+                return resourceHistory.range(millis);
+            }
+        },
         exportPlan: createPlanExporter(icons),
         icons,
         displayIcons(enabled: boolean) {
@@ -549,6 +689,7 @@ export function createTerminal(
             cpus.invalidateIcons();
             crafting.invalidateIcons();
             history.invalidateIcons();
+            if (state.iconPack.available) trackingCatalog.invalidateIcons();
             resourceHistory.invalidateIcons();
             pins.invalidateIcons();
             standingOrders.invalidateIcons();
@@ -558,6 +699,7 @@ export function createTerminal(
             void loadCpus();
             void loadCrafting();
             if (state.route.view === 'history') void loadHistory();
+            if (state.iconPack.available) void loadTrackingCatalog(true);
             void loadStandingOrders();
             void resourceHistory.refresh();
             notify();
@@ -570,6 +712,7 @@ export function createTerminal(
         refresh,
         refreshIconPack,
         route(route: Route) {
+            if (!isAdmin && (isArchive(route) || route.view === 'database')) route = { view: 'missing', gridKey: null };
             if (
                 route.view === 'plan' &&
                 state.route.view === 'plan' &&
@@ -584,6 +727,7 @@ export function createTerminal(
             const related =
                 route.gridKey &&
                 route.gridKey === state.route.gridKey &&
+                isArchive(route) === isArchive(state.route) &&
                 ['items', 'tracking'].includes(route.view) &&
                 ['items', 'tracking'].includes(state.route.view);
             if (related) {
@@ -592,14 +736,33 @@ export function createTerminal(
                 itemRequest?.abort();
                 state.refreshing = false;
             } else invalidateItems();
+            // Selecting a result changes the detail pane only. Keep the matching page and its snapshot.
+            if (
+                !related ||
+                trackingCatalog.state.status !== 'ready' ||
+                catalogAddress(route) !== catalogAddress(state.route)
+            )
+                trackingCatalog.clear();
+            const devices = deviceListAddress(route);
+            const chart = route.view === 'tracking' && route.itemKey !== null;
+            if (
+                !chart &&
+                (!devices || trackingRelated.state.status !== 'ready' || devices !== deviceListAddress(state.route))
+            )
+                trackingRelated.clear();
+            if (related && (!chart || state.route.view !== 'tracking')) resourceHistory.clear();
             state.route = route;
+            void archive.load(route);
+            if (route.view === 'database') void database.load();
+            else database.clear();
             pins.route(route);
-            if (route.view === 'tracking') void resourceHistory.select(route.gridKey, route.itemKey);
-            else if (related) resourceHistory.clear();
             const needsDiscovery =
                 !!route.gridKey &&
+                !isArchive(route) &&
                 (state.gridStatus !== 'ready' || !state.grids.some((grid) => grid.key === route.gridKey));
-            if (route.gridKey) {
+            if (chart && !needsDiscovery) void loadTrackingChart();
+            else if (chart) trackingRelated.clear();
+            if (route.gridKey && !isArchive(route)) {
                 state.selectedGridKey = route.gridKey;
                 if (!needsDiscovery) restoreSelectedGrid();
             }
@@ -616,6 +779,7 @@ export function createTerminal(
                 loadCrafting();
                 loadCpus();
                 loadHistory();
+                void loadTrackingCatalog();
                 loadSettings();
                 loadStandingOrders();
             }
@@ -657,6 +821,10 @@ export function createTerminal(
             crafting.dispose();
             cpus.dispose();
             history.dispose();
+            trackingCatalog.clear();
+            trackingRelated.clear();
+            archive.clear();
+            database.clear();
             resourceHistory.dispose();
             settings.dispose();
             serverSettings.dispose();

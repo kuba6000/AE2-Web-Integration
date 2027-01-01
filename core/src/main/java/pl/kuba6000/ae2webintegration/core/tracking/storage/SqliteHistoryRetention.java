@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore.Table;
 
@@ -221,21 +222,72 @@ final class SqliteHistoryRetention {
         if (expired != null) prune(db, expired, true, maxRowsPerGrid);
     }
 
-    void enforceExistingBudgets(@NotNull Connection db, int maxRowsPerGrid) throws SQLException {
+    void pruneDevices(@NotNull Connection db, long gridId, int limit) throws SQLException {
+        long excess;
+        try (PreparedStatement query = db.prepareStatement("SELECT device_row_count FROM grids WHERE id = ?")) {
+            query.setLong(1, gridId);
+            try (ResultSet row = query.executeQuery()) {
+                row.next();
+                excess = row.getLong(1) - limit;
+            }
+        }
+        if (excess <= 0) return;
+        // The lower bound skips already stripped measurements. Late appends rewind it in the same transaction.
+        try (PreparedStatement oldest = db.prepareStatement("""
+            SELECT m.observed_at, f.id
+            FROM history_measurements m
+            JOIN history_flow f ON f.measurement_id = m.id
+            JOIN history_flow_devices d ON d.flow_id = f.id
+            WHERE m.grid_id = ? AND m.observed_at >= (SELECT device_prune_from FROM grids WHERE id = ?)
+            ORDER BY m.observed_at, f.id LIMIT ?
+            """);
+            PreparedStatement delete = db.prepareStatement("DELETE FROM history_flow_devices WHERE flow_id = ?");
+            PreparedStatement advance = db.prepareStatement("UPDATE grids SET device_prune_from = ? WHERE id = ?")) {
+            oldest.setLong(1, gridId);
+            oldest.setLong(2, gridId);
+            advance.setLong(2, gridId);
+            while (excess > 0) {
+                oldest.setLong(3, Math.min(PRUNE_BATCH_SIZE, excess));
+                long lastFlow = -1;
+                long observedAt = 0;
+                try (ResultSet rows = oldest.executeQuery()) {
+                    while (rows.next()) {
+                        long flow = rows.getLong(2);
+                        if (flow == lastFlow) continue;
+                        observedAt = rows.getLong(1);
+                        lastFlow = flow;
+                        delete.setLong(1, flow);
+                        delete.addBatch();
+                    }
+                }
+                if (lastFlow == -1) throw new SQLException("Inconsistent device history count");
+                // Delete every device on the boundary flow, even if only one row exceeded the cap.
+                for (int removed : delete.executeBatch()) excess -= removed;
+                delete.clearBatch();
+                advance.setLong(1, observedAt);
+                advance.executeUpdate();
+            }
+        }
+    }
+
+    void enforceExistingBudgets(@NotNull Connection db, @NotNull ConfigSettings.ResourceHistory policy)
+        throws SQLException {
         while (true) {
             Long overBudget = null;
             try (PreparedStatement query = db.prepareStatement("""
                 SELECT id
                 FROM grids
-                WHERE row_count > ? LIMIT 1
+                WHERE row_count > ? OR device_row_count > ? LIMIT 1
                 """)) {
-                query.setInt(1, maxRowsPerGrid);
+                query.setInt(1, policy.historyMaxRowsPerGrid);
+                query.setInt(2, policy.deviceHistoryMaxRowsPerGrid);
                 try (ResultSet rows = query.executeQuery()) {
                     if (rows.next()) overBudget = rows.getLong(1);
                 }
             }
             if (overBudget == null) return;
-            prune(db, overBudget, false, maxRowsPerGrid);
+            prune(db, overBudget, false, policy.historyMaxRowsPerGrid);
+            pruneDevices(db, overBudget, policy.deviceHistoryMaxRowsPerGrid);
         }
     }
 }

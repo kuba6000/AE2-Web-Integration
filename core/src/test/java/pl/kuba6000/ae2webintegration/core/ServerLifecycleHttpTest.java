@@ -1870,6 +1870,16 @@ class ServerLifecycleHttpTest {
     }
 
     @Test
+    void adminReadsRequireAuthenticationAndAnActiveWorld() throws Exception {
+        startApi();
+        String token = login();
+        for (String endpoint : new String[] { "/api/admin/archive", "/api/admin/database" }) {
+            assertEquals(HTTP_UNAUTHORIZED, get(endpoint, null).status());
+            assertEquals(503, get(endpoint, token).status());
+        }
+    }
+
+    @Test
     void apiRoutingRejectsUnknownPathsAndUnsupportedMethods() throws Exception {
         startApi();
         for (String path : new String[] { "/api/grids/extra", "/api/gridsXYZ", "/api/openapi.json" }) {

@@ -16,7 +16,6 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
-import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
 import pl.kuba6000.ae2webintegration.core.http.ErrorResponse;
@@ -62,7 +61,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingServic
  * @responseExample 503 {"status":"SERVER_STOPPING","data":null}
  */
 @Endpoint(method = HttpMethod.GET, path = "/api/grids/{gridKey}/resource-history")
-public final class GetResourceHistory extends IAsyncRequest {
+public final class GetResourceHistory extends HistoryRequest {
 
     private static final int DEFAULT_QUERY_LIMIT = 200;
     private static final int MAX_QUERY_LIMIT = 10000;
@@ -74,6 +73,9 @@ public final class GetResourceHistory extends IAsyncRequest {
     /** Earliest observation time in Unix epoch milliseconds, inclusive; defaults to zero. */
     @QueryParam("from")
     long from;
+    /** Latest observation time in Unix epoch milliseconds, inclusive; omit for an open-ended history. */
+    @QueryParam("until")
+    long until = Long.MAX_VALUE;
     /**
      * Maximum number of newest matching points, from 1 to 10000; defaults to 200. One extra boundary GAP may be
      * returned.
@@ -132,7 +134,7 @@ public final class GetResourceHistory extends IAsyncRequest {
 
     @Override
     public void handle() {
-        if (from < 0 || limit < 1 || limit > MAX_QUERY_LIMIT) {
+        if (from < 0 || until < from || limit < 1 || limit > MAX_QUERY_LIMIT) {
             deny(ApiStatus.BAD_PARAM);
             return;
         }
@@ -142,7 +144,7 @@ public final class GetResourceHistory extends IAsyncRequest {
             return;
         }
         try {
-            StorageHistory history = service.history(gridKey, itemKey, from, limit);
+            StorageHistory history = service.history(gridKey, itemKey, from, until, limit);
             IconPack pack = icons ? CoreEngine.getIconPack() : null;
             IconMappings mappings = pack == null ? null : new IconMappings(pack);
             Map<StableKey, IconMappings.Reference> references = iconReferences(history, mappings);

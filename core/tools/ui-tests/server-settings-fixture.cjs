@@ -11,7 +11,8 @@ const settings = () => ({
         stockSampleIntervalSeconds: { min: 60, max: 900, defaultValue: 300 },
         flowFlushIntervalSeconds: { min: 60, max: 900, defaultValue: 60 },
         historyRetentionDays: { min: 1, max: 15, defaultValue: 7 },
-        historyMaxRowsPerGrid: 250000
+        historyMaxRowsPerGrid: 250000,
+        deviceHistoryMaxRowsPerGrid: 1000000
     },
     craftingHistory: { historyRetentionDays: { min: 1, max: 15, defaultValue: 7 }, historyMaxJobsPerGrid: 1000 },
     resourceTracking: {

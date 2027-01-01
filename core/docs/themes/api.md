@@ -202,6 +202,25 @@ counts. Pinning does not enable tracking.
 The application owns request cancellation, bounded history reads and automatic refresh; themes
 choose the presentation and must preserve the distinction between missing measurements and zero.
 
+### Tracking and Archive
+
+On a Tracking route, a null `itemKey` opens a catalog. Read the page from `state.trackingCatalog`.
+The route selects resources or devices, search text, resource type, sort order, activity period,
+optional device or resource scope, end time (`until`) and page cursor (`after`). Keep `until` when
+paging or selecting another result. When a cursor expires, the application returns to the first
+page with the same filters and displays a warning.
+
+A non-null `itemKey` opens `state.resourceHistory` for the whole network. Use `state.trackingRelated`
+for the resource's known initiators or the parent device list when browsing a single device.
+The chart period can differ from the catalog period. A fixed end time applies to both. On a live
+network, offer a way to clear the end time and cursor together.
+
+Only administrators and trusted local sessions can browse `#/archive`. Read the network page from
+`state.archive.rows`, the storage limits from `state.archive.limits` and the link back to the index
+from `state.archive.returnHref`. The Tracking and History routes under `#/archive/{gridKey}/` have
+`route.archive` set. These are read-only views of persisted data and can include offline networks.
+Keep archive navigation separate from live settings, pinning and terminal actions.
+
 ## Optional helpers
 
 Available through `context.helpers`:

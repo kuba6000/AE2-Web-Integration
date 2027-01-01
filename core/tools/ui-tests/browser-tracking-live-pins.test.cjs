@@ -12,6 +12,7 @@ const {
     clickTab,
     settleFrames,
     settleResponse,
+    trackingTotal,
     poll,
     serverState,
     atlasFixture
@@ -43,13 +44,13 @@ test('history GAPs retain partial counters while stock recovers to zero', async 
     await page.goto(`${base}#/grids/${gridA}/tracking/iron`);
     await page.locator('.tracking-view canvas').waitFor();
     await page.evaluate(() => document.fonts.ready);
-    const totals = await page.locator('.tracking-view .tracking-count-full').allTextContents();
+    assert.equal(await trackingTotal(page, 'Final stock'), '0');
     assert.equal(
-        totals[0].replace(/,/g, ''),
+        await trackingTotal(page, 'Total inflow'),
         '9223372036854775810',
         'Measured partial counters remain included without rounding'
     );
-    assert.equal(totals[1].replace(/,/g, ''), '13');
+    assert.equal(await trackingTotal(page, 'Total outflow'), '13');
     const area = page.locator('.tracking-view .u-over');
     await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
     let bounds = await area.boundingBox();
@@ -118,7 +119,9 @@ test('sparse stock remains held between real measurements and Net keeps exact in
     await page.mouse.move(bounds.x + bounds.width * 0.52, bounds.y + 40);
     await page.mouse.up();
     for (const style of ['pixel', 'smooth']) {
-        await page.locator('.tracking-view select').nth(1).selectOption(style);
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption(style);
+        await page.locator('.tracking-chart-details summary').click();
         bounds = await area.boundingBox();
         for (const [position, net, stored] of [
             [0.45, '3', '20'],
@@ -190,7 +193,9 @@ test('Net rendering leaves unobserved periods blank in pixel and smooth modes', 
     for (const name of ['Input', 'Output'])
         await page.locator('.tracking-view .u-legend tr').filter({ hasText: name }).locator('th').click();
     for (const mode of ['pixel', 'smooth']) {
-        await page.locator('.tracking-view select').nth(1).selectOption(mode);
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption(mode);
+        await page.locator('.tracking-chart-details summary').click();
         const raster = await page.locator('.tracking-view .uplot').evaluate((root) => {
             const canvas = root.querySelector('canvas');
             const box = canvas.getBoundingClientRect();
@@ -427,7 +432,9 @@ for (const touch of [false, true]) {
         await choose(0.747);
         await page.mouse.move(1, 1);
         assert.equal(await input.innerText(), '222', 'A new click moves the pinned timestamp');
-        await page.locator('.tracking-view select').nth(1).selectOption('smooth');
+        await page.locator('.tracking-chart-details summary').click();
+        await page.getByRole('combobox', { name: 'Line style' }).selectOption('smooth');
+        await page.locator('.tracking-chart-details summary').click();
         assert.equal(await input.innerText(), '222', 'Changing rendering style preserves the pinned timestamp');
         await page.locator('#refresh').click();
         await page.waitForFunction(() => document.querySelector('#refresh')?.getAttribute('aria-busy') === 'false');
@@ -453,10 +460,8 @@ for (const touch of [false, true]) {
         await page.keyboard.press('Escape');
         await page.mouse.move(1, 1);
         assert.equal(await input.innerText(), '—');
-        await choose(0.247);
-        await page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' }).click();
-        await page.mouse.move(1, 1);
-        assert.equal(await input.innerText(), '—', 'Reset zoom also clears the pinned timestamp');
+        const reset = page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' });
+        assert.equal(await reset.count(), 0);
         await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
         bounds = await area.boundingBox();
         await choose(0.747);
@@ -490,7 +495,12 @@ for (const touch of [false, true]) {
             await page.mouse.dblclick(bounds.x + bounds.width * 0.5, bounds.y + 40);
             await page.mouse.move(1, 1);
             assert.equal(await input.innerText(), '—');
-        } else await page.locator('.tracking-view').getByRole('button', { name: 'Reset zoom' }).click();
+        } else {
+            await reset.click();
+            await page.mouse.move(1, 1);
+            assert.equal(await input.innerText(), '—', 'Reset zoom also clears the pinned timestamp');
+        }
+        assert.equal(await reset.count(), 0);
         await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
         bounds = await area.boundingBox();
         await choose(0.747);
@@ -1229,7 +1239,7 @@ test('header confirms live events and manual resync waits for a new stream befor
     await dot.waitFor({ state: 'visible' });
     options.itemStreams.at(-1).end();
     await dot.waitFor({ state: 'hidden' });
-    await page.locator('a[data-view="web-settings"]').click();
+    await clickTab(page, 'Web settings');
     assert.equal(await dot.isVisible(), false);
     await page.locator('#auto-refresh').uncheck();
     await page.locator('#terminal-link').click();
@@ -1330,11 +1340,12 @@ test('terminal applies compact updates, fetches a fresh snapshot on reconnect an
     options.liveView = { generation: '9223372036854775000', revision: '5' };
     options.itemsA = [{ ...iron, displayName: 'Reset snapshot iron' }];
     options.itemStreams[0].write('event: invalidate\ndata: {}\n\n');
-    await page.getByText('Reset snapshot iron', { exact: true }).waitFor();
+    const resetItem = page.locator('#items').getByText('Reset snapshot iron', { exact: true });
+    await resetItem.waitFor();
     await page.goto(`${base}#/web-settings`);
     await page.locator('#auto-refresh').uncheck();
     await page.goto(`${base}#/grids/${gridA}/items`);
-    await page.getByText('Reset snapshot iron', { exact: true }).waitFor();
+    await resetItem.waitFor();
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(options.itemStreams.length, 0);
 });
@@ -2263,7 +2274,7 @@ test('leaving the live CPU detail closes its stream and returning opens a new on
     await page.locator('#refresh .live-icon').waitFor();
     await serverState(() => options.cpuStreams.length, 1);
     assert.equal(detailReads().length, 2);
-    await page.locator('a[data-view="web-settings"]').click();
+    await clickTab(page, 'Web settings');
     await serverState(() => options.cpuStreams.length, 0);
 });
 

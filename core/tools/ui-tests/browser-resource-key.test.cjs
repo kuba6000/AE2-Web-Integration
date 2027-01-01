@@ -14,12 +14,13 @@ test('resource details and tracking expose the exact key without retaining it fo
     await page.locator('#details').getByRole('heading', { name: 'Iron Ingot', exact: true }).waitFor();
     assert.equal(await page.locator('#details').getByText(key, { exact: true }).isVisible(), true);
     await page.goto(`${base}#/grids/${gridA}/tracking/${key}`);
-    await page.locator('.tracking-view').waitFor();
+    await page.locator('.tracking-chart-details summary').click();
     assert.equal(await page.locator('.tracking-view code').getByText(key, { exact: true }).isVisible(), true);
+    await page.locator('.tracking-chart-details summary').click();
     await page.goto(`${base}#/web-settings`);
     await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('pl');
     await page.goto(`${base}#/grids/${gridA}/tracking/${key}`);
-    await page.locator('.tracking-view').waitFor();
+    await page.locator('.tracking-chart-details summary').click();
     assert.equal(await page.locator('.tracking-view code').getByText(key, { exact: true }).isVisible(), true);
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page.getByRole('button', { name: /Certus Quartz/ }).click();

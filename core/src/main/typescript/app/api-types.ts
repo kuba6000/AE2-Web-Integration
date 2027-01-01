@@ -36,6 +36,10 @@ export type ResourceDescription = {
     componentCount: number;
     damage: number;
 };
+export type HistoricalResource = Omit<ResourceDescription, 'icon' | 'itemKey'> & {
+    itemKey: string;
+    icon?: IconReference | null;
+};
 export type ResourceStack = ResourceDescription & {
     quantity: number;
 };
@@ -83,12 +87,54 @@ export type LiveDelta<Row, Update> = {
 };
 export type StoredResourceUpdate = { itemKey: string; quantity: number; craftable: boolean };
 export type TerminalDelta = LiveDelta<StoredResource, StoredResourceUpdate> & { recent?: RecentTracking };
+export type DatabaseStatistics = {
+    path: string | null;
+    sqliteVersion: string;
+    schemaVersion: number;
+    databaseBytes: number;
+    freeBytes: number;
+    walBytes: number | null;
+    tables: { name: string; rows: number; dataBytes: number | null; indexBytes: number | null }[];
+};
+
+export type ArchivedGrid = {
+    key: string;
+    name: string;
+    firstObserved: number | null;
+    lastObserved: number | null;
+    lastCrafted: number | null;
+    rowCount: number;
+    deviceRowCount: number;
+    craftingCount: number;
+    retentionDays: number;
+    craftingRetentionDays: number;
+    resourceMatch: boolean;
+};
+export type ArchiveLimits = {
+    historyMaxRowsPerGrid: number;
+    deviceHistoryMaxRowsPerGrid: number;
+    historyMaxJobsPerGrid: number;
+};
+export type Unattributed = {
+    input?: string | null;
+    output?: string | null;
+    inputOperations: string;
+    outputOperations: string;
+};
 export type ResourceResponse<T> = {
+    limits?: ArchiveLimits;
     data: T;
     icons: IconMetadata | null;
     view?: TerminalView;
     subscription?: string;
     recent?: RecentTracking;
+    nextAfter?: string | null;
+    lastObservedAt?: Record<string, number>;
+    activity?: Record<string, ActivityTotals>;
+    stock?: Record<string, StockObservation>;
+    windowEnd?: number;
+    unattributed?: Unattributed;
+    hasDeviceHistory?: boolean;
     nextBefore?: string | null;
     groups?: HomePinGroup[];
 };
@@ -111,6 +157,9 @@ export type Grid = {
     owner: string;
     isOwned: boolean;
     isTrackingEnabled: boolean;
+    isStorageTracked: boolean;
+    isFlowTracked: boolean;
+    deviceFlowTracked: boolean;
     accessSources: AccessSources;
 };
 export type GridSettings = {
@@ -118,6 +167,7 @@ export type GridSettings = {
     trackMachineCrafting: boolean;
     isStorageTracked: boolean;
     isFlowTracked: boolean;
+    deviceFlowTracked: boolean;
     standingOrdersEnabled: boolean;
     stockSampleIntervalSeconds: number;
     flowFlushIntervalSeconds: number;
@@ -128,7 +178,10 @@ export type GridSettings = {
 export type ResourceHistorySetting = 'stockSampleIntervalSeconds' | 'flowFlushIntervalSeconds' | 'historyRetentionDays';
 export type HistorySetting = ResourceHistorySetting | 'craftingHistoryRetentionDays';
 export type SettingRange = { min: number; max: number; defaultValue: number };
-export type GridSettingsLimits = Record<ResourceHistorySetting, SettingRange> & { historyMaxRowsPerGrid: number };
+export type GridSettingsLimits = Record<ResourceHistorySetting, SettingRange> & {
+    historyMaxRowsPerGrid: number;
+    deviceHistoryMaxRowsPerGrid: number;
+};
 export type CraftingHistoryLimits = { historyRetentionDays: SettingRange; historyMaxJobsPerGrid: number };
 export type GridSettingsResponse = GridSettings & {
     limits: GridSettingsLimits;
@@ -235,16 +288,34 @@ export type CraftingHistory = {
 };
 
 /** Tracking counters use decimal strings so long values are never rounded by JSON parsing. */
-export type ResourceHistoryPoint = {
+export type TrackingDevice = {
+    deviceId: string;
+    dimension: string;
+    x: number;
+    y: number;
+    z: number;
+    side: 'NONE' | 'DOWN' | 'UP' | 'NORTH' | 'SOUTH' | 'WEST' | 'EAST';
+    type: string;
+    name: string | null;
+    inputOperations: string;
+    outputOperations: string;
+    input: string | null;
+    output: string | null;
+};
+
+export type ActivityTotals = {
+    input: string;
+    output: string;
+    inputOperations: string;
+    outputOperations: string;
+};
+export type StockObservation = { quantity: string; observedAt: number; change?: string | null };
+export type ResourceHistoryPoint = ActivityTotals & {
     flowFrom: number | null;
     observedAt: number;
     generation: string;
     kind: 'STOCK' | 'FLOW' | 'OBSERVATION' | 'FLOW_OBSERVATION' | 'GAP';
     resource: (ResourceDescription & { quantity: string }) | null;
-    input: string;
-    output: string;
-    inputOperations: string;
-    outputOperations: string;
 };
 export type ResourceHistory = {
     baseline: ResourceHistoryPoint | null;

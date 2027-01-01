@@ -1,3 +1,6 @@
+import type { DatabaseState } from './database.js';
+import type { ArchiveState } from './archive.js';
+import type { TrackingCatalogState } from './tracking-catalog.js';
 import type { PinsState } from './pins.js';
 import type { StandingOrdersState } from './standing-orders.js';
 import type { DraftChange } from './standing-order-model.js';
@@ -66,6 +69,10 @@ export type ThemeState = ReadonlyData<{
     crafting: CraftingState;
     cpus: CpuState;
     history: HistoryState;
+    trackingCatalog: TrackingCatalogState;
+    trackingRelated: TrackingCatalogState;
+    archive: ArchiveState;
+    database: DatabaseState;
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;

@@ -71,6 +71,7 @@ export function createGridSettings(
         trackMachineCrafting: false,
         isStorageTracked: false,
         isFlowTracked: false,
+        deviceFlowTracked: false,
         standingOrdersEnabled: false,
         stockSampleIntervalSeconds: 0,
         flowFlushIntervalSeconds: 0,
@@ -83,6 +84,7 @@ export function createGridSettings(
         trackMachineCrafting: false,
         isStorageTracked: false,
         isFlowTracked: false,
+        deviceFlowTracked: false,
         standingOrdersEnabled: false,
         stockSampleIntervalSeconds: false,
         flowFlushIntervalSeconds: false,
@@ -162,6 +164,7 @@ export function createGridSettings(
                               !!previous?.uncertain && previous.desired.trackMachineCrafting !== undefined,
                           isStorageTracked: !!previous?.uncertain && previous.desired.isStorageTracked !== undefined,
                           isFlowTracked: !!previous?.uncertain && previous.desired.isFlowTracked !== undefined,
+                          deviceFlowTracked: !!previous?.uncertain && previous.desired.deviceFlowTracked !== undefined,
                           standingOrdersEnabled:
                               !!previous?.uncertain && previous.desired.standingOrdersEnabled !== undefined,
                           stockSampleIntervalSeconds:
@@ -198,6 +201,7 @@ export function createGridSettings(
                 if (!state.edited.trackMachineCrafting) state.draft.trackMachineCrafting = data.trackMachineCrafting;
                 if (!state.edited.isStorageTracked) state.draft.isStorageTracked = data.isStorageTracked;
                 if (!state.edited.isFlowTracked) state.draft.isFlowTracked = data.isFlowTracked;
+                if (!state.edited.deviceFlowTracked) state.draft.deviceFlowTracked = data.deviceFlowTracked;
                 if (!state.edited.standingOrdersEnabled) state.draft.standingOrdersEnabled = data.standingOrdersEnabled;
                 for (const field of historySettingFields) if (!state.edited[field]) state.draft[field] = data[field];
                 state.sources = sourcesForRoute;
@@ -264,6 +268,11 @@ export function createGridSettings(
                 desired.isStorageTracked = state.draft.isStorageTracked;
             if (state.draft.isFlowTracked !== state.current.isFlowTracked || uncertain?.isFlowTracked !== undefined)
                 desired.isFlowTracked = state.draft.isFlowTracked;
+            if (
+                state.draft.deviceFlowTracked !== state.current.deviceFlowTracked ||
+                uncertain?.deviceFlowTracked !== undefined
+            )
+                desired.deviceFlowTracked = state.draft.deviceFlowTracked;
             if (
                 state.draft.standingOrdersEnabled !== state.current.standingOrdersEnabled ||
                 uncertain?.standingOrdersEnabled !== undefined
@@ -334,6 +343,7 @@ export function createGridSettings(
                     if (operation.desired.trackMachineCrafting !== undefined) state.edited.trackMachineCrafting = true;
                     if (operation.desired.isStorageTracked !== undefined) state.edited.isStorageTracked = true;
                     if (operation.desired.isFlowTracked !== undefined) state.edited.isFlowTracked = true;
+                    if (operation.desired.deviceFlowTracked !== undefined) state.edited.deviceFlowTracked = true;
                     if (operation.desired.standingOrdersEnabled !== undefined)
                         state.edited.standingOrdersEnabled = true;
                     for (const field of historySettingFields)

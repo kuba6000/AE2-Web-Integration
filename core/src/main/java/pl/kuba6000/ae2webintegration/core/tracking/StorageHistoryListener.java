@@ -11,6 +11,7 @@ import pl.kuba6000.ae2webintegration.core.terminal.TerminalRegistry;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener.Interest;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentResourceActivity;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.RecentTrackingService;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageObservation;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingService;
 
@@ -62,7 +63,8 @@ final class StorageHistoryListener {
         nextRecentPublication = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
     }
 
-    void observed(StorageObservation observation, Interest stockRead, boolean active, TerminalRegistry terminals) {
+    void observed(StorageObservation observation, Interest stockRead, boolean active, TerminalRegistry terminals,
+        StorageCapture capture) {
         if (!stock && !flow) return;
         long nowMillis = observation.observedAt();
         boolean stockSample = stock && stockRead == Interest.PERIODIC && observation.stockObserved();
@@ -72,7 +74,14 @@ final class StorageHistoryListener {
         if (stockSample || flowSample) recent.submit(key, generation, observation, stockSample, flowSample);
         if (stockSample || flowFlush) {
             StorageObservation history = flowFlush ? flushHistory(observation, stockSample) : observation;
-            service.submit(key, generation, history, stockSample, flowFlush, flowFrom);
+            service.submit(
+                key,
+                generation,
+                history,
+                stockSample,
+                flowFlush,
+                flowFrom,
+                flowFlush ? capture.detachDevices() : null);
             if (flowFlush) flowFrom = nowMillis;
         }
         if (flowSample) nextFlowSample = nowMillis + RecentResourceActivity.BUCKET_MILLIS;
@@ -81,9 +90,10 @@ final class StorageHistoryListener {
         else if (nowMillis >= nextRecentPublication || terminals.recent(key) == null) publishRecent(nowMillis);
     }
 
-    void flushOnDetach(StorageObservation observation) {
+    void flushOnDetach(StorageObservation observation, StorageCapture capture) {
         accumulateFlow(observation);
-        service.submit(key, generation, flushHistory(observation, false), false, true, flowFrom);
+        service
+            .submit(key, generation, flushHistory(observation, false), false, true, flowFrom, capture.detachDevices());
     }
 
     void retire() {

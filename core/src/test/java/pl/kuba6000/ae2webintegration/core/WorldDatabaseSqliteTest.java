@@ -27,6 +27,59 @@ class WorldDatabaseSqliteTest {
     Path directory;
 
     @Test
+    void databaseSizeBreakdownDependsOnDbstatAndNeverLeaksTheServerPath() throws Exception {
+        Path file = directory.resolve("my save/ae2webintegration/grids.sqlite");
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            database.open();
+            boolean sizes = database.read(db -> {
+                try (Statement sql = db.createStatement();
+                    ResultSet result = sql.executeQuery("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')")) {
+                    return result.next() && result.getBoolean(1);
+                }
+            });
+            var stats = database.statistics(directory);
+            assertEquals("my save/ae2webintegration/grids.sqlite", stats.path());
+            assertNull(
+                database.statistics(directory.resolve("other"))
+                    .path());
+            assertEquals(
+                Files.size(file.resolveSibling("grids.sqlite-wal")),
+                stats.walBytes()
+                    .longValue());
+            var tables = stats.tables();
+            var schema = tables.stream()
+                .filter(
+                    row -> row.name()
+                        .equals("world_schema"))
+                .findFirst()
+                .get();
+            var deviceFlows = tables.stream()
+                .filter(
+                    row -> row.name()
+                        .equals("history_flow_devices"))
+                .findFirst()
+                .get();
+            assertEquals(1, schema.rows());
+            assertEquals(0, deviceFlows.rows());
+            for (var row : tables) {
+                assertFalse(
+                    row.name()
+                        .startsWith("sqlite_"));
+                assertEquals(sizes, row.dataBytes() != null);
+                assertEquals(sizes, row.indexBytes() != null);
+            }
+            if (sizes) {
+                assertEquals(
+                    0L,
+                    schema.indexBytes()
+                        .longValue());
+                assertTrue(deviceFlows.dataBytes() > 0);
+                assertTrue(deviceFlows.indexBytes() > 0);
+            }
+        }
+    }
+
+    @Test
     void anUnsupported64BitSchemaVersionCannotNarrowToTheSupportedVersion() throws Exception {
         Path file = directory.resolve("large-version.sqlite");
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {

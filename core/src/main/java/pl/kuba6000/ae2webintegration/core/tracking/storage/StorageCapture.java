@@ -18,6 +18,7 @@ import org.jetbrains.annotations.Nullable;
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -32,6 +33,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
+    private final DeviceFlowCapture deviceFlow;
     private final WeakReference<IAEGrid> grid;
     private final Map<StableKey, Entry> resources = new HashMap<>();
     private final List<Entry> pending = new ArrayList<>();
@@ -52,6 +54,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled) {
         this.grid = new WeakReference<>(grid);
+        deviceFlow = new DeviceFlowCapture(this.grid);
         this.flowEnabled = flowEnabled;
         if (maxResources < 1) throw new IllegalArgumentException("Resource limit must be positive");
         this.maxResources = maxResources;
@@ -98,6 +101,8 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        deviceFlow.setEnabled(false);
+        deviceFlow.detach();
         resources.clear();
         pending.clear();
         flowPending.clear();
@@ -156,6 +161,10 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     /** Called only for a completed real operation; rejected and simulated operations add nothing. */
     public void recordFlow(@NotNull IAEKey resource, long input, long output) {
+        recordFlow(resource, input, output, null);
+    }
+
+    public void recordFlow(@NotNull IAEKey resource, long input, long output, @Nullable IAEActionSource source) {
         if (input < 0 || output < 0) throw new IllegalArgumentException("Flow must be nonnegative");
         if (closed || input == 0 && output == 0 || !flowEnabled && stockDemand != StockDemand.LIVE) return;
         Entry entry = tryAdmit(resource);
@@ -169,11 +178,24 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             entry.output = add(entry, entry.output, output);
             entry.inputOperations = add(entry, entry.inputOperations, input > 0 ? 1 : 0);
             entry.outputOperations = add(entry, entry.outputOperations, output > 0 ? 1 : 0);
+            deviceFlow.record(entry.key, input, output, source, maxResources);
         }
         if (stockDemand == StockDemand.LIVE) {
             dirty(entry);
             entry.hasAbsolute = false;
         }
+    }
+
+    /** Stop resolving initiators immediately, but retain accepted detail until the durable interval ends. */
+    public void setDeviceFlowTracked(boolean enabled) {
+        if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
+        if (flowEnabled && !closed) deviceFlow.setEnabled(enabled);
+    }
+
+    /** The metadata cache spans only a recent drain. Counters survive until the durable Flow write. */
+    public @Nullable DeviceFlows detachDevices() {
+        if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
+        return deviceFlow.detach();
     }
 
     public void markChanged(@NotNull IAEKey resource) {
@@ -418,6 +440,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             index++;
         }
         flowPending.clear();
+        deviceFlow.endSample();
         return flows;
     }
 
@@ -501,6 +524,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private void discard(Entry entry) {
+        deviceFlow.discard(entry.key);
         resources.remove(entry.key);
         AE2Controller.itemIdentities.release(this, entry.key);
         pending.remove(entry);

@@ -194,6 +194,11 @@ public final class ConfigSettings {
             "Approximate rows: days * 86400 * (active flow resources / flow seconds + changed stock resources / stock seconds), plus coverage and initial samples.",
             "Example: 100 active flow resources each minute for 7 days produce 1008000 FLOW rows before stock and coverage." })
         public int historyMaxRowsPerGrid = 250000;
+
+        /** Maximum device flow records per network, independent of the stock and flow record limit. */
+        @Path("device_history_max_rows_per_grid")
+        @Comment("Maximum device flow records per network. Lowering this limit may delete older device history.")
+        public int deviceHistoryMaxRowsPerGrid = 1000000;
     }
 
     /** Administrator bounds and defaults for each network's completed crafting history. */
@@ -312,6 +317,8 @@ public final class ConfigSettings {
         resourceHistory.historyRetentionDays.validate();
         if (resourceHistory.historyMaxRowsPerGrid < 1)
             throw new IllegalArgumentException("History record cap must be positive");
+        if (resourceHistory.deviceHistoryMaxRowsPerGrid < 1)
+            throw new IllegalArgumentException("Device history record cap must be positive");
         if (general.port < 1 || general.port > 65535)
             throw new IllegalArgumentException("general.port must be between 1 and 65535");
         if (general.maxRequestsBeforeLoggedInPerMinute < 1 || general.maxRequestsBeforeLoggedInPerMinute > 1000) {

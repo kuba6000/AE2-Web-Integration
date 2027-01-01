@@ -14,6 +14,7 @@ import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
  * @param trackMachineCrafting         whether new machine-requested jobs are recorded when crafting tracking is enabled
  * @param isStorageTracked             whether stored resource quantities are sampled
  * @param isFlowTracked                whether resource input and output are recorded
+ * @param deviceFlowTracked            whether to record initiating devices when flow tracking is enabled
  * @param standingOrdersEnabled        whether this network's standing orders may run; the server-wide setting still
  *                                     applies
  * @param name                         custom network name; empty when unnamed
@@ -27,9 +28,10 @@ import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
  */
 @Desugar
 public record GridSettingsView(boolean isTracked, boolean trackMachineCrafting, boolean isStorageTracked,
-    boolean isFlowTracked, boolean standingOrdersEnabled, @NotNull String name, int stockSampleIntervalSeconds,
-    int flowFlushIntervalSeconds, int historyRetentionDays, int craftingHistoryRetentionDays,
-    @NotNull ConfigSettings.ResourceHistory limits, @NotNull ConfigSettings.CraftingHistory craftingLimits) {
+    boolean isFlowTracked, boolean deviceFlowTracked, boolean standingOrdersEnabled, @NotNull String name,
+    int stockSampleIntervalSeconds, int flowFlushIntervalSeconds, int historyRetentionDays,
+    int craftingHistoryRetentionDays, @NotNull ConfigSettings.ResourceHistory limits,
+    @NotNull ConfigSettings.CraftingHistory craftingLimits) {
 
     public static @NotNull GridSettingsView from(@NotNull GridSettingsData settings,
         @NotNull ConfigSettings.ResourceHistory limits, @NotNull ConfigSettings.CraftingHistory craftingLimits) {
@@ -38,6 +40,7 @@ public record GridSettingsView(boolean isTracked, boolean trackMachineCrafting, 
             settings.isTrackMachineCrafting(),
             settings.isStorageTracked(),
             settings.isFlowTracked(),
+            settings.isDeviceFlowTracked(),
             settings.isStandingOrdersEnabled(),
             settings.getName(),
             settings.getStockSampleIntervalSeconds(),

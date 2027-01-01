@@ -85,14 +85,21 @@ export function createHistory(api: Api, changed: () => void, iconsEnabled: () =>
                         current.gridKey,
                         current.entryId,
                         request.signal,
-                        iconsEnabled()
+                        iconsEnabled(),
+                        current.archive
                     );
                     if (version !== generation) return;
                     state.detail = data.data;
                     state.icons = data.icons;
                     detailIconsStale = false;
                 } else {
-                    const data = await api.history(current.gridKey, request.signal, iconsEnabled(), target);
+                    const data = await api.history(
+                        current.gridKey,
+                        request.signal,
+                        iconsEnabled(),
+                        target,
+                        current.archive
+                    );
                     if (version !== generation) return;
                     if (direction > 0) previous.push(before);
                     if (direction < 0) previous.pop();

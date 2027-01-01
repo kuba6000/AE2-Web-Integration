@@ -109,6 +109,7 @@ public final class WorldGridStore {
                     value.setStandingOrdersEnabled(rows.getBoolean("standing_orders_enabled"));
                     value.setStorageTracked(rows.getBoolean("stock_tracked"));
                     value.setFlowTracked(rows.getBoolean("flow_tracked"));
+                    value.setDeviceFlowTracked(rows.getBoolean("device_flow_tracked"));
                     value.setStockSampleIntervalSeconds(rows.getInt("stock_seconds"));
                     value.setFlowFlushIntervalSeconds(rows.getInt("flow_seconds"));
                     value.setHistoryRetentionDays(rows.getInt("retention_days"));
@@ -197,9 +198,9 @@ public final class WorldGridStore {
             INSERT INTO grids (
                 grid_key, row_count, deleted_until, first_observed, retention_days,
                 name, crafting_tracked, stock_tracked, flow_tracked, stock_seconds, flow_seconds,
-                machine_crafting_tracked, crafting_retention_days, standing_orders_enabled
+                machine_crafting_tracked, crafting_retention_days, standing_orders_enabled, device_flow_tracked
             )
-            VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(grid_key) DO NOTHING
             """)) {
             update.setString(1, key.toString());
@@ -215,6 +216,7 @@ public final class WorldGridStore {
             update.setBoolean(11, settings.isTrackMachineCrafting());
             update.setInt(12, settings.getCraftingHistoryRetentionDays());
             update.setBoolean(13, settings.isStandingOrdersEnabled());
+            update.setBoolean(14, settings.isDeviceFlowTracked());
             update.executeUpdate();
         }
         try (PreparedStatement update = db.prepareStatement(
@@ -222,7 +224,7 @@ public final class WorldGridStore {
                 UPDATE grids
                 SET name = ?, crafting_tracked = ?, stock_tracked = ?, flow_tracked = ?,
                     stock_seconds = ?, flow_seconds = ?, retention_days = ?, machine_crafting_tracked = ?, crafting_retention_days = ?,
-                    standing_orders_enabled = ?
+                    standing_orders_enabled = ?, device_flow_tracked = ?
                 WHERE grid_key = ?
                 """)) {
             update.setString(1, settings.getName());
@@ -235,7 +237,8 @@ public final class WorldGridStore {
             update.setBoolean(8, settings.isTrackMachineCrafting());
             update.setInt(9, settings.getCraftingHistoryRetentionDays());
             update.setBoolean(10, settings.isStandingOrdersEnabled());
-            update.setString(11, key.toString());
+            update.setBoolean(11, settings.isDeviceFlowTracked());
+            update.setString(12, key.toString());
             update.executeUpdate();
         }
         try (PreparedStatement query = db.prepareStatement("SELECT id FROM grids WHERE grid_key = ?")) {

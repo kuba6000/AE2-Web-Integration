@@ -17,6 +17,7 @@ export type ServerConfiguration = {
         flowFlushIntervalSeconds: SettingRange;
         historyRetentionDays: SettingRange;
         historyMaxRowsPerGrid: number;
+        deviceHistoryMaxRowsPerGrid: number;
     };
     craftingHistory: { historyRetentionDays: SettingRange; historyMaxJobsPerGrid: number };
     resourceTracking: {

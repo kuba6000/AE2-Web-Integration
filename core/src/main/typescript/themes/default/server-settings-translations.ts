@@ -60,6 +60,9 @@ export const serverSettingsTranslations = {
         serverRecordCap: 'Maximum history records per network',
         serverRecordCapHelp:
             'Estimated flow records: days × 86400 × active resources ÷ flow interval in seconds. Stock samples and other history records also count toward the limit. Lowering it may delete older history.',
+        serverDeviceRecordCap: 'Maximum device flow records per network',
+        serverDeviceRecordCapHelp:
+            'This limit applies separately to device history. Lowering it may delete older device records.',
         serverCraftingHistory: 'Crafting history',
         serverCraftingHistoryHelp:
             'Completed and cancelled jobs. The cap removes oldest jobs in full and may shorten retention.',
@@ -146,6 +149,9 @@ export const serverSettingsTranslations = {
         serverRecordCap: 'Maksymalna liczba rekordów na sieć',
         serverRecordCapHelp:
             'Szacowana liczba rekordów przepływu: dni × 86400 × aktywne zasoby ÷ interwał przepływu w sekundach. Do limitu wliczają się też próbki stanu i pozostałe wpisy historii. Obniżenie limitu może usunąć starszą historię.',
+        serverDeviceRecordCap: 'Maksymalna liczba wpisów przepływu według urządzeń na sieć',
+        serverDeviceRecordCapHelp:
+            'Ten limit dotyczy tylko historii urządzeń. Jego obniżenie może usunąć starsze wpisy urządzeń.',
         serverCraftingHistory: 'Historia craftingu',
         serverCraftingHistoryHelp:
             'Zakończone i anulowane zadania. Limit usuwa najstarsze zadania w całości i może skrócić retencję.',

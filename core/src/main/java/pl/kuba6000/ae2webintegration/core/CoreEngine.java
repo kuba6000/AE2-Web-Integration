@@ -36,6 +36,8 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 import pl.kuba6000.ae2webintegration.core.live.LiveHub;
 import pl.kuba6000.ae2webintegration.core.live.LiveStreams;
 import pl.kuba6000.ae2webintegration.core.notification.NotificationManager;
+import pl.kuba6000.ae2webintegration.core.persistence.DatabaseStatistics;
+import pl.kuba6000.ae2webintegration.core.persistence.GridArchive;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
 import pl.kuba6000.ae2webintegration.core.pins.ResourcePinStore;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderEditor;
@@ -411,6 +413,24 @@ public class CoreEngine {
     }
 
     /** Detached data and history access for HTTP workers. Null outside an active server lifecycle. */
+    public static @Nullable GridArchive getGridArchive() {
+        WorldDatabase database = worldDatabase;
+        return database == null ? null : new GridArchive(database);
+    }
+
+    public static @Nullable DatabaseStatistics readDatabaseStatistics() throws IOException {
+        WorldDatabase database = worldDatabase;
+        if (database == null) return null;
+        // The configured mod directory is <server>/config/ae2webintegration.
+        return database.statistics(
+            Config.getConfigDirectory()
+                .toPath()
+                .toAbsolutePath()
+                .normalize()
+                .getParent()
+                .getParent());
+    }
+
     public static @Nullable ResourcePinStore getResourcePins() {
         return resourcePins;
     }

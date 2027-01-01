@@ -1,0 +1,284 @@
+.server-archive {
+    container-type: inline-size;
+}
+.server-archive > .hint,
+.archive-search {
+    margin: 8px var(--grid-inset, 22px) 12px;
+}
+.archive-search {
+    display: flex;
+    gap: 8px;
+}
+.archive-search input {
+    flex: 1;
+    min-width: 0;
+}
+.archive-list {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.archive-list li {
+    padding: 16px 10px 18px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    gap: 11px;
+    overflow-wrap: anywhere;
+}
+.archive-list li:nth-child(odd) {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.archive-identity,
+.archive-dates,
+.archive-context {
+    display: flex;
+    align-items: baseline;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+}
+.archive-identity > a:first-child {
+    font-weight: bold;
+    font-size: 17px;
+}
+.archive-identity > a:not(:first-child) {
+    font-size: 13px;
+}
+.archive-key {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+    font-size: 12px;
+}
+.archive-key summary {
+    cursor: pointer;
+    font-family: monospace;
+    padding-block: 6px;
+}
+.archive-key button {
+    min-height: 34px;
+    padding: 5px 8px;
+    font-size: inherit;
+}
+.archive-key code {
+    user-select: all;
+}
+.archive-key span {
+    color: var(--muted);
+}
+.archive-badge {
+    border: 1px solid var(--border);
+    padding: 2px 6px;
+    font-size: 11px;
+}
+.archive-badge.available {
+    background: var(--selected);
+}
+.archive-dates {
+    margin: 0;
+    gap: 6px 22px;
+    font-size: 12px;
+}
+.archive-dates dt,
+.archive-dates dd {
+    display: inline;
+    margin: 0;
+}
+.archive-dates dt,
+.archive-list small,
+.archive-context small {
+    color: var(--muted);
+}
+.archive-dates dd {
+    margin-inline-start: 8px;
+}
+.archive-dates > div:first-child {
+    font-weight: bold;
+    font-size: 14px;
+}
+.archive-list time {
+    font-variant-numeric: tabular-nums;
+}
+.archive-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    font-size: 13px;
+}
+.archive-metrics > div {
+    display: grid;
+    grid-template-rows: 1fr auto auto auto;
+    gap: 5px;
+    min-width: 0;
+}
+.archive-metrics a {
+    align-self: start;
+    justify-self: start;
+}
+.archive-metrics meter {
+    width: 100%;
+    height: 10px;
+    accent-color: var(--accent);
+}
+.archive-context {
+    flex: none;
+    padding: 2px 6px 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.archive-context a[aria-current] {
+    color: var(--terminal-title);
+    font-weight: bold;
+}
+.archive-context strong {
+    max-width: min(100%, 32ch);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.archive-context small {
+    margin-inline-end: auto;
+}
+@container (max-width: 610px) {
+    .archive-metrics {
+        grid-template-columns: 1fr;
+    }
+    .archive-metrics > div {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+    }
+    .archive-metrics small,
+    .archive-metrics meter {
+        grid-column: 1 / -1;
+    }
+    .archive-key {
+        width: 100%;
+        margin: 0;
+    }
+    .archive-search {
+        margin-inline: 0;
+    }
+}
+@media (max-width: 640px) {
+    .archive-context {
+        gap: 5px 9px;
+        font-size: 12px;
+    }
+    .archive-context small {
+        width: 100%;
+    }
+}
+
+.database-body {
+    container-type: inline-size;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.database-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 20px;
+    padding-block: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    margin: 0;
+}
+.database-summary dt,
+.database-path span,
+.database-tables .unavailable {
+    font-size: 12px;
+    color: var(--muted);
+}
+.database-summary dd {
+    font-size: 16px;
+    margin: 4px 0 0;
+    color: var(--terminal-title);
+}
+.database-path {
+    display: flex;
+    gap: 5px 12px;
+    flex-wrap: wrap;
+    margin: 14px 0 6px;
+    overflow-wrap: anywhere;
+}
+.database-path code {
+    font: inherit;
+    user-select: all;
+}
+.database-body p.hint {
+    margin: 6px 0 12px;
+    line-height: 1.5;
+}
+.database-table-scroll {
+    overflow-x: auto;
+}
+.database-tables {
+    border-spacing: 0;
+    width: 100%;
+    font-size: 12px;
+    text-align: right;
+}
+.database-tables :is(td, th) {
+    padding: 9px 7px;
+    font-weight: normal;
+    white-space: nowrap;
+}
+.database-tables th:first-child {
+    text-align: left;
+}
+.database-tables tbody th {
+    max-width: 28ch;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.database-tables thead {
+    color: var(--surface-text);
+    background: var(--surface);
+}
+.database-tables thead th {
+    padding-block: 0;
+}
+.database-tables th button {
+    border: 0;
+    padding: 10px 0;
+    background: none;
+    box-shadow: none;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    width: 100%;
+}
+.database-tables th button:enabled:hover,
+.database-tables [aria-sort] button {
+    color: var(--accent);
+}
+.database-tables [aria-sort] button::after {
+    content: '';
+    display: inline-block;
+    border: 5px solid transparent;
+    border-top-color: currentColor;
+    margin-inline-start: 5px;
+    translate: 0 3px;
+}
+.database-tables [aria-sort='ascending'] button::after {
+    rotate: 180deg;
+    translate: 0 -2px;
+}
+.database-tables tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.database-tables tbody tr:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+@container (max-width: 540px) {
+    .database-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .database-tables tbody th {
+        max-width: 18ch;
+    }
+}

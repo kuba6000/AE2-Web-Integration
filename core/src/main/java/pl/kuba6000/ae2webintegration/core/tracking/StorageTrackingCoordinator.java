@@ -320,6 +320,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             // Native installation may mutate one owner before failing on another. Retain the candidate for retry.
             bindings.put(key, binding);
         }
+        binding.capture.setDeviceFlowTracked(configuration != null && configuration.isDeviceFlowTracked());
         binding.updateStockDemand(live, sampled);
         binding.history.flowInterval = flowInterval;
         if (binding.stockInterval != stockInterval) {
@@ -402,7 +403,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     Collections.emptyList());
             }
             if (active) terminals.observed(binding.key, binding.generation, observation);
-            binding.history.observed(observation, stock, active, terminals);
+            binding.history.observed(observation, stock, active, terminals, binding.capture);
             if (observation.stockObserved()) binding.nextViewerRead = nowMillis + settings.activeIntervalMillis;
             binding.lastFailure = null;
             // Last, so that nothing a listener does can affect this tick's own bookkeeping.
@@ -475,6 +476,8 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
             try {
                 observation = binding.capture.flushFlow(nowMillis);
             } catch (RuntimeException failure) {
+                // Details include undrained transfers that are absent from the surviving interval.
+                binding.capture.detachDevices();
                 LOG.warn("Pending flow could not be captured for network {}", binding.key, failure);
                 // Already detached amounts survive even when final native metadata cannot be read.
                 observation = new StorageObservation(
@@ -487,7 +490,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     Collections.emptyMap(),
                     Collections.emptyList());
             }
-            binding.history.flushOnDetach(observation);
+            binding.history.flushOnDetach(observation, binding.capture);
         }
         IAEGrid grid = binding.grid.get();
         if (grid != null) {

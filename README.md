@@ -204,7 +204,7 @@ Enable **Record crafting history** in a network's settings to track its crafting
 **Include machine-requested crafting** there to also track jobs started by machines on that network.
 The machine option applies to new jobs. Enabling tracking does not reconstruct an ongoing job's history.
 
-Completed and cancelled jobs are saved with the world and remain available after a server restart.
+Open **Tracking** and choose **Crafting history** to review completed and cancelled jobs. They are saved with the world and remain available after a server restart.
 Choose crafting history retention in the network settings. The default is 7 days, with a limit of
 1,000 jobs per network. Administrators can change the retention bounds and job limit in `crafting_history`.
 
@@ -213,8 +213,17 @@ Choose crafting history retention in the network settings. The default is 7 days
 Network settings have independent switches for input/output history and periodic storage quantities.
 Choose each network's storage sampling interval, input/output interval and history retention there,
 within the server's allowed ranges. Input/output recording alone does not scan the inventory;
-accepted input includes resources consumed by void storage. Select a resource in the terminal and open
-**Resource history** in its details to view measurements.
+accepted input includes resources consumed by void storage. Open **Tracking** for the selected network
+to search recorded resources by name or registry identifier, including resources no longer in storage.
+Select a result in **Resources** to open its stock and flow chart alongside the search results.
+Sort by **Largest stock gain** or **Largest stock loss** to compare the change in stored quantity
+over the selected period. **Net flow** counts recorded inflow minus outflow. Connecting a storage
+cell, for example, can change stock without a transfer. A dash means a measurement is unavailable.
+When a period end is shown, switching resources keeps that end time. Choose **Return to live**
+to resume viewing current activity. A dated stock value can predate the retention period when
+later samples confirm that the amount has stayed unchanged.
+Use **Known initiators** to jump to the devices behind the transfers. You can also open
+**Resource history** from a resource in the terminal.
 
 Input/output history saves aggregated totals every 60 seconds by default; storage sampling defaults
 to five minutes. Recent summaries show **two minutes of flow** and **one hour of stock changes**.
@@ -226,11 +235,51 @@ Flow also records the number of accepted input and output operations. Recent sum
 approximate rate per second when the measured interval is complete. One transfer of 64 items counts
 as one operation; these counts describe network transfers, not individual machine recipes.
 
+To attribute transfers to machines, enable **Record which devices initiate transfers** alongside
+input/output tracking in the network settings. This option is off by default. In **Tracking**, select
+**Devices** to rank known initiators by operation count. Select a device to browse its resources.
+Opening a resource from this list shows the whole network's chart. The device breakdown below it
+covers up to 24 hours, even on a longer chart. When a player uses a terminal, AE2 can report
+the terminal or a wireless access point as the device. Device history stores no player identity.
+Web requests and Standing Orders do not count as use of a terminal. To see who requested
+a job, open its crafting history.
+Transfers without a known device or beyond the detail budget still count toward network totals.
+Switching device recording on or off keeps the network's current flow interval.
+
+Each device is identified within its network by dimension, block position, side and type.
+Renaming a device updates its name on the next observed transfer, including for past entries.
+Replacing a device with the same type at the same location and side reuses that history.
+This identifies the AE2 device that initiated the operation. For example, a hopper feeding an ME
+Interface appears under the interface. No adjacent machine scan is needed.
+
+Device details share the input/output interval and expire with their parent flow. The independent
+`resource_history.device_history_max_rows_per_grid` limit defaults to 1,000,000 detail rows per
+network. Each active device and resource pair adds one row per interval. Reaching the limit drops
+older details while preserving network totals.
+
+Administrators and trusted localhost users can open **Administration → Server archive** to browse
+all saved networks in this world, including unnamed networks and those without tracking.
+Networks are ordered by their most recent measurement or finished job. Networks with neither appear last.
+Offline networks and networks that no longer have a controller remain available.
+Search by network name, key, resource name or registry identifier. If a resource matches, the
+network name opens the filtered results. The three counters show the entire network's stored
+resource rows, device transfers and crafting jobs against their limits. Select a counter's heading
+to browse that history. Archived resource and device views use the network's last measurement
+as the end of the selected period. The archive is read-only and respects history retention.
+
+**Administration → Database** shows the file location relative to the server directory, reusable space,
+the write-ahead log size and row counts. Select a column heading to sort. Table and index sizes show
+**Not available** if the loaded SQLite engine lacks `dbstat`. Statistics are read when you open the page
+or select **Refresh**.
+
 History is stored in an embedded SQLite database at `ae2webintegration/grids.sqlite` in the world directory.
 No database installation is needed. Server startup fails if the database cannot be initialized.
 The defaults retain up to 7 days and 250,000 records per network;
 the oldest records are removed when either limit is reached. One older stock measurement per resource
-may remain as a dated baseline, within the same record limit. Configure minimum, maximum and default
+may remain as a dated baseline, within the same record limit. With continuous stock observations,
+the catalog keeps the last known quantity, including zero, even when it last changed before the
+retention window. A gap or a new tracking session breaks that continuity.
+Configure minimum, maximum and default
 values, plus the record cap, under `resource_history` in `config.toml` and apply them with `/ae2webintegration reload`
 or a server restart.
 Existing network choices outside new bounds are adjusted to the nearest bound. The record cap can
@@ -247,7 +296,7 @@ topology change, the terminal loads a fresh snapshot automatically.
 
 Open a craftable resource’s details and choose **Keep stocked…**. For example, set the **Stock**
 condition to **Below** 64 and **Target stock** to 128. With 48 in stock, the order requests 80.
-Open **Standing orders** to manage orders, compare stock levels or add conditions based on idle CPUs.
+Open **Automation** to manage standing orders, compare stock levels or add conditions based on idle CPUs.
 
 Orders check stock every five minutes by default, even with stock history off. **Run now** requests
 a fresh check and skips cooldown and retry delays. The order’s conditions still apply.
@@ -288,7 +337,7 @@ Leave `ntfy.user` and `ntfy.password` empty when the topic is public. A private 
 
 ## Server settings
 
-Administrators and trusted localhost users can edit the active configuration in **Server settings**.
+Administrators and trusted localhost users can edit the active configuration in **Administration → Server settings**.
 **Save and apply** writes `config.toml` and applies the changes without restarting the web server.
 The listener port, administrator password, public mode, password-free localhost access, trusted proxies
 and unauthenticated request limit are read-only in the panel; change them directly in the configuration file.

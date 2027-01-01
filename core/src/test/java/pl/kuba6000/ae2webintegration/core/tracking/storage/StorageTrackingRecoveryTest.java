@@ -31,15 +31,636 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.grid.GridDeviceKey;
+import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
+import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.ResourceFilter;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.ResourceSort;
 
 class StorageTrackingRecoveryTest {
 
     @TempDir
     Path directory;
+
+    @Test
+    @Tag(SQLITE)
+    void resourcesPageIncludesOnlyRetainedRowsForTheRequestedGrid() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey other = StableKey.random();
+        StableKey first = StableKey.random();
+        StableKey second = StableKey.random();
+        StableKey foreign = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore stored = store()) {
+            WorldHistoryFixtures.register(stored, grid);
+            WorldHistoryFixtures.register(stored, other);
+            Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+            descriptions.put(first, description(first));
+            descriptions.put(second, description(second));
+            stored.append(
+                grid,
+                descriptions,
+                Arrays.asList(
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.STOCK, first, 0, 0, 0, 0, 0, null),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.FLOW, second, 0, 1, 0, 1, 0, now - 1)));
+            stored.append(
+                other,
+                Collections.singletonMap(foreign, description(foreign)),
+                Collections.singletonList(
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.STOCK, foreign, 1, 0, 0, 0, 0, null)));
+            var activity = stored
+                .resources(grid, null, new ResourceFilter(null, null, ResourceSort.INSERTS, 0, now), 10)
+                .activity();
+            assertFalse(activity.containsKey(first.toString()), "Stock observations are not evidence of zero flow");
+            assertEquals(
+                "0",
+                activity.get(second.toString())
+                    .output());
+            var page = stored.resources(grid, null, new ResourceFilter(null, null, ResourceSort.NAME, 0, now), 1);
+            assertEquals(
+                1,
+                page.entries()
+                    .size());
+            assertNotNull(page.nextAfter());
+            var next = stored
+                .resources(grid, page.nextAfter(), new ResourceFilter("TEST:ITEM", null, ResourceSort.NAME, 0, now), 1);
+            assertEquals(
+                1,
+                next.entries()
+                    .size());
+            assertNull(next.nextAfter());
+            assertNotEquals(
+                page.entries()
+                    .get(0)
+                    .itemKey(),
+                next.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                0,
+                stored.resources(grid, null, new ResourceFilter("missing", null, ResourceSort.NAME, 0, now), 10)
+                    .entries()
+                    .size());
+            assertFalse(
+                page.entries()
+                    .get(0)
+                    .itemKey()
+                    .equals(foreign));
+            assertFalse(
+                next.entries()
+                    .get(0)
+                    .itemKey()
+                    .equals(foreign));
+        }
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void devicePagesAreScopedToTheNetworkResourceAndRetainedWindow() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey other = StableKey.random();
+        StableKey item = StableKey.random();
+        StableKey oldItem = StableKey.random();
+        long now = System.currentTimeMillis();
+        long expired = now - java.util.concurrent.TimeUnit.DAYS.toMillis(16);
+        GridDeviceKey a = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.UP, "test:bus");
+        GridDeviceKey b = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.DOWN, "test:bus");
+        try (SqliteStorageHistoryStore stored = store()) {
+            WorldHistoryFixtures.register(stored, grid);
+            WorldHistoryFixtures.register(stored, other);
+            Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+            descriptions.put(item, description(item));
+            descriptions.put(oldItem, description(oldItem));
+            List<DeviceFlows.Transfer> details = Arrays.asList(
+                new DeviceFlows.Transfer(new GridNodeDescriptor(a, "First"), 5, 0, 2, 0),
+                new DeviceFlows.Transfer(new GridNodeDescriptor(b, "Second"), 0, 2, 0, 1));
+            stored.append(
+                grid,
+                descriptions,
+                Arrays.asList(
+                    new StorageHistoryPoint(
+                        expired,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        oldItem,
+                        0,
+                        5,
+                        2,
+                        2,
+                        1,
+                        expired - 1,
+                        details),
+                    new StorageHistoryPoint(
+                        now,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        item,
+                        0,
+                        8,
+                        2,
+                        3,
+                        1,
+                        now - 1,
+                        details)));
+            var filter = new IStorageHistoryStore.DeviceFilter(
+                item,
+                null,
+                IStorageHistoryStore.DeviceSort.OPERATIONS,
+                now - 1,
+                now);
+            var page = stored.devices(grid, null, filter, 1);
+            assertEquals(
+                1,
+                page.entries()
+                    .size());
+            var first = page.entries()
+                .get(0);
+            assertEquals("First", first.name());
+            assertEquals(GridSide.UP, first.side());
+            var search = new IStorageHistoryStore.DeviceFilter(
+                null,
+                "1, 2, 3",
+                IStorageHistoryStore.DeviceSort.EXTRACTS,
+                now - 1,
+                now);
+            var results = stored.devices(grid, null, search, 10)
+                .entries();
+            assertEquals(2, results.size());
+            assertEquals(
+                GridSide.DOWN,
+                results.get(0)
+                    .side());
+            assertEquals(
+                "Second",
+                results.get(0)
+                    .name());
+            assertNull(
+                results.get(0)
+                    .input());
+            assertEquals("5", first.input());
+            assertEquals("2", first.inputOperations());
+            assertNotNull(page.nextAfter());
+            assertEquals(
+                "Second",
+                stored.devices(grid, page.nextAfter(), filter, 1)
+                    .entries()
+                    .get(0)
+                    .name());
+            assertTrue(
+                stored.devices(other, null, filter, 10)
+                    .entries()
+                    .isEmpty());
+            var reverse = new ResourceFilter(null, null, ResourceSort.NAME, 0, now, Long.valueOf(first.deviceId()));
+            var resource = stored.resources(grid, null, reverse, 10);
+            assertEquals(
+                1,
+                resource.entries()
+                    .size());
+            assertTrue(
+                resource.stock()
+                    .isEmpty());
+            assertEquals(
+                "5",
+                resource.activity()
+                    .get(item.toString())
+                    .input());
+            assertTrue(
+                stored.resources(other, null, reverse, 10)
+                    .entries()
+                    .isEmpty());
+            assertTrue(
+                stored.resources(grid, null, new ResourceFilter(null, null, ResourceSort.NAME, 0, expired), 10)
+                    .entries()
+                    .isEmpty());
+            var expiredFilter = new IStorageHistoryStore.DeviceFilter(
+                null,
+                null,
+                IStorageHistoryStore.DeviceSort.INSERTS,
+                0,
+                expired);
+            assertTrue(
+                stored.devices(grid, null, expiredFilter, 10)
+                    .entries()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void ranksDeviceOperationsBeyondTheSignedLongRange() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey item = StableKey.random();
+        long now = System.currentTimeMillis();
+        GridDeviceKey host = new GridDeviceKey(new DimensionalCoords("0", 1, 2, 3), GridSide.NONE, "test:bus");
+        try (SqliteStorageHistoryStore store = store()) {
+            WorldHistoryFixtures.register(store, grid);
+            long max = Long.MAX_VALUE;
+            List<DeviceFlows.Transfer> details = Collections
+                .singletonList(new DeviceFlows.Transfer(new GridNodeDescriptor(host, null), max, 1, max, 1));
+            store.append(
+                grid,
+                Collections.singletonMap(item, description(item)),
+                Arrays.asList(
+                    new StorageHistoryPoint(
+                        now - 1,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        item,
+                        0,
+                        max,
+                        1,
+                        max,
+                        1,
+                        now - 2,
+                        details),
+                    new StorageHistoryPoint(
+                        now,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        item,
+                        0,
+                        max,
+                        1,
+                        max,
+                        1,
+                        now - 1,
+                        details)));
+            var filter = new IStorageHistoryStore.DeviceFilter(
+                item,
+                null,
+                IStorageHistoryStore.DeviceSort.OPERATIONS,
+                now - 2,
+                now);
+            var row = store.devices(grid, null, filter, 1)
+                .entries()
+                .get(0);
+            assertEquals("18446744073709551614", row.inputOperations());
+            assertEquals(row.input(), row.inputOperations());
+            assertEquals("2", row.outputOperations());
+            var hidden = new IStorageHistoryStore.DeviceFilter(null, "none", filter.sort(), now - 2, now);
+            assertTrue(
+                store.devices(grid, null, hidden, 1)
+                    .entries()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void catalogKeepsContinuousStockBeyondRetentionUntilAGap() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey idle = StableKey.random();
+        StableKey active = StableKey.random();
+        long now = System.currentTimeMillis();
+        long old = now - java.util.concurrent.TimeUnit.DAYS.toMillis(8);
+        Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+        descriptions.put(idle, description(idle));
+        descriptions.put(active, description(active));
+        try (SqliteStorageHistoryStore store = store()) {
+            WorldHistoryFixtures.register(store, grid);
+            store.append(
+                grid,
+                descriptions,
+                Arrays.asList(
+                    new StorageHistoryPoint(old, 1, StorageHistoryPoint.Kind.STOCK, idle, 42, 0, 0, 0, 0, null),
+                    new StorageHistoryPoint(old, 1, StorageHistoryPoint.Kind.STOCK, active, 11, 0, 0, 0, 0, null),
+                    new StorageHistoryPoint(
+                        now - 3,
+                        1,
+                        StorageHistoryPoint.Kind.OBSERVATION,
+                        null,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        null),
+                    flow(active, now - 3, now - 2, 1, 1),
+                    new StorageHistoryPoint(now - 1, 1, StorageHistoryPoint.Kind.GAP, null, 0, 0, 0, 0, 0, null),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.OBSERVATION, null, 0, 0, 0, 0, 0, null)));
+            var prior = store.resources(
+                grid,
+                null,
+                new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK, now - 10, now - 2),
+                10);
+            assertEquals(
+                Arrays.asList(idle, active),
+                prior.entries()
+                    .stream()
+                    .map(ResourceDescriptor::itemKey)
+                    .collect(Collectors.toList()));
+            assertEquals(
+                new IStorageHistoryStore.Stock("42", old, null),
+                prior.stock()
+                    .get(idle.toString()));
+            assertEquals(
+                new IStorageHistoryStore.Stock("11", old, null),
+                prior.stock()
+                    .get(active.toString()));
+            var afterGap = store.resources(
+                grid,
+                null,
+                new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK, now - 10, now),
+                10);
+            assertTrue(
+                afterGap.stock()
+                    .isEmpty());
+            assertEquals(Collections.singletonList(description(active)), afterGap.entries());
+            // A restart inside the period does not invalidate either independently measured endpoint.
+            store.append(
+                grid,
+                descriptions,
+                Collections.singletonList(
+                    new StorageHistoryPoint(now, 2, StorageHistoryPoint.Kind.STOCK, active, 18, 0, 0, 0, 0, null)));
+            var change = store.resources(
+                grid,
+                null,
+                new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK_GAIN, now - 10, now),
+                10);
+            assertEquals(Collections.singletonList(description(active)), change.entries());
+            assertEquals(
+                "7",
+                change.stock()
+                    .get(active.toString())
+                    .change());
+            assertNull(
+                store
+                    .resources(
+                        grid,
+                        null,
+                        new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK_LOSS, old, now),
+                        10)
+                    .stock()
+                    .get(active.toString())
+                    .change());
+            assertTrue(
+                store.resources(grid, null, new ResourceFilter(null, null, ResourceSort.NAME, old, now - 4), 10)
+                    .entries()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void pruningTheCursorDoesNotMasqueradeAsTheLastPage() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey a = StableKey.random();
+        StableKey b = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = WorldHistoryFixtures
+            .create(directory.resolve("cursor"), new ConfigSettings.Range(1, 365, 7), 2)) {
+            WorldHistoryFixtures.register(store, grid);
+            Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+            descriptions.put(a, description(a));
+            descriptions.put(b, description(b));
+            store.append(
+                grid,
+                descriptions,
+                Arrays.asList(attributed(a, now - 2, 2, 1, 5, 1), attributed(b, now - 1, 1, 2, 1, 2)));
+            var resources = new ResourceFilter(null, ResourceType.ITEM, ResourceSort.INPUT, now - 3, now);
+            var devices = new IStorageHistoryStore.DeviceFilter(
+                null,
+                null,
+                IStorageHistoryStore.DeviceSort.INSERTS,
+                now - 3,
+                now);
+            Long resource = store.resources(grid, null, resources, 1)
+                .nextAfter();
+            Long device = store.devices(grid, null, devices, 1)
+                .nextAfter();
+            assertNotNull(resource);
+            assertNotNull(device);
+            assertEquals(
+                b,
+                store.resources(grid, resource, resources, 1)
+                    .entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                2,
+                store.devices(grid, device, devices, 1)
+                    .entries()
+                    .get(0)
+                    .x());
+            store.append(
+                grid,
+                Collections.emptyMap(),
+                Collections.singletonList(
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.OBSERVATION, null, 0, 0, 0, 0, 0, null)));
+            assertThrows(
+                IStorageHistoryStore.StaleCursorException.class,
+                () -> store.resources(grid, resource, resources, 1));
+            assertThrows(
+                IStorageHistoryStore.StaleCursorException.class,
+                () -> store.devices(grid, device, devices, 1));
+            assertEquals(
+                b,
+                store.resources(grid, null, resources, 1)
+                    .entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                2,
+                store.devices(grid, null, devices, 1)
+                    .entries()
+                    .get(0)
+                    .x());
+        }
+    }
+
+    private static StorageHistoryPoint attributed(StableKey key, long time, long input, long output, long inserts,
+        int x) {
+        GridDeviceKey host = new GridDeviceKey(new DimensionalCoords("0", x, 0, 0), GridSide.WEST, "test:bus");
+        DeviceFlows.Transfer detail = new DeviceFlows.Transfer(
+            new GridNodeDescriptor(host, null),
+            input,
+            output,
+            inserts,
+            output);
+        return new StorageHistoryPoint(
+            time,
+            1,
+            StorageHistoryPoint.Kind.FLOW,
+            key,
+            0,
+            input,
+            output,
+            inserts,
+            output,
+            time - 1,
+            Collections.singletonList(detail));
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void ranksCountersExactlyEvenWhenOnlyTheCombinedScoreOrQuantityOverflows() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey a = StableKey.random();
+        StableKey b = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = store()) {
+            WorldHistoryFixtures.register(store, grid);
+            Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+            descriptions.put(a, description(a));
+            descriptions.put(b, description(b));
+            long max = Long.MAX_VALUE;
+            store.append(
+                grid,
+                descriptions,
+                Arrays.asList(
+                    attributed(a, now - 2, max, 1, max - 1, 1),
+                    attributed(a, now - 1, 1, 1, 1, 1),
+                    attributed(b, now, max, 4, max - 1, 2)));
+            var filter = new IStorageHistoryStore.DeviceFilter(
+                null,
+                null,
+                IStorageHistoryStore.DeviceSort.OPERATIONS,
+                now - 3,
+                now);
+            var devices = store.devices(grid, null, filter, 2);
+            assertEquals(
+                2,
+                devices.entries()
+                    .get(0)
+                    .x());
+            long id = Long.parseLong(
+                devices.entries()
+                    .get(1)
+                    .deviceId());
+            var scoped = new IStorageHistoryStore.DeviceFilter(a, null, filter.sort(), now - 3, now);
+            assertEquals(
+                "9223372036854775808",
+                store.devices(grid, null, scoped, 1)
+                    .entries()
+                    .get(0)
+                    .input());
+            var byDevice = new ResourceFilter(null, ResourceType.ITEM, ResourceSort.INPUT, now - 3, now, id);
+            assertEquals(
+                "9223372036854775808",
+                store.resources(grid, null, byDevice, 1)
+                    .activity()
+                    .get(a.toString())
+                    .input());
+            for (ResourceSort sort : Arrays.asList(ResourceSort.OUTPUT, ResourceSort.EXTRACTS, ResourceSort.RECENT)) {
+                var page = store
+                    .resources(grid, null, new ResourceFilter(null, ResourceType.ITEM, sort, now - 3, now), 1);
+                assertEquals(
+                    b,
+                    page.entries()
+                        .get(0)
+                        .itemKey(),
+                    sort.name());
+            }
+        }
+    }
+
+    @Test
+    @Tag(SQLITE)
+    void ranksExactRecordedActivityByIntervalEndBeforePaging() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey first = StableKey.random();
+        StableKey second = StableKey.random();
+        long now = System.currentTimeMillis();
+        long from = now - 60000;
+        Map<StableKey, ResourceDescriptor> descriptions = new java.util.HashMap<>();
+        descriptions.put(first, description(first));
+        descriptions.put(second, description(second));
+        try (SqliteStorageHistoryStore stored = store()) {
+            WorldHistoryFixtures.register(stored, grid);
+            stored.append(
+                grid,
+                descriptions,
+                Arrays.asList(
+                    new StorageHistoryPoint(from - 1, 1, StorageHistoryPoint.Kind.STOCK, first, 0, 0, 0, 0, 0, null),
+                    // The interval contributes at its recorded end; the previous interval ends at the excluded
+                    // boundary.
+                    flow(first, from - 2, from, Long.MAX_VALUE, 5),
+                    flow(first, from - 1, from + 1, 3, 1),
+                    flow(first, from, now - 1, Long.MAX_VALUE, 1),
+                    flow(second, from, now - 1, Long.MAX_VALUE, 3),
+                    flow(first, now - 1, now, 2, 1),
+                    flow(second, now - 1, now, 1, 1)));
+            var inputs = new ResourceFilter(null, ResourceType.ITEM, ResourceSort.INPUT, from, now);
+            var leaders = stored.resources(grid, null, inputs, 1);
+            assertEquals(
+                first,
+                leaders.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                "9223372036854775812",
+                leaders.activity()
+                    .get(first.toString())
+                    .input());
+            var next = stored.resources(grid, leaders.nextAfter(), inputs, 1);
+            assertEquals(
+                second,
+                next.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                "9223372036854775808",
+                next.activity()
+                    .get(second.toString())
+                    .input());
+            var operations = stored
+                .resources(grid, null, new ResourceFilter(null, null, ResourceSort.INSERTS, from, now), 1);
+            assertEquals(
+                second,
+                operations.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                "4",
+                operations.activity()
+                    .get(second.toString())
+                    .inputOperations());
+            var noFlow = stored.resources(
+                grid,
+                null,
+                new ResourceFilter(null, ResourceType.ITEM, ResourceSort.STOCK, now, now + 1),
+                5);
+            assertEquals(
+                2,
+                noFlow.entries()
+                    .size());
+            assertTrue(
+                noFlow.activity()
+                    .isEmpty());
+            assertEquals(
+                first,
+                noFlow.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                "0",
+                noFlow.stock()
+                    .get(first.toString())
+                    .quantity());
+            assertFalse(
+                noFlow.stock()
+                    .containsKey(second.toString()));
+        }
+    }
+
+    private static StorageHistoryPoint flow(StableKey resource, long from, long end, long amount, long operations) {
+        return new StorageHistoryPoint(
+            end,
+            1,
+            StorageHistoryPoint.Kind.FLOW,
+            resource,
+            0,
+            amount,
+            0,
+            operations,
+            0,
+            from);
+    }
 
     @Test
     @Tag(SQLITE)
@@ -152,6 +773,12 @@ class StorageTrackingRecoveryTest {
         IStorageHistoryStore failing = new IStorageHistoryStore() {
 
             @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
+            @Override
             public void append(@NotNull StableKey key, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 if (key.equals(grid)) {
@@ -163,8 +790,8 @@ class StorageTrackingRecoveryTest {
 
             @Override
             public @NotNull StorageHistory read(@NotNull StableKey key, @Nullable StableKey resource, long from,
-                int limit) {
-                return stored.read(key, resource, from, limit);
+                long until, int limit) {
+                return stored.read(key, resource, from, until, limit);
             }
         };
         AbstractAppender appender = new AbstractAppender("history-recovery", null, null, true, Property.EMPTY_ARRAY) {
@@ -361,6 +988,12 @@ class StorageTrackingRecoveryTest {
         IStorageHistoryStore blockedRead = new IStorageHistoryStore() {
 
             @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
+            @Override
             public void append(@NotNull StableKey key, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 writes.append(key, descriptions, points);
@@ -368,8 +1001,8 @@ class StorageTrackingRecoveryTest {
 
             @Override
             public @NotNull StorageHistory read(@NotNull StableKey key, @Nullable StableKey resource, long from,
-                int limit) throws IOException {
-                StorageHistory result = writes.read(key, resource, from, limit);
+                long until, int limit) throws IOException {
+                StorageHistory result = writes.read(key, resource, from, until, limit);
                 if (key.equals(grid) && pauseNextRead.getAndSet(false)) {
                     entered.countDown();
                     try {
@@ -425,6 +1058,12 @@ class StorageTrackingRecoveryTest {
         return new IStorageHistoryStore() {
 
             @Override
+            public @NotNull IStorageHistoryStore.ResourcePage resources(@NotNull StableKey grid, @Nullable Long after,
+                @NotNull ResourceFilter filter, int limit) {
+                return IStorageHistoryStore.ResourcePage.empty();
+            }
+
+            @Override
             public void append(@NotNull StableKey grid, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
                 @NotNull List<StorageHistoryPoint> points) throws IOException {
                 boolean failed = points.get(points.size() - 1)
@@ -435,9 +1074,9 @@ class StorageTrackingRecoveryTest {
             }
 
             @Override
-            public @NotNull StorageHistory read(@NotNull StableKey grid, @Nullable StableKey item, long from, int limit)
-                throws IOException {
-                return stored.read(grid, item, from, limit);
+            public @NotNull StorageHistory read(@NotNull StableKey grid, @Nullable StableKey item, long from,
+                long until, int limit) throws IOException {
+                return stored.read(grid, item, from, until, limit);
             }
         };
     }

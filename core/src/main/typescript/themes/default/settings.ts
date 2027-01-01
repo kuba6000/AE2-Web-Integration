@@ -109,6 +109,16 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
     const flowText = element('span');
     flowLabel.append(flowTracking, flowText);
     flowTracking.addEventListener('change', () => application.settings.edit('isFlowTracked', flowTracking.checked));
+    const deviceLabel = element('label');
+    deviceLabel.className = 'checkbox';
+    const deviceTracking = element('input');
+    deviceTracking.type = 'checkbox';
+    deviceTracking.id = 'network-device-flow-tracking';
+    const deviceText = element('span');
+    deviceLabel.append(deviceTracking, deviceText);
+    deviceTracking.addEventListener('change', () =>
+        application.settings.edit('deviceFlowTracked', deviceTracking.checked)
+    );
     const standingLabel = element('label');
     standingLabel.className = 'checkbox';
     const standingOrders = element('input');
@@ -188,6 +198,7 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
         label,
         machineLabel,
         flowLabel,
+        deviceLabel,
         storageLabel,
         standingLabel,
         standingHelp,
@@ -273,6 +284,7 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
             machineText.textContent = t('trackMachineCrafting');
             storageText.textContent = t('recordResourceHistory');
             flowText.textContent = t('recordFlowHistory');
+            deviceText.textContent = t('deviceFlowTracked');
             standingText.textContent = t('gridStandingOrders');
             standingHelp.textContent = t('gridStandingOrdersHelp');
             nameText.textContent = t('networkName');
@@ -285,6 +297,7 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
                     state.draft.trackMachineCrafting !== state.current.trackMachineCrafting ||
                     state.draft.isStorageTracked !== state.current.isStorageTracked ||
                     state.draft.isFlowTracked !== state.current.isFlowTracked ||
+                    state.draft.deviceFlowTracked !== state.current.deviceFlowTracked ||
                     state.draft.standingOrdersEnabled !== state.current.standingOrdersEnabled ||
                     historySettingFields.some((field) => state.draft[field] !== state.current![field]) ||
                     state.draft.name.trim() !== state.current.name);
@@ -318,6 +331,8 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
             storageTracking.disabled = state.saving || state.status !== 'ready';
             flowTracking.checked = state.draft.isFlowTracked;
             flowTracking.disabled = state.saving || state.status !== 'ready';
+            deviceTracking.checked = state.draft.deviceFlowTracked;
+            deviceTracking.disabled = flowTracking.disabled || !state.draft.isFlowTracked;
             standingOrders.checked = state.draft.standingOrdersEnabled;
             standingOrders.disabled = state.saving || state.status !== 'ready';
             let invalidInterval = false;
@@ -343,7 +358,7 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
                     if (field === 'craftingHistoryRetentionDays' && state.craftingLimits)
                         control.help.textContent += ` ${t('craftingHistoryRetentionCap', { count: state.craftingLimits.historyMaxJobsPerGrid })}`;
                     if (field === 'historyRetentionDays' && state.limits)
-                        control.help.textContent += ` ${t('historyRetentionCap', { count: state.limits.historyMaxRowsPerGrid })}`;
+                        control.help.textContent += ` ${t('historyRetentionCap', { count: state.limits.historyMaxRowsPerGrid, devices: state.limits.deviceHistoryMaxRowsPerGrid })}`;
                 }
                 if (Number.isFinite(value)) range.value = String(value);
                 if (document.activeElement !== number) number.value = Number.isFinite(value) ? String(value) : '';
