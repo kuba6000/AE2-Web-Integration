@@ -856,6 +856,92 @@ class StorageCaptureTest {
     }
 
     @Test
+    void unsafeCopyStaysVisibleWithoutForcingFullReconciliation() {
+        AtomicInteger attempts = new AtomicInteger();
+        IAEKey metadata = resource(new AtomicInteger());
+        IAEKey unsafe = (IAEKey) Proxy
+            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("web$copyIdentity")) {
+                    attempts.incrementAndGet();
+                    return null;
+                }
+                return method.invoke(metadata, args);
+            });
+        IAEGrid grid = grid(Collections.singletonList(unsafe));
+        StorageCapture capture = new StorageCapture(grid, 10);
+        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
+        assertEquals(
+            1,
+            capture.observe(grid, 1000, true)
+                .unkeyed()
+                .size());
+        StorageObservation next = capture.observe(grid, 2000, false);
+        assertTrue(next.flowComplete());
+        assertFalse(next.full());
+        assertEquals(
+            1,
+            next.unkeyed()
+                .size());
+        assertEquals(2, attempts.get());
+        capture.close();
+    }
+
+    @Test
+    void supportedAddonDoesNotRescanMixedInventoryDuringLiveUpdates() {
+        AtomicInteger copies = new AtomicInteger();
+        AtomicInteger visits = new AtomicInteger();
+        List<IAEGenericStack> stacks = new ArrayList<>();
+        IAEKey aspect = resource(copies, StableKey.random(), ResourceType.OTHER);
+        for (int i = 0; i <= 1024; i++) {
+            IAEKey key = i == 0 ? aspect : resource(copies);
+            stacks.add(new IAEGenericStack() {
+
+                public @NotNull IAEKey web$what() {
+                    visits.incrementAndGet();
+                    return key;
+                }
+
+                public long web$amount() {
+                    return 10;
+                }
+            });
+        }
+        IAEGrid grid = grid(Collections.emptyList(), stacks);
+        StorageCapture capture = new StorageCapture(grid, 2048);
+        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
+        assertEquals(
+            stacks.size(),
+            capture.observe(grid, 1000, true)
+                .rows()
+                .size());
+        int initialVisits = visits.get();
+        for (int i = 1; i <= 10; i++) {
+            capture.recordFlow(aspect, 2, 1);
+            capture.beginAbsoluteChanges();
+            capture.absoluteChanged(aspect, 10 + i);
+            capture.endAbsoluteChanges(true);
+            StorageObservation update = capture.observe(grid, 1000 + i, false);
+            assertFalse(update.full());
+            assertEquals(
+                1,
+                update.flows()
+                    .size());
+            assertEquals(
+                10 + i,
+                update.rows()
+                    .get(0)
+                    .quantity());
+            assertTrue(
+                update.unkeyed()
+                    .isEmpty());
+        }
+        assertEquals(initialVisits, visits.get());
+        assertEquals(stacks.size(), copies.get());
+        capture.close();
+    }
+
+    @Test
     void unsupportedResourcesRemainVisibleWithoutKeysCopiesFlowOrCoverageLoss() {
         IAEKey unsupported = unsupported(false);
         AtomicLong amount = new AtomicLong(42);
@@ -913,7 +999,7 @@ class StorageCaptureTest {
         IAEKey unencodable = (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
                 if (method.getName()
-                    .equals("web$getKey")) throw new IllegalArgumentException("Native NBT cannot be encoded");
+                    .equals("web$getCopiedKey")) throw new IllegalArgumentException("Native NBT cannot be encoded");
                 if (method.getName()
                     .equals("web$copyIdentity")) return proxy;
                 return method.invoke(metadata, args);
@@ -976,6 +1062,8 @@ class StorageCaptureTest {
                         if (claimsSupport) return proxy;
                         throw new AssertionError("Unsupported resource must not be copied");
                     case "web$getKey":
+                    case "web$getCopiedKey":
+                    case "web$getAddonType":
                         return null;
                     case "web$getRegistryNamespace":
                         return "test";
@@ -1199,10 +1287,14 @@ class StorageCaptureTest {
     }
 
     static IAEKey resource(AtomicInteger copies, StableKey itemKey) {
+        return resource(copies, itemKey, ResourceType.ITEM);
+    }
+
+    private static IAEKey resource(AtomicInteger copies, StableKey itemKey, ResourceType type) {
         return new IAEKey() {
 
             public @NotNull ResourceType web$getResourceType() {
-                return ResourceType.ITEM;
+                return type;
             }
 
             public @NotNull StableKey web$getKey() {

@@ -24,6 +24,37 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 class ItemIdentityRegistryTest {
 
     @Test
+    void equalVariantsAcrossGridsEncodeOnlyTheNormalizedCopyOnce() {
+        ItemIdentityRegistry registry = new ItemIdentityRegistry();
+        AtomicInteger count = new AtomicInteger();
+        class Aspect extends Resource {
+
+            final boolean normalized;
+
+            Aspect(boolean normalized) {
+                super("aer", !normalized);
+                this.normalized = normalized;
+            }
+
+            public @NotNull IAEKey web$copyIdentity() {
+                return new Aspect(true);
+            }
+
+            public @NotNull StableKey web$getCopiedKey() {
+                assertTrue(normalized);
+                count.incrementAndGet();
+                return super.web$getKey();
+            }
+        }
+        IAEGrid first = grid();
+        IAEGrid second = grid();
+        StableKey key = registry.remember(first, new Aspect(false));
+        assertNotNull(key);
+        assertEquals(key, registry.remember(second, new Aspect(false)));
+        assertEquals(1, count.get());
+    }
+
+    @Test
     void endingAnOwnerPreservesOtherOwnersAndAnUncommittedListing() throws Exception {
         ItemIdentityRegistry registry = new ItemIdentityRegistry();
         IAEGrid first = grid();
@@ -110,7 +141,7 @@ class ItemIdentityRegistryTest {
                 case "equals" -> proxy == args[0];
                 case "web$supportsStableIdentity" -> true;
                 case "web$copyIdentity" -> proxy;
-                case "web$getKey" -> {
+                case "web$getCopiedKey" -> {
                     attempts.incrementAndGet();
                     yield null;
                 }

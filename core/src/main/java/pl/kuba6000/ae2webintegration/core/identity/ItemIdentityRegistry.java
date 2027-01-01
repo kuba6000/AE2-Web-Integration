@@ -134,6 +134,12 @@ public final class ItemIdentityRegistry {
         ambiguous.clear();
     }
 
+    /** Probe the reverse cache without copying or retaining new entries during bounded storage reads. */
+    public @Nullable StableKey knownKey(@NotNull IAEKey resource) {
+        Entry entry = reverse.getIfPresent(resource);
+        return entry == null ? null : entry.key;
+    }
+
     private @Nullable Entry findOrCreate(@NotNull IAEKey resource) {
         Entry remembered = reverse.getIfPresent(resource);
         if (remembered != null) {
@@ -142,7 +148,8 @@ public final class ItemIdentityRegistry {
         }
         if (!resource.web$supportsStableIdentity()) return null;
         IAEKey copy = resource.web$copyIdentity();
-        StableKey key = copy.web$getKey();
+        if (copy == null) return null;
+        StableKey key = copy.web$getCopiedKey();
         if (key == null) return null;
         if (ambiguous.contains(key)) throw new Ambiguous();
         Entry existing = entries.getIfPresent(key);

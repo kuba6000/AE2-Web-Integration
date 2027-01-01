@@ -138,7 +138,8 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         }
         // At saturation, avoid retaining new identities in this capture's shared registry ownership.
         if (resources.size() >= maxResources) {
-            StableKey key = resource.web$getKey();
+            StableKey key = AE2Controller.itemIdentities.knownKey(resource);
+            if (key == null) key = resource.web$getKey();
             if (key == null) {
                 hasUnkeyedResources = true;
                 return null;
@@ -346,14 +347,13 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
                 if (scanUnkeyed || hasUnkeyedResources) {
                     for (IAEGenericStack stack : list.web$stacks()) {
                         IAEKey key = stack.web$what();
-                        if (needsUnkeyedRead(key) && included.add(key)) {
-                            row(grid, key, stack.web$amount(), rows, descriptions, unkeyed);
-                        }
+                        if (needsUnkeyedRead(key) && included.add(key))
+                            unkeyed.add(unkeyedRow(grid, key, stack.web$amount()));
                     }
                     for (IAEKey craftable : grid.web$getCraftingGrid()
                         .web$getCraftables(null)) {
                         if (needsUnkeyedRead(craftable) && included.add(craftable))
-                            row(grid, craftable, 0, rows, descriptions, unkeyed);
+                            unkeyed.add(unkeyedRow(grid, craftable, 0));
                     }
                 }
             }
@@ -535,7 +535,14 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private boolean needsUnkeyedRead(IAEKey key) {
-        return tryAdmit(key) == null;
+        StableKey known = AE2Controller.itemIdentities.knownKey(key);
+        if (known != null && resources.containsKey(known)) return false;
+        try {
+            return admit(key) == null;
+        } catch (IllegalArgumentException | UnsupportedOperationException invalidIdentity) {
+            markGap();
+            return true;
+        }
     }
 
     private StorageObservation.UnkeyedRow unkeyedRow(IAEGrid grid, IAEKey key, long amount) {

@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.core.interfaces;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 
@@ -18,12 +19,22 @@ public interface IAEKey {
     @NotNull
     ResourceType web$getResourceType();
 
+    /** Optional native type for OTHER resources, captured on the server thread. */
+    default @Nullable AddonType web$getAddonType() {
+        return null;
+    }
+
+    /** Encode a result of web$copyIdentity without normalizing a second time. */
+    default @Nullable StableKey web$getCopiedKey() {
+        return web$getKey();
+    }
+
     /** Canonical identity, or null for a known unsupported type/variant; calculation failures still propagate. */
     @Nullable
     StableKey web$getKey();
 
-    /** Preserves resource identity for retention; quantity/crafting state may be reset and read-only data shared. */
-    @NotNull
+    /** Detached identity for retention, or null if the variant cannot be safely normalized. */
+    @Nullable
     IAEKey web$copyIdentity();
 
     /** Server-thread-only base variant identity; null when unsupported. Does not replace exact resource identity. */

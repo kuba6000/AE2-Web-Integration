@@ -53,7 +53,7 @@ class ItemIdentityRequestTest extends GridTestScope {
                 if (method.getName()
                     .equals("web$supportsStableIdentity")) return supportsType;
                 if (method.getName()
-                    .equals("web$getKey")) return null;
+                    .equals("web$getCopiedKey")) return null;
                 if (method.getName()
                     .equals("web$copyIdentity")) {
                     assertTrue(supportsType, "Unsupported types must remain displayable without copying");
