@@ -270,7 +270,7 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
         render(applicationState: TerminalState, nextLocale: Locale) {
             const { route, settings: state } = applicationState;
             view.hidden = route.view !== 'settings';
-            network.render(applicationState.networkStatus, nextLocale);
+            network.render(applicationState.networkStatus, nextLocale, state.status === 'ready');
             if (route.view !== 'settings') return;
             const localeChanged = locale !== nextLocale;
             locale = nextLocale;

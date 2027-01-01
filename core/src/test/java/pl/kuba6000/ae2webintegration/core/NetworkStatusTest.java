@@ -1,6 +1,9 @@
 package pl.kuba6000.ae2webintegration.core;
 
+import static java.net.HttpURLConnection.HTTP_FORBIDDEN;
+import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
 import static org.junit.jupiter.api.Assertions.*;
+import static pl.kuba6000.ae2webintegration.core.CompatibilityTags.GSON;
 import static pl.kuba6000.ae2webintegration.core.CoreEngine.GRID_IDENTITIES;
 import static pl.kuba6000.ae2webintegration.core.api.AEApi.AEControllerState.CONTROLLER_ONLINE;
 
@@ -8,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
@@ -20,6 +24,8 @@ import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetNetworkStatus;
 class NetworkStatusTest extends GridTestScope {
 
     @Test
+    @Tag(GSON)
+    @SuppressWarnings("deprecation") // JsonParser.parseString is unavailable on legacy servers.
     void onlyAnAuthorizedReadScansTheGridAndReturnsDetachedGroups() throws Exception {
         AtomicInteger reads = new AtomicInteger();
         Thread server = Thread.currentThread();
@@ -47,7 +53,7 @@ class NetworkStatusTest extends GridTestScope {
         assertTrue(denied.init(TestGridFixtures.context(42, query)));
         denied.runOnServerThread(TestGridFixtures.ae(grid));
         assertEquals(
-            403,
+            HTTP_FORBIDDEN,
             denied.getResponse()
                 .httpStatus());
         grid.booting();
@@ -55,11 +61,11 @@ class NetworkStatusTest extends GridTestScope {
         assertTrue(unavailable.init(TestGridFixtures.context(42, query)));
         unavailable.runOnServerThread(TestGridFixtures.ae(grid));
         assertEquals(
-            404,
+            HTTP_NOT_FOUND,
             unavailable.getResponse()
                 .httpStatus());
         assertEquals(1, reads.get());
-        JsonObject data = JsonParser.parseString(
+        JsonObject data = new JsonParser().parse(
             CompletableFuture.supplyAsync(request::getJSON)
                 .get())
             .getAsJsonObject()

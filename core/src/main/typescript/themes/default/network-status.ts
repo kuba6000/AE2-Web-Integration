@@ -14,6 +14,7 @@ export function createNetworkStatusView(application: ThemeApplication) {
     const metrics = document.createElement('dl');
     const list = document.createElement('div');
     list.className = 'network-machines inset-frame';
+    list.role = 'region';
     list.tabIndex = 0;
     const table = document.createElement('table');
     list.append(table);
@@ -21,6 +22,7 @@ export function createNetworkStatusView(application: ThemeApplication) {
     const icons = application.icons.observe(list, paintResourceIcon);
     let previous: Status['data'] = null;
     let previousLocale: Translator | undefined;
+    let hasIcons = false;
 
     function metric(label: string, value: string) {
         const group = document.createElement('div');
@@ -35,17 +37,20 @@ export function createNetworkStatusView(application: ThemeApplication) {
     return {
         panel,
         dispose: () => icons.dispose(),
-        render({ data, loading, error, icons: metadata }: Status, locale: Translator) {
+        render({ data, loading, error, icons: metadata }: Status, locale: Translator, available: boolean) {
             const { common: t, number } = locale;
-            panel.hidden = !data && !loading && !error;
+            panel.hidden = !available && !data && !loading && !error;
             heading.textContent = t('networkStatus');
-            message.textContent = error ? t(error) : loading ? t('loading') : '';
-            if (data && !loading) {
+            list.setAttribute('aria-label', t('networkMachines'));
+            message.textContent = '';
+            if (data) {
                 if (data.truncated) message.textContent = t('networkPartial');
                 else if (!data.machines.length) message.textContent = t('networkEmpty');
-            }
+            } else message.textContent = t(error || (loading ? 'loading' : 'networkRefresh'));
             message.hidden = !message.textContent;
             message.classList.toggle('api-error', !!error);
+            if (hasIcons && !metadata) icons.update([], null);
+            hasIcons = !!metadata;
             if (previous === data && previousLocale === locale) return;
             previous = data;
             previousLocale = locale;
@@ -53,10 +58,7 @@ export function createNetworkStatusView(application: ThemeApplication) {
             metrics.replaceChildren();
             list.hidden = !data?.machines.length;
             table.replaceChildren();
-            if (!data) {
-                icons.update([], null);
-                return;
-            }
+            if (!data) return;
             const language = application.state.preferences.language;
             const measurements = new Intl.NumberFormat(language, { maximumSignificantDigits: 10 });
             function measure(value: number | null, unit = '') {
@@ -92,7 +94,7 @@ export function createNetworkStatusView(application: ThemeApplication) {
                 const cell = row.insertCell();
                 const name = inlineResourceName(machine.resource.displayName);
                 cell.append(name);
-                targets.push({ element: name, icon: machine.resource.icon });
+                if (metadata) targets.push({ element: name, icon: machine.resource.icon });
                 if (data.channelsEnabled && machine.missingChannel !== false) {
                     const warning = document.createElement('small');
                     warning.className = machine.missingChannel ? 'api-error' : 'hint';
@@ -102,7 +104,7 @@ export function createNetworkStatusView(application: ThemeApplication) {
                 row.insertCell().textContent = number(machine.count);
                 row.insertCell().textContent = measure(machine.idlePower, ' AE/t');
             }
-            icons.update(targets, metadata);
+            if (metadata) icons.update(targets, metadata);
         }
     };
 }

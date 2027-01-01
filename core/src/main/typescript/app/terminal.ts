@@ -406,6 +406,7 @@ export function createTerminal(
                 (pack.available && (iconPackId !== pack.packId || staleMappings));
             state.iconPack = { available: pack.available, hasAnimations: pack.hasAnimations, status: 'ready' };
             iconPackId = pack.packId;
+            networkStatus.setIconPack(pack.available ? pack.packId : null);
             icons.enabled(iconsEnabled && pack.available);
             if (changed) {
                 if (reloadItemsForPack) state.itemIcons = null;
@@ -547,8 +548,10 @@ export function createTerminal(
         }
         if (state.gridStatus !== 'ready') return;
         const grid = state.grids.find((grid) => grid.key === state.route.gridKey);
-        if (!grid) settings.block('GRID_NOT_FOUND');
-        else {
+        if (!grid) {
+            statusRequested = false;
+            settings.block('GRID_NOT_FOUND');
+        } else {
             // Discovery polls refresh settings, but only navigation and explicit refresh request a scan.
             if (statusRequested) {
                 statusRequested = false;
@@ -658,6 +661,7 @@ export function createTerminal(
                 history.block(state.gridError);
                 trackingCatalog.clear(state.gridError);
                 trackingRelated.clear(state.gridError);
+                statusRequested = false;
                 networkStatus.clear();
                 settings.block(state.gridError);
                 standingOrders.block(state.gridError);

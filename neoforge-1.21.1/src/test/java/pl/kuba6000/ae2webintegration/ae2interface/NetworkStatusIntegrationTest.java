@@ -1,11 +1,17 @@
 package pl.kuba6000.ae2webintegration.ae2interface;
 
+import static appeng.menu.me.networktool.NetworkStatus.fromGrid;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
+import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.world.item.Items;
@@ -18,7 +24,8 @@ import appeng.api.networking.pathing.ChannelMode;
 import appeng.api.stacks.AEItemKey;
 import appeng.me.Grid;
 import appeng.me.service.PathingService;
-import appeng.menu.me.networktool.NetworkStatus;
+import appeng.menu.me.networktool.MachineGroup;
+import pl.kuba6000.ae2webintegration.core.grid.NetworkStatus;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
 
 class NetworkStatusIntegrationTest {
@@ -43,8 +50,8 @@ class NetworkStatusIntegrationTest {
         when(grid.getMachineClasses()).thenReturn(List.of(Object.class));
         when(grid.getMachineNodes(Object.class)).thenReturn(nodes);
 
-        var tool = NetworkStatus.fromGrid(grid);
-        var status = web.web$getNetworkStatus();
+        appeng.menu.me.networktool.NetworkStatus tool = fromGrid(grid);
+        NetworkStatus status = web.web$getNetworkStatus();
         assertEquals(4, status.nodeCount());
         assertEquals(tool.getStoredPower(), status.storedEnergy());
         assertEquals(tool.getMaxStoredPower(), status.maxEnergy());
@@ -56,8 +63,8 @@ class NetworkStatusIntegrationTest {
                 .size(),
             status.machines()
                 .size());
-        for (var group : tool.getGroupedMachines()) {
-            var actual = status.machines()
+        for (MachineGroup group : tool.getGroupedMachines()) {
+            NetworkStatus.Machine actual = status.machines()
                 .stream()
                 .filter(machine -> machine.missingChannel() == group.isMissingChannel())
                 .findFirst()
@@ -71,7 +78,7 @@ class NetworkStatusIntegrationTest {
         }
 
         when(pathing.getChannelMode()).thenReturn(ChannelMode.INFINITE);
-        var unlimited = web.web$getNetworkStatus();
+        NetworkStatus unlimited = web.web$getNetworkStatus();
         assertFalse(unlimited.channelsEnabled());
         assertNull(unlimited.channelsUsed());
         assertEquals(
@@ -82,6 +89,26 @@ class NetworkStatusIntegrationTest {
             unlimited.machines()
                 .getFirst()
                 .missingChannel());
+    }
+
+    @Test
+    void oversizedGridSkipsPotentiallyUnboundedPowerProviderRefresh() {
+        Grid grid = mock(Grid.class);
+        IAEGrid web = (IAEGrid) grid;
+        when(web.web$getNetworkStatus()).thenCallRealMethod();
+        PathingService pathing = mock(PathingService.class);
+        when(grid.getPathingService()).thenReturn(pathing);
+        when(pathing.getChannelMode()).thenReturn(ChannelMode.DEFAULT);
+        IEnergyService energy = mock(IEnergyService.class);
+        when(grid.getEnergyService()).thenReturn(energy);
+        IGridNode hidden = mock(IGridNode.class, withSettings().stubOnly());
+        when(grid.getNodes()).thenReturn(Collections.nCopies(NetworkStatus.MAX_NODES + 1, hidden));
+
+        NetworkStatus status = web.web$getNetworkStatus();
+        assertEquals(NetworkStatus.MAX_NODES + 1, status.nodeCount());
+        assertTrue(status.truncated());
+        assertNull(status.storedEnergy());
+        verify(energy, never()).getStoredPower();
     }
 
     private static IGridNode machine(boolean hasChannel, double idlePower) {

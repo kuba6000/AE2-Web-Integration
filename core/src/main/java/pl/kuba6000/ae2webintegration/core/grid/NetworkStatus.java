@@ -35,7 +35,7 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
 
         final ResourceDescriptor resource;
         int count;
-        Double idlePower = 0.0;
+        double idlePower;
 
         Totals(IAEKey item) {
             resource = AE2Controller.itemIdentities.describe(item);
@@ -82,8 +82,8 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
                 groups.put(group, totals);
             }
             totals.count++;
-            totals.idlePower = totals.idlePower == null || idlePower == null ? null
-                : finite(totals.idlePower + idlePower);
+            // A single unknown reading makes the group total unknown. Convert non-finite sums at capture.
+            totals.idlePower += idlePower == null ? Double.NaN : idlePower;
         }
 
         public @NotNull NetworkStatus build(@Nullable Double storedEnergy, @Nullable Double maxEnergy,
@@ -91,7 +91,7 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
             List<Machine> machines = new ArrayList<>(groups.size());
             groups.forEach(
                 (group, totals) -> machines
-                    .add(new Machine(totals.resource, totals.count, totals.idlePower, group.missingChannel())));
+                    .add(new Machine(totals.resource, totals.count, finite(totals.idlePower), group.missingChannel())));
             return new NetworkStatus(
                 nodeCount,
                 channelsEnabled,

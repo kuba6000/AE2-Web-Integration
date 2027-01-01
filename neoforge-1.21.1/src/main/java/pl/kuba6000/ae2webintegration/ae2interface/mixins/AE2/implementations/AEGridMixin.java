@@ -1,6 +1,7 @@
 package pl.kuba6000.ae2webintegration.ae2interface.mixins.AE2.implementations;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -31,8 +32,11 @@ import com.google.common.collect.SetMultimap;
 import com.mojang.authlib.GameProfile;
 
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.energy.IEnergyService;
 import appeng.api.networking.pathing.ChannelMode;
+import appeng.api.networking.pathing.IPathingService;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.stacks.AEItemKey;
 import appeng.blockentity.networking.ControllerBlockEntity;
 import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
 import appeng.me.Grid;
@@ -95,14 +99,16 @@ public abstract class AEGridMixin implements IAEGrid, IGridPlayerSource, IGridPe
     @Override
     public @NotNull NetworkStatus web$getNetworkStatus() {
         Grid grid = (Grid) (Object) this;
-        var pathing = grid.getPathingService();
-        var energy = grid.getEnergyService();
-        var nodes = grid.getNodes();
+        IPathingService pathing = grid.getPathingService();
+        IEnergyService energy = grid.getEnergyService();
+        Collection<IGridNode> nodes = grid.getNodes();
         int nodeCount = nodes.size();
-        var builder = new NetworkStatus.Builder(nodeCount, pathing.getChannelMode() != ChannelMode.INFINITE);
+        NetworkStatus.Builder builder = new NetworkStatus.Builder(
+            nodeCount,
+            pathing.getChannelMode() != ChannelMode.INFINITE);
         for (IGridNode node : nodes) {
             if (!builder.visitNode()) break;
-            var display = node.getVisualRepresentation();
+            AEItemKey display = node.getVisualRepresentation();
             if (display != null) {
                 builder.add((IAEKey) (Object) display, node.getIdlePowerUsage(), !node.meetsChannelRequirements());
             }

@@ -805,7 +805,8 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                             averageUsage: 0,
                             channelsUsed: 0,
                             machines: []
-                        }
+                        },
+                        icons: url.searchParams.get('icons') === 'true' ? options.icons : null
                     })
                 );
             } else if (resource.endsWith('/settings')) {

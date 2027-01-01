@@ -11,8 +11,13 @@ export type NetworkStatusState = {
 export function createNetworkStatus(api: Api, changed: () => void) {
     const state: NetworkStatusState = { data: null, icons: null, loading: false, error: null };
     let request: AbortController | null = null;
+    let packId: string | null | undefined;
     return {
         state,
+        setIconPack(id: string | null) {
+            packId = id;
+            if (state.icons?.packId !== id) state.icons = null;
+        },
         clear() {
             request?.abort();
             request = null;
@@ -29,7 +34,8 @@ export function createNetworkStatus(api: Api, changed: () => void) {
                 const result = await api.networkStatus(key, current.signal, icons);
                 if (current.signal.aborted) return;
                 state.data = result.data;
-                state.icons = result.icons;
+                // Pack discovery and the snapshot can finish in either order. Never rescan for updated icons.
+                state.icons = packId === undefined || result.icons?.packId === packId ? result.icons : null;
             } catch (caught) {
                 if (current.signal.aborted) return;
                 state.data = null;
