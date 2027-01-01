@@ -15,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 /** Current schema creation and required tables; historical upgrades belong to registered migrations. */
 final class WorldSchema {
 
-    static final int VERSION = 12;
+    static final int VERSION = 13;
     private static final Set<String> TABLES = new HashSet<>(
         Arrays.asList(
             "world_schema",
@@ -364,6 +364,7 @@ final class WorldSchema {
                         PRIMARY KEY (provider_id, ordinal)
                     )
                     """);
+            AddonTypesMigration.addColumns(sql);
             sql.execute("CREATE INDEX grid_controllers_grid ON grid_controllers(grid_id)");
             sql.execute("CREATE INDEX history_stock_resource ON history_stock(resource_id, measurement_id, id)");
             sql.execute("CREATE INDEX history_flow_resource ON history_flow(resource_id, measurement_id, id)");

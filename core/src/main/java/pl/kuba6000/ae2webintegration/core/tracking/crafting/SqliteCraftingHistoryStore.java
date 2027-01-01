@@ -225,10 +225,11 @@ public final class SqliteCraftingHistoryStore {
             id = generatedId(insert);
         }
         if (description.itemKey() == null) {
-            try (PreparedStatement insert = db.prepareStatement("""
-                INSERT INTO crafting_resource_descriptions(crafting_resource_id, registry_namespace, registry_path,
-                    components, damage, display_name, resource_type) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """)) {
+            try (PreparedStatement insert = db.prepareStatement(
+                """
+                    INSERT INTO crafting_resource_descriptions(crafting_resource_id, registry_namespace, registry_path,
+                        components, damage, display_name, resource_type, addon_type, addon_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """)) {
                 insert.setLong(1, id);
                 insert.setString(2, description.registryNamespace());
                 insert.setString(3, description.registryPath());
@@ -239,6 +240,7 @@ public final class SqliteCraftingHistoryStore {
                     7,
                     description.resourceType()
                         .name());
+                ResourceCatalogue.bindAddonType(insert, 8, description.addonType());
                 insert.executeUpdate();
             }
         }
@@ -311,7 +313,8 @@ public final class SqliteCraftingHistoryStore {
                         CASE WHEN r.resource_id IS NULL THEN d.components ELSE c.components END components,
                         CASE WHEN r.resource_id IS NULL THEN d.damage ELSE c.damage END damage,
                         CASE WHEN r.resource_id IS NULL THEN d.display_name ELSE c.display_name END display_name,
-                        CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type
+                        CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type,
+                        coalesce(c.addon_type, d.addon_type) addon_type, coalesce(c.addon_label, d.addon_label) addon_label
                     FROM crafting_jobs j JOIN grids g ON j.grid_id = g.id
                     JOIN crafting_products p ON p.job_id = j.id
                     JOIN crafting_resources r ON r.id = p.crafting_resource_id
@@ -410,7 +413,8 @@ public final class SqliteCraftingHistoryStore {
                 CASE WHEN r.resource_id IS NULL THEN d.components ELSE c.components END components,
                 CASE WHEN r.resource_id IS NULL THEN d.damage ELSE c.damage END damage,
                 CASE WHEN r.resource_id IS NULL THEN d.display_name ELSE c.display_name END display_name,
-                CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type
+                CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type,
+                coalesce(c.addon_type, d.addon_type) addon_type, coalesce(c.addon_label, d.addon_label) addon_label
             FROM crafting_resources r LEFT JOIN history_resources c ON c.id = r.resource_id
             LEFT JOIN crafting_resource_descriptions d ON d.crafting_resource_id = r.id
             WHERE r.job_id = ?
@@ -428,7 +432,8 @@ public final class SqliteCraftingHistoryStore {
                 rows.getString("display_name"),
                 ResourceType.valueOf(rows.getString("resource_type")),
                 item == null ? null : StableKey.parse(item),
-                base == null ? null : StableKey.parse(base)),
+                base == null ? null : StableKey.parse(base),
+                ResourceCatalogue.readAddonType(rows)),
             rows.getLong("quantity"));
     }
 

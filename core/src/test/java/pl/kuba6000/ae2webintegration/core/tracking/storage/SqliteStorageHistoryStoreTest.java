@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
@@ -31,6 +32,61 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @Tag(SQLITE)
 class SqliteStorageHistoryStoreTest {
+
+    @Test
+    void addonFiltersUsePersistedIdsAcrossPagesAndRestart() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey aer = StableKey.random();
+        StableKey ignis = StableKey.random();
+        StableKey gas = StableKey.random();
+        long now = System.currentTimeMillis();
+        AddonType aspects = new AddonType("thaumicenergistics.api.storage.IEssentiaStorageChannel", "Essentia");
+        AddonType chemical = new AddonType("mod:chemical", "Essentia");
+        Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
+        descriptions.put(aer, new ResourceDescriptor(null, null, 0, 0, "Aer", ResourceType.OTHER, aer, null, aspects));
+        descriptions
+            .put(ignis, new ResourceDescriptor(null, null, 0, 0, "Ignis", ResourceType.OTHER, ignis, null, aspects));
+        descriptions.put(gas, new ResourceDescriptor(null, null, 0, 0, "Gas", ResourceType.OTHER, gas, null, chemical));
+        try (SqliteStorageHistoryStore store = store(100)) {
+            WorldHistoryFixtures.register(store, grid);
+            store.append(
+                grid,
+                descriptions,
+                Arrays.asList(stock(aer, now, 3), stock(ignis, now, 4), stock(gas, now, 5)));
+        }
+        try (SqliteStorageHistoryStore store = store(100)) {
+            IStorageHistoryStore.ResourceFilter filter = new IStorageHistoryStore.ResourceFilter(
+                null,
+                ResourceType.OTHER,
+                IStorageHistoryStore.ResourceSort.STOCK,
+                now - 1,
+                now,
+                null,
+                aspects.id());
+            IStorageHistoryStore.ResourcePage first = store.resources(grid, null, filter, 1);
+            assertEquals(Arrays.asList(chemical, aspects), first.addonTypes());
+            assertEquals(Collections.singletonList(descriptions.get(ignis)), first.entries());
+            assertNotNull(first.nextAfter());
+            IStorageHistoryStore.ResourcePage next = store.resources(grid, first.nextAfter(), filter, 1);
+            assertEquals(Collections.singletonList(descriptions.get(aer)), next.entries());
+            assertNull(next.nextAfter());
+            assertEquals(first.addonTypes(), next.addonTypes());
+            IStorageHistoryStore.ResourcePage empty = store.resources(
+                grid,
+                null,
+                new IStorageHistoryStore.ResourceFilter(
+                    null,
+                    ResourceType.ITEM,
+                    IStorageHistoryStore.ResourceSort.NAME,
+                    now - 1,
+                    now),
+                1);
+            assertTrue(
+                empty.entries()
+                    .isEmpty());
+            assertEquals(first.addonTypes(), empty.addonTypes());
+        }
+    }
 
     @Test
     void stockChangeRanksBoundedSnapshotsBeforeUnknownChanges() throws Exception {

@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.http.ApiStatus;
 import pl.kuba6000.ae2webintegration.core.http.ErrorResponse;
@@ -82,6 +83,10 @@ public final class GetTrackingResources extends HistoryRequest {
     @QueryParam("type")
     String type;
 
+    /** Exact, case-sensitive addon type ID from addonTypes. Requires type=OTHER. Omit for all matching types. */
+    @QueryParam("addonType")
+    String addonType;
+
     /**
      * NAME (default), NAME_DESC, RECENT, STOCK, STOCK_GAIN, STOCK_LOSS, INPUT, OUTPUT, NET_GAIN, NET_LOSS,
      * OPERATIONS, INSERTS or EXTRACTS. STOCK_GAIN and STOCK_LOSS order by final minus initial stock, highest
@@ -123,6 +128,8 @@ public final class GetTrackingResources extends HistoryRequest {
     /**
      * @param status         request status
      * @param data           retained resource descriptions
+     * @param addonTypes     Native types in the retained network or device results before search, type filtering and
+     *                       paging
      * @param nextAfter      exclusive cursor for the next page, or null
      * @param lastObservedAt last stock or flow observation for each resource, in Unix epoch milliseconds
      * @param activity       recorded totals by key, including whole flow intervals ending inside the window (exclusive
@@ -139,17 +146,20 @@ public final class GetTrackingResources extends HistoryRequest {
     @Desugar
     public record Response(@NotNull ApiStatus status, @NotNull List<Resource> data, @Nullable String nextAfter,
         @NotNull Map<String, Long> lastObservedAt, @NotNull Map<String, Activity> activity,
-        @NotNull Map<String, Stock> stock, long windowEnd, @Nullable IconMappings icons) implements IResponseBody {}
+        @NotNull Map<String, Stock> stock, long windowEnd, @Nullable IconMappings icons,
+        @NotNull List<AddonType> addonTypes) implements IResponseBody {}
 
     private ResourceFilter filter() {
         long from = TrackingPage.windowStart(limit, search, minutes, until);
         ResourceType category = type == null ? null : ResourceType.valueOf(type);
+        if (addonType != null && (category != ResourceType.OTHER || !AddonType.validId(addonType)))
+            throw new IllegalArgumentException("Invalid addon type");
         ResourceSort order = ResourceSort.valueOf(sort);
         if (category == null && order.requiresType())
             throw new IllegalArgumentException("Quantity ranking requires a type");
         if (deviceId != null && (order == ResourceSort.STOCK || order.ranksStockChange()))
             throw new IllegalArgumentException("Device stock unavailable");
-        return new ResourceFilter(search, category, order, from, until, TrackingPage.positiveId(deviceId));
+        return new ResourceFilter(search, category, order, from, until, TrackingPage.positiveId(deviceId), addonType);
     }
 
     @Override
@@ -186,7 +196,8 @@ public final class GetTrackingResources extends HistoryRequest {
                     page.activity(),
                     page.stock(),
                     until,
-                    mappings));
+                    mappings,
+                    page.addonTypes()));
         } catch (IStorageHistoryStore.StaleCursorException stale) {
             deny(ApiStatus.STALE_CURSOR);
         } catch (IOException failure) {

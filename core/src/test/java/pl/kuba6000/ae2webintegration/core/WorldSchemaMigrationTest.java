@@ -47,13 +47,17 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "12");
+                    assertScalar(db, "SELECT version FROM world_schema", "13");
                     assertScalar(db, "SELECT identities_imported FROM world_schema", "1");
                     assertScalar(
                         db,
                         "SELECT name || ':' || stock_seconds || ':' || flow_seconds FROM grids",
                         "Preserved:600:120");
                     assertScalar(db, "SELECT quantity FROM history_stock", "987");
+                    assertScalar(
+                        db,
+                        "SELECT resource_type FROM history_resources WHERE addon_type IS NULL AND addon_label IS NULL",
+                        "ITEM");
                     assertScalar(db, "SELECT input_amount || ':' || output_amount FROM history_flow", "80:15");
                     assertScalar(db, "SELECT player_name FROM crafting_requesters", "Original player");
                     assertScalar(
@@ -82,12 +86,16 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "12");
+                    assertScalar(db, "SELECT version FROM world_schema", "13");
                     assertScalar(
                         db,
                         "SELECT name || ':' || stock_seconds || ':' || flow_seconds || ':' || standing_orders_enabled FROM grids",
                         "Preserved:600:120:1");
                     assertScalar(db, "SELECT quantity FROM history_stock", "987");
+                    assertScalar(
+                        db,
+                        "SELECT resource_type FROM history_resources WHERE addon_type IS NULL AND addon_label IS NULL",
+                        "ITEM");
                     assertScalar(db, "SELECT count(*) FROM crafting_jobs", "2");
                     assertScalar(db, requesters(true), SCHEMA_TEN_REQUESTERS);
                     assertScalar(
@@ -239,7 +247,7 @@ class WorldSchemaMigrationTest {
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
             database.read(db -> {
-                assertScalar(db, "SELECT version FROM world_schema", "12");
+                assertScalar(db, "SELECT version FROM world_schema", "13");
                 assertScalar(db, "SELECT extension FROM resource_pins", "Preserved extension");
                 assertScalar(db, "SELECT home_group_key IS NULL FROM resource_pins", "1");
                 return null;
@@ -264,7 +272,7 @@ class WorldSchemaMigrationTest {
             assertThrows(IOException.class, database::open);
         }
         try (Connection db = connect(file)) {
-            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "12");
+            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "13");
             assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'crafting_provider_intervals'", "0");
             if (upgrade) {
                 assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'home_pin_groups'", "0");

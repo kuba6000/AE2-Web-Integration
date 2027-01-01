@@ -10,6 +10,7 @@ import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
@@ -53,14 +54,24 @@ public final class ResourceCatalogue {
             AND (b.id IS NULL OR (m.observed_at, m.id) > (b.observed_at, b.id))
         """.replace("%observed%", RETAINED_STOCK_OBSERVATION);
 
+    public static void bindAddonType(@NotNull PreparedStatement query, int index, @Nullable AddonType type)
+        throws SQLException {
+        query.setString(index, type == null ? null : type.id());
+        query.setString(index + 1, type == null ? null : type.label());
+    }
+
+    public static @Nullable AddonType readAddonType(@NotNull ResultSet row) throws SQLException {
+        return AddonType.of(row.getString("addon_type"), row.getString("addon_label"));
+    }
+
     public static void upsert(@NotNull Connection db, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
         @NotNull Set<StableKey> referenced) throws SQLException {
         try (PreparedStatement upsert = db.prepareStatement("""
             INSERT INTO history_resources (
                 item_key, registry_namespace, registry_path, components, damage,
-                display_name, resource_type, base_key
+                display_name, resource_type, base_key, addon_type, addon_label
             )
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             WHERE ? OR EXISTS (SELECT 1 FROM history_resources WHERE item_key = ?)
             ON CONFLICT(item_key) DO UPDATE SET
                 registry_namespace = excluded.registry_namespace,
@@ -69,6 +80,7 @@ public final class ResourceCatalogue {
                 damage = excluded.damage,
                 display_name = excluded.display_name,
                 resource_type = excluded.resource_type,
+                addon_type = excluded.addon_type, addon_label = excluded.addon_label,
                 base_key = COALESCE(excluded.base_key, history_resources.base_key)
             WHERE history_resources.registry_namespace IS NOT excluded.registry_namespace
                 OR history_resources.registry_path IS NOT excluded.registry_path
@@ -76,6 +88,8 @@ public final class ResourceCatalogue {
                 OR history_resources.damage IS NOT excluded.damage
                 OR history_resources.display_name IS NOT excluded.display_name
                 OR history_resources.resource_type IS NOT excluded.resource_type
+                OR history_resources.addon_type IS NOT excluded.addon_type
+                OR history_resources.addon_label IS NOT excluded.addon_label
                 OR history_resources.base_key IS NOT COALESCE(excluded.base_key, history_resources.base_key)
             """)) {
             for (Map.Entry<StableKey, ResourceDescriptor> entry : descriptions.entrySet()) {
@@ -98,9 +112,10 @@ public final class ResourceCatalogue {
                     description.baseKey() == null ? null
                         : description.baseKey()
                             .toString());
-                upsert.setBoolean(9, referenced.contains(entry.getKey()));
+                bindAddonType(upsert, 9, description.addonType());
+                upsert.setBoolean(11, referenced.contains(entry.getKey()));
                 upsert.setString(
-                    10,
+                    12,
                     entry.getKey()
                         .toString());
                 upsert.addBatch();

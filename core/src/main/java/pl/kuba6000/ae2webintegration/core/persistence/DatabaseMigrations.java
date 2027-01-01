@@ -14,8 +14,11 @@ import org.jetbrains.annotations.NotNull;
 /** Version-driven upgrades using the world's existing startup transaction. */
 final class DatabaseMigrations {
 
-    private static final List<DatabaseMigration> MIGRATIONS = Arrays
-        .asList(new HomePinGroupsMigration(), new StandingOrdersMigration(), new FlowDevicesMigration());
+    private static final List<DatabaseMigration> MIGRATIONS = Arrays.asList(
+        new HomePinGroupsMigration(),
+        new StandingOrdersMigration(),
+        new FlowDevicesMigration(),
+        new AddonTypesMigration());
 
     private DatabaseMigrations() {}
 

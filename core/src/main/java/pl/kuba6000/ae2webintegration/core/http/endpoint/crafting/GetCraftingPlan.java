@@ -16,6 +16,7 @@ import com.github.bsideup.jabel.Desugar;
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.CraftingPlanRegistry;
@@ -153,8 +154,8 @@ public final class GetCraftingPlan extends ISyncedRequest {
 
             public JobItem(@Nullable String registryNamespace, @Nullable String registryPath,
                 @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-                long stored, long requested, long missing, long steps, double usedPercent, @Nullable StableKey itemKey,
-                @Nullable IconMappings.Reference icon) {
+                @Nullable AddonType addonType, long stored, long requested, long missing, long steps,
+                double usedPercent, @Nullable StableKey itemKey, @Nullable IconMappings.Reference icon) {
                 super(
                     registryNamespace,
                     registryPath,
@@ -162,6 +163,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
                     componentCount,
                     damage,
                     resourceType,
+                    addonType,
                     itemKey,
                     icon);
                 this.stored = stored;
@@ -245,6 +247,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
                             key.web$getComponentCount(),
                             key.web$getDamage(),
                             key.web$getResourceType(),
+                            key.web$getAddonType(),
                             stored,
                             requested,
                             missing,

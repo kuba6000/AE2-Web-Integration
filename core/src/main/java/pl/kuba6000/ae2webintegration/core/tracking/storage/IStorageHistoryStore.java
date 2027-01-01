@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -69,7 +70,12 @@ public interface IStorageHistoryStore extends AutoCloseable {
 
     @Desugar
     record ResourceFilter(@Nullable String search, @Nullable ResourceType type, @NotNull ResourceSort sort, long from,
-        long until, @Nullable Long deviceId) {
+        long until, @Nullable Long deviceId, @Nullable String addonType) {
+
+        public ResourceFilter(@Nullable String search, @Nullable ResourceType type, @NotNull ResourceSort sort,
+            long from, long until, @Nullable Long deviceId) {
+            this(search, type, sort, from, until, deviceId, null);
+        }
 
         public ResourceFilter(@Nullable String search, @Nullable ResourceType type, @NotNull ResourceSort sort,
             long from, long until) {
@@ -122,7 +128,7 @@ public interface IStorageHistoryStore extends AutoCloseable {
     @Desugar
     record ResourcePage(@NotNull List<ResourceDescriptor> entries, @Nullable Long nextAfter,
         @NotNull Map<String, Long> lastObservedAt, @NotNull Map<String, Activity> activity,
-        @NotNull Map<String, Stock> stock) {
+        @NotNull Map<String, Stock> stock, @NotNull List<AddonType> addonTypes) {
 
         public static ResourcePage empty() {
             return new ResourcePage(
@@ -130,7 +136,8 @@ public interface IStorageHistoryStore extends AutoCloseable {
                 null,
                 Collections.emptyMap(),
                 Collections.emptyMap(),
-                Collections.emptyMap());
+                Collections.emptyMap(),
+                Collections.emptyList());
         }
     }
 

@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.core.http.dto;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -18,6 +19,8 @@ public class ResourceDescription {
      * @example ITEM
      */
     public final @NotNull ResourceType resourceType;
+    /** Native type for OTHER resources, null for built-in or unknown types and older history. */
+    public final @Nullable AddonType addonType;
     /**
      * Native registry path without namespace or damage; null when unavailable.
      *
@@ -55,13 +58,14 @@ public class ResourceDescription {
 
     protected ResourceDescription(@Nullable String registryNamespace, @Nullable String registryPath,
         @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-        @Nullable StableKey itemKey, @Nullable IconMappings.Reference icon) {
+        @Nullable AddonType addonType, @Nullable StableKey itemKey, @Nullable IconMappings.Reference icon) {
         this.registryNamespace = registryNamespace;
         this.registryPath = registryPath;
         this.displayName = displayName;
         this.componentCount = componentCount;
         this.damage = damage;
         this.resourceType = resourceType;
+        this.addonType = addonType;
         this.itemKey = itemKey;
         this.icon = icon;
     }
@@ -74,6 +78,7 @@ public class ResourceDescription {
             descriptor.componentCount(),
             descriptor.damage(),
             descriptor.resourceType(),
+            descriptor.addonType(),
             descriptor.itemKey(),
             mappings == null || descriptor.itemKey() == null ? null
                 : mappings.resolve(descriptor.itemKey(), descriptor.baseKey()));

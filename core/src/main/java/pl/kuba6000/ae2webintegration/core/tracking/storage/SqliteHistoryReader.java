@@ -21,6 +21,7 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore.Table;
 
@@ -294,7 +295,8 @@ final class SqliteHistoryReader {
             row.getString("display_name"),
             ResourceType.valueOf(row.getString("resource_type")),
             StableKey.parse(row.getString("item_key")),
-            baseKey == null ? null : StableKey.parse(baseKey));
+            baseKey == null ? null : StableKey.parse(baseKey),
+            ResourceCatalogue.readAddonType(row));
     }
 
 }

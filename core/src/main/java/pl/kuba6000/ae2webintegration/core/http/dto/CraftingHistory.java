@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
@@ -95,10 +96,19 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
 
         public ResourceTiming(@Nullable String registryNamespace, @Nullable String registryPath,
             @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-            long timeSpentOn, long craftedTotal, double shareInCraftingTime, double shareInCraftingTimeCombined,
-            double craftsPerSec, @NotNull ArrayList<Timing> timings, @Nullable IconMappings.Reference icon,
-            @Nullable StableKey itemKey, @NotNull List<String> providers) {
-            super(registryNamespace, registryPath, displayName, componentCount, damage, resourceType, itemKey, icon);
+            @Nullable AddonType addonType, long timeSpentOn, long craftedTotal, double shareInCraftingTime,
+            double shareInCraftingTimeCombined, double craftsPerSec, @NotNull ArrayList<Timing> timings,
+            @Nullable IconMappings.Reference icon, @Nullable StableKey itemKey, @NotNull List<String> providers) {
+            super(
+                registryNamespace,
+                registryPath,
+                displayName,
+                componentCount,
+                damage,
+                resourceType,
+                addonType,
+                itemKey,
+                icon);
             this.timeSpentOn = timeSpentOn;
             this.craftedTotal = craftedTotal;
             this.shareInCraftingTime = shareInCraftingTime;
@@ -152,6 +162,8 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
                         .damage(),
                     resource.description()
                         .resourceType(),
+                    resource.description()
+                        .addonType(),
                     spent,
                     craftedTotal,
                     share,

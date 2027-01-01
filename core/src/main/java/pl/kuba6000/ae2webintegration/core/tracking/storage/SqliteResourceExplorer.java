@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import org.sqlite.Collation;
 import org.sqlite.Function;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.grid.GridSide;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
@@ -52,14 +53,15 @@ final class SqliteResourceExplorer {
             FROM measurements m JOIN history_flow f ON f.measurement_id = m.id GROUP BY resource_id
         ), samples AS (
             SELECT resource_id, seen FROM stock_times UNION ALL SELECT resource_id, seen FROM transfers
-        ), retained AS (
-            SELECT resource_id, MAX(seen) seen FROM samples GROUP BY resource_id
+        ), retained AS MATERIALIZED (
+            SELECT resource_id id, MAX(seen) seen FROM samples GROUP BY resource_id
+        ), scope AS (
+            SELECT retained.id, retained.seen, ls.quantity, ls.seen stock_at, t.has_flow, t.incoming, t.outgoing,
+                t.inserts, t.extracts, ls.initial
+            FROM retained
+            LEFT JOIN transfers t ON t.resource_id = retained.id
+            LEFT JOIN latest_stock ls ON ls.resource_id = retained.id
         )
-        SELECT retained.resource_id id, retained.seen, ls.quantity, ls.seen stock_at, t.has_flow, t.incoming, t.outgoing,
-            t.inserts, t.extracts, ls.initial
-        FROM retained
-        LEFT JOIN transfers t ON t.resource_id = retained.resource_id
-        LEFT JOIN latest_stock ls ON ls.resource_id = retained.resource_id
         """;
 
     private static final String STOCK_AT = """
@@ -116,15 +118,17 @@ final class SqliteResourceExplorer {
         .replace("%initial%", INITIAL);
 
     private static final String DEVICE_RESOURCES = """
-        SELECT f.resource_id id, MAX(m.observed_at) seen, NULL quantity, NULL stock_at, 1 has_flow,
-            sum(d.incoming) incoming, sum(d.outgoing) outgoing, sum(d.ins) inserts, sum(d.outs) extracts
-        FROM grids g CROSS JOIN history_devices h ON h.grid_id=g.id
-        CROSS JOIN history_measurements m ON m.grid_id=g.id
-        CROSS JOIN history_flow f ON f.measurement_id=m.id
-        CROSS JOIN history_flow_devices d ON d.flow_id=f.id AND d.device_id=h.id
-        WHERE g.grid_key=?1 AND h.id=?9 AND m.observed_at>?3 AND m.observed_at<=?2
-            AND m.observed_at>=?8-g.retention_days*86400000
-        GROUP BY f.resource_id
+        WITH retained AS MATERIALIZED (
+            SELECT f.resource_id id, MAX(m.observed_at) seen, NULL quantity, NULL stock_at, 1 has_flow,
+                sum(d.incoming) incoming, sum(d.outgoing) outgoing, sum(d.ins) inserts, sum(d.outs) extracts
+            FROM grids g CROSS JOIN history_devices h ON h.grid_id=g.id
+            CROSS JOIN history_measurements m ON m.grid_id=g.id
+            CROSS JOIN history_flow f ON f.measurement_id=m.id
+            CROSS JOIN history_flow_devices d ON d.flow_id=f.id AND d.device_id=h.id
+            WHERE g.grid_key=?1 AND h.id=?9 AND m.observed_at>?3 AND m.observed_at<=?2
+                AND m.observed_at>=?8-g.retention_days*86400000
+            GROUP BY f.resource_id
+        ), scope AS (SELECT * FROM retained)
         """;
 
     static ResourcePage read(Connection db, StableKey grid, @Nullable Long after, ResourceFilter filter, int limit)
@@ -142,17 +146,26 @@ final class SqliteResourceExplorer {
             : filter.sort()
                 .ranksStockChange() ? STOCK_CHANGES : GRID_RESOURCES;
         String sql = """
-            WITH candidates AS (
-                SELECT s.*,r.display_name,%score% AS score FROM (%source%) s JOIN history_resources r ON r.id = s.id
-                WHERE (?4 IS NULL OR r.resource_type = ?4) AND (?5 IS NULL OR instr(lower(r.display_name), lower(?5)) > 0
+            %source%, candidates AS (
+                SELECT s.*,r.display_name,%score% AS score FROM scope s JOIN history_resources r ON r.id = s.id
+                WHERE (?10 IS NULL OR r.addon_type = ?10) AND (?4 IS NULL OR r.resource_type = ?4)
+                    AND (?5 IS NULL OR instr(lower(r.display_name), lower(?5)) > 0
                     OR instr(lower(coalesce(r.registry_namespace, '') || ':' || coalesce(r.registry_path, '')), lower(?5)) > 0)
             ), ranked AS (
                 SELECT *, row_number() OVER (ORDER BY %s, id) AS ordinal FROM candidates
+            ), page AS (
+                SELECT * FROM ranked WHERE ?6 IS NULL OR ordinal >= (SELECT ordinal FROM ranked WHERE id = ?6)
+                ORDER BY ordinal LIMIT ?7
+            ), selected AS (
+                SELECT id, ordinal FROM page
+                UNION ALL
+                SELECT min(s.id), 0 FROM retained s JOIN history_resources r ON r.id = s.id
+                WHERE r.addon_type IS NOT NULL GROUP BY r.addon_type
             )
-            SELECT r.*, seen, quantity, stock_at, incoming, outgoing, inserts, extracts, has_flow, score
-            FROM ranked JOIN history_resources r ON r.id = ranked.id
-            WHERE ?6 IS NULL OR ordinal >= (SELECT ordinal FROM ranked WHERE id = ?6)
-            ORDER BY ordinal LIMIT ?7
+            SELECT r.*, selected.ordinal, seen, quantity, stock_at, incoming, outgoing, inserts, extracts, has_flow, score
+            FROM selected JOIN history_resources r ON r.id = selected.id
+            LEFT JOIN page ON page.ordinal = selected.ordinal
+            ORDER BY selected.ordinal, r.addon_type
             """
             .replace("%source%", source)
             .replace("%score%", score)
@@ -176,15 +189,27 @@ final class SqliteResourceExplorer {
             query.setInt(7, after == null ? limit + 1 : limit + 2);
             query.setLong(8, System.currentTimeMillis());
             if (filter.deviceId() != null) query.setLong(9, filter.deviceId());
+            query.setString(10, filter.addonType());
             try (ResultSet rows = query.executeQuery()) {
-                skipCursor(rows, after);
+                // Ordinal zero carries one representative per type, even for an empty filtered page.
+                List<AddonType> types = new ArrayList<>();
+                boolean present = rows.next();
+                while (present && rows.getLong("ordinal") == 0) {
+                    AddonType type = ResourceCatalogue.readAddonType(rows);
+                    if (type != null) types.add(type);
+                    present = rows.next();
+                }
+                if (after != null) {
+                    if (!present) throw new StaleCursorException();
+                    present = rows.next();
+                }
                 List<ResourceDescriptor> entries = new ArrayList<>();
                 Map<String, Long> seen = new HashMap<>();
                 Map<String, Activity> activity = new HashMap<>();
                 Map<String, Stock> stock = new HashMap<>();
                 Long cursor = null;
-                while (rows.next()) {
-                    if (entries.size() == limit) return new ResourcePage(entries, cursor, seen, activity, stock);
+                while (present) {
+                    if (entries.size() == limit) return new ResourcePage(entries, cursor, seen, activity, stock, types);
                     entries.add(SqliteHistoryReader.readDescription(rows));
                     String key = rows.getString("item_key");
                     seen.put(key, rows.getLong("seen"));
@@ -204,8 +229,9 @@ final class SqliteResourceExplorer {
                             rows.getString("inserts"),
                             rows.getString("extracts")));
                     cursor = rows.getLong("id");
+                    present = rows.next();
                 }
-                return new ResourcePage(entries, null, seen, activity, stock);
+                return new ResourcePage(entries, null, seen, activity, stock, types);
             }
         }
     }
@@ -321,12 +347,6 @@ final class SqliteResourceExplorer {
             Function.create(db, "exact_sum", new ExactSum(), 1, Function.FLAG_DETERMINISTIC);
             return ranking.read(sql.replace("sum(", "exact_sum("));
         }
-    }
-
-    // Fetch the cursor itself as a sentinel. An empty result now distinguishes a missing
-    // cursor from an existing cursor at the very end of the ranking.
-    private static void skipCursor(ResultSet rows, @Nullable Long after) throws SQLException, StaleCursorException {
-        if (after != null && !rows.next()) throw new StaleCursorException();
     }
 
     private static DevicePage devicePage(Connection db, StableKey grid, @Nullable Long after, DeviceFilter filter,

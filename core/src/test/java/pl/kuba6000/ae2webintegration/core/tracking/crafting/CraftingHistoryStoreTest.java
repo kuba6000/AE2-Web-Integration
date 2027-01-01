@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
@@ -530,7 +531,16 @@ class CraftingHistoryStoreTest {
             Collections.singletonList(
                 new CompletedCrafting.Resource(
                     new ResourceSnapshot(
-                        new ResourceDescriptor(null, null, 0, 0, "Essentia Łódź 🧪", ResourceType.OTHER, null, null),
+                        new ResourceDescriptor(
+                            null,
+                            null,
+                            0,
+                            0,
+                            "Essentia Łódź 🧪",
+                            ResourceType.OTHER,
+                            null,
+                            null,
+                            new AddonType("essentia", "Essentia")),
                         80),
                     500,
                     Collections.singletonList(new CompletedCrafting.Interval(now - 900, now - 400)),

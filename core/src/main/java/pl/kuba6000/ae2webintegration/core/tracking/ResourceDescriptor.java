@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
@@ -13,7 +14,22 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 @Desugar
 public record ResourceDescriptor(@Nullable String registryNamespace, @Nullable String registryPath, int componentCount,
     int damage, @NotNull String displayName, @NotNull ResourceType resourceType, @Nullable StableKey itemKey,
-    @Nullable StableKey baseKey) {
+    @Nullable StableKey baseKey, @Nullable AddonType addonType) {
+
+    public ResourceDescriptor(@Nullable String registryNamespace, @Nullable String registryPath, int componentCount,
+        int damage, @NotNull String displayName, @NotNull ResourceType resourceType, @Nullable StableKey itemKey,
+        @Nullable StableKey baseKey) {
+        this(
+            registryNamespace,
+            registryPath,
+            componentCount,
+            damage,
+            displayName,
+            resourceType,
+            itemKey,
+            baseKey,
+            null);
+    }
 
     /** Read only on the native server thread. Unsupported identities remain displayable without a key. */
     public static @NotNull ResourceDescriptor capture(@NotNull IAEKey key, @Nullable StableKey itemKey,
@@ -26,6 +42,7 @@ public record ResourceDescriptor(@Nullable String registryNamespace, @Nullable S
             key.web$getDisplayName(),
             key.web$getResourceType(),
             itemKey,
-            baseKey);
+            baseKey,
+            key.web$getAddonType());
     }
 }

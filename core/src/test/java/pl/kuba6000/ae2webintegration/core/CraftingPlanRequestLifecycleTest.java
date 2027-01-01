@@ -258,6 +258,7 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
             2,
             7,
             ResourceType.ITEM,
+            null,
             8,
             12,
             3,

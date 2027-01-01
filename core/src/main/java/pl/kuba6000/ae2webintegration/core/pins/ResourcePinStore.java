@@ -305,7 +305,8 @@ public final class ResourcePinStore {
                                 rows.getString("display_name"),
                                 ResourceType.valueOf(rows.getString("resource_type")),
                                 item,
-                                base == null ? null : StableKey.parse(base)),
+                                base == null ? null : StableKey.parse(base),
+                                ResourceCatalogue.readAddonType(rows)),
                             nullableInt(rows, "terminal_order"),
                             nullableInt(rows, "home_order"),
                             rows.getString("home_group_key") == null ? null
