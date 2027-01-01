@@ -13,6 +13,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.me.Grid;
 import pl.kuba6000.ae2webintegration.ae2interface.implementations.NativeItemIdentity;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
@@ -30,6 +31,17 @@ public abstract class AEItemMixin implements IAEKey {
     }
 
     @Override
+    public @Nullable AddonType web$getAddonType() {
+        if (web$getResourceType() != ResourceType.OTHER) return null;
+        var type = ((AEKey) (Object) this).getType();
+        return AddonType.of(
+            type.getId()
+                .toString(),
+            type.getDescription()
+                .getString());
+    }
+
+    @Override
     public @Nullable StableKey web$getKey() {
         return NativeItemIdentity.getKey((AEKey) (Object) this);
     }
@@ -43,7 +55,7 @@ public abstract class AEItemMixin implements IAEKey {
     }
 
     @Override
-    public @NotNull IAEKey web$copyIdentity() {
+    public @Nullable IAEKey web$copyIdentity() {
         return (IAEKey) NativeItemIdentity.copy((AEKey) (Object) this);
     }
 

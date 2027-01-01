@@ -38,7 +38,9 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.hash.Funnels;
 import com.google.common.hash.PrimitiveSink;
 
+import appeng.api.storage.data.AEStackTypeRegistry;
 import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
 import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import cpw.mods.fml.common.registry.GameData;
@@ -97,6 +99,26 @@ public final class LegacyItemIdentity {
     }
 
     public static @Nullable StableKey encode(@NotNull IAEStack<?> stack) {
+        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) return encodeCopy(stack);
+        IAEStack<?> normalized = copy(stack);
+        return normalized == null ? null : encodeCopy(normalized);
+    }
+
+    /** A registered ID is the disk discriminator. Network IDs depend on the installed types. */
+    public static @Nullable IAEStackType<?> addonType(@NotNull IAEStack<?> stack) {
+        try {
+            IAEStackType<?> type = stack.getStackType();
+            if (type == null) return null;
+            String id = type.getId();
+            if (id == null || id.isEmpty() || IAEStack.ST_ITEM.equals(id) || IAEStack.ST_FLUID.equals(id)) return null;
+            return AEStackTypeRegistry.getType(id) == type ? type : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    /** Addon stacks must be detached and reset by copy before entering this path. */
+    public static @Nullable StableKey encodeCopy(@NotNull IAEStack<?> stack) {
         if (stack instanceof AEItemStack item) {
             return encode(
                 "item",
@@ -113,17 +135,47 @@ public final class LegacyItemIdentity {
                 0,
                 (NBTTagCompound) fluid.getTagCompound());
         }
-        return null;
+        IAEStackType<?> type = addonType(stack);
+        if (type == null) return null;
+        try {
+            NBTTagCompound tag = stack.toNBTGeneric();
+            if (!type.getId()
+                .equals(tag.getString("StackType"))) return null;
+            StableKey key = encode("ae-stack", type.getId(), 0, tag);
+            // Some native readers cannot reconstruct an empty stack or all of its variant data.
+            if (key == null) return null;
+            IAEStack<?> decoded = type.loadStackFromNBT(tag);
+            return decoded != null && decoded.getStackType() == type && stack.equals(decoded) ? key : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
-    public static @NotNull IAEStack<?> copy(@NotNull IAEStack<?> stack) {
-        if (!(stack instanceof AEItemStack) && !(stack instanceof AEFluidStack)) {
-            throw new UnsupportedOperationException("Unsupported legacy resource identity");
+    public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack) {
+        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) {
+            // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
+            IAEStack<?> result = stack.copy();
+            result.reset();
+            return result;
         }
-        // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
-        IAEStack<?> result = stack.copy();
-        result.reset();
-        return result;
+        try {
+            IAEStack<?> result = stack.copy();
+            if (result == stack || result.getStackType() != stack.getStackType()) return null;
+            result.reset();
+            // The reverse cache probes a retained copy with live stacks from any grid.
+            if (!stack.equals(result) || !result.equals(stack)
+                || stack.hashCode() != result.hashCode()
+                || result.getStackSize() != 0
+                || result.isCraftable()
+                || result.getCountRequestable() != 0
+                || result.getCountRequestableCrafts() != 0
+                || result.getUsedPercent() != 0) {
+                return null;
+            }
+            return result;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
     private static @Nullable StableKey encode(String kind, @Nullable String registry, int metadata,

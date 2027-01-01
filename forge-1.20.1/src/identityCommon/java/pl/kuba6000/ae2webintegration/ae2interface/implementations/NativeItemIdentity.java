@@ -100,19 +100,17 @@ public final class NativeItemIdentity {
         });
     }
 
-    public static @NotNull AEKey copy(@NotNull AEKey key) {
+    public static @Nullable AEKey copy(@NotNull AEKey key) {
         // Built-in AE keys retain immutable identity under AE2's read-only tag/stack contract.
         if (key instanceof AEItemKey || key instanceof AEFluidKey) return key;
         return decodeCopy(key, key.toTagGeneric());
     }
 
-    private static @NotNull AEKey decodeCopy(@NotNull AEKey key, @NotNull CompoundTag tag) {
+    private static @Nullable AEKey decodeCopy(@NotNull AEKey key, @NotNull CompoundTag tag) {
         AEKey copy = key.getType()
             .loadKeyFromTag(tag);
-        if (copy == null) {
-            throw new UnsupportedOperationException("Native identity could not be decoded");
-        }
-        return copy;
+        // Some addon codecs drop variant data. Such a copy cannot represent the original in the reverse cache.
+        return copy != null && copy.getType() == key.getType() && key.equals(copy) ? copy : null;
     }
 
     private static @NotNull String kind(@NotNull AEKey key) {

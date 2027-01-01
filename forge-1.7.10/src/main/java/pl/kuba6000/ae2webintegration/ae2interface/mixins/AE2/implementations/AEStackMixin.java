@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
 import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import cpw.mods.fml.common.Loader;
@@ -18,6 +19,7 @@ import cpw.mods.fml.common.registry.GameData;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.FluidCraftResources;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.LegacyItemIdentity;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.LegacyResourceBaseline;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
@@ -40,14 +42,37 @@ public interface AEStackMixin extends IAEStack, IAEGenericStack, IAEKey {
     }
 
     @Override
+    default @Nullable AddonType web$getAddonType() {
+        if (this instanceof IAEItemStack || this instanceof IAEFluidStack) return null;
+        IAEStackType<?> type = LegacyItemIdentity.addonType(this);
+        if (type == null) return null;
+        String id = type.getId();
+        String label;
+        try {
+            label = type.getDisplayName();
+        } catch (RuntimeException unavailable) {
+            label = null;
+        }
+        // A server without addon translations may return the raw translation key.
+        if (label == null || label.endsWith("." + id)) label = Character.toUpperCase(id.charAt(0)) + id.substring(1);
+        return AddonType.of(id, label);
+    }
+
+    @Override
     default boolean web$supportsStableIdentity() {
         IAEStack<?> stack = this;
-        return stack instanceof AEItemStack || stack instanceof AEFluidStack;
+        return stack instanceof AEItemStack || stack instanceof AEFluidStack
+            || LegacyItemIdentity.addonType(stack) != null;
     }
 
     @Override
     default @Nullable StableKey web$getKey() {
         return LegacyItemIdentity.encode(this);
+    }
+
+    @Override
+    default @Nullable StableKey web$getCopiedKey() {
+        return LegacyItemIdentity.encodeCopy(this);
     }
 
     @Override
@@ -64,7 +89,7 @@ public interface AEStackMixin extends IAEStack, IAEGenericStack, IAEKey {
     }
 
     @Override
-    default @NotNull IAEKey web$copyIdentity() {
+    default @Nullable IAEKey web$copyIdentity() {
         return (IAEKey) LegacyItemIdentity.copy(this);
     }
 
