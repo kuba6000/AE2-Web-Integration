@@ -97,7 +97,6 @@ public final class CpuReader {
                 }
             }
         }
-        CpuObservation.Header header = header(cpu, busy, finalOutput, tracking);
         List<CpuObservation.Row> rows = new ArrayList<>();
         Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
         for (Map.Entry<IAEKey, Draft> entry : drafts.entrySet()) {
@@ -105,7 +104,7 @@ public final class CpuReader {
             StableKey itemKey;
             try {
                 itemKey = listing.remember(resource);
-            } catch (IllegalArgumentException invalid) {
+            } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
                 continue;
             }
             if (itemKey == null) continue;
@@ -119,6 +118,24 @@ public final class CpuReader {
                 baseKeys ? ResourceSnapshot.describe(resource, itemKey)
                     : ResourceDescriptor.capture(resource, itemKey, null));
         }
+        // A later resource can invalidate a previously admitted row or the job output.
+        if (AE2Controller.itemIdentities.hasAmbiguities()) {
+            rows.removeIf(row -> {
+                if (!AE2Controller.itemIdentities.isAmbiguous(row.itemKey())) return false;
+                descriptions.remove(row.itemKey());
+                listing.exclude(row.itemKey());
+                return true;
+            });
+            if (finalOutput != null && AE2Controller.itemIdentities.isAmbiguous(
+                finalOutput.description()
+                    .itemKey())) {
+                listing.exclude(
+                    finalOutput.description()
+                        .itemKey());
+                finalOutput = null;
+            }
+        }
+        CpuObservation.Header header = header(cpu, busy, finalOutput, tracking);
         listing.commit();
         return new CpuObservation(true, header, rows, Collections.emptySet(), descriptions);
     }
@@ -134,7 +151,7 @@ public final class CpuReader {
                 itemKey = AE2Controller.itemIdentities.remember(owner, key);
             } catch (ItemIdentityRegistry.Ambiguous conflicted) {
                 return read(owner, cpu, true);
-            } catch (IllegalArgumentException invalid) {
+            } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
                 continue;
             }
             if (itemKey == null) continue;
@@ -153,6 +170,11 @@ public final class CpuReader {
         for (Map.Entry<IAEKey, StableKey> entry : itemKeys.entrySet()) {
             IAEKey key = entry.getKey();
             StableKey itemKey = entry.getValue();
+            if (AE2Controller.itemIdentities.isAmbiguous(itemKey)) {
+                missing.add(itemKey);
+                AE2Controller.itemIdentities.release(owner, itemKey);
+                continue;
+            }
             CpuObservation.Amounts amounts = new CpuObservation.Amounts(
                 active.web$getAmount(key),
                 pending.web$getAmount(key),
@@ -198,7 +220,7 @@ public final class CpuReader {
         StableKey itemKey;
         try {
             itemKey = AE2Controller.itemIdentities.remember(owner, resource);
-        } catch (IllegalArgumentException invalid) {
+        } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
             return null;
         }
         return itemKey == null ? null : ResourceSnapshot.capture(resource, output.web$amount(), itemKey);

@@ -13,9 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -259,35 +257,10 @@ class OutputSnapshotTest extends GridTestScope {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("nativeIdentityFailures")
-    void failedNativeIdentityCannotEscapeSnapshotCaptureAndPreservesDisplayWithNullableJsonFields(String description,
-        Consumer<Resource> failure, long quantity) {
+    void failedIdentityCannotPublishAnOutput(String description, Consumer<Resource> failure, long quantity) {
         Resource key = new Resource();
         failure.accept(key);
-        ResourceSnapshot snapshot = assertDoesNotThrow(() -> ResourceSnapshot.capture(new Stack(key, quantity)));
-        assertNotNull(snapshot);
-        Map<String, ResourceStack> response = new LinkedHashMap<>();
-        response.put("output", new ResourceStack(snapshot, null));
-        response.put("unrelated", null);
-        JsonObject json = new JsonParser().parse(
-            GSON_BUILDER.create()
-                .toJson(response))
-            .getAsJsonObject();
-        JsonObject output = json.getAsJsonObject("output");
-        assertEquals(
-            "Resource",
-            output.get("displayName")
-                .getAsString());
-        assertEquals(
-            quantity,
-            output.get("quantity")
-                .getAsLong());
-        assertTrue(
-            output.get("itemKey")
-                .isJsonNull());
-        assertTrue(json.has("unrelated"));
-        assertTrue(
-            json.get("unrelated")
-                .isJsonNull());
+        assertNull(assertDoesNotThrow(() -> ResourceSnapshot.capture(new Stack(key, quantity))));
     }
 
     @Test

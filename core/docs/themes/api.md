@@ -158,6 +158,13 @@ Names and registry metadata may change or overlap. A CPU output, when present, a
 a key, as do plan entries, tracking catalogue resources and standing order resource descriptions.
 Older crafting history can still have a null `itemKey` in `HistoricalStack` and `ResourceTiming`.
 
+The terminal and CPU event streams no longer send the `unkeyed` replacement array.
+Clients consuming raw events should remove that handler, refresh their initial snapshot
+after an upgrade and apply subsequent changes by exact key. The server omits variants
+it cannot identify safely. A CPU with such an output can still report progress and
+other resources, with `finalOutput` set to null. Such products do not create new
+crafting history entries. A missing `baseKey` or `addonType` is independent of identity.
+
 ### Account pins
 
 `state.pins.items` contains the current account's saved resource pins. A pin can appear in its

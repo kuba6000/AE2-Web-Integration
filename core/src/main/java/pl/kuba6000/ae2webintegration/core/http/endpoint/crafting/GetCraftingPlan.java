@@ -220,7 +220,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
                     StableKey itemKey;
                     try {
                         itemKey = identities.remember(key);
-                    } catch (IllegalArgumentException invalid) {
+                    } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
                         continue;
                     }
                     if (itemKey == null) continue;

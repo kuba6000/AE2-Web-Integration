@@ -2096,23 +2096,20 @@ class IconDeliveryHttpTest {
         output.set(new ItemIdentityRequestTest.Resource("unidentified-product", 23, false) {
 
             public @NotNull IAEKey web$copyIdentity() {
-                throw new IllegalStateException("Unsupported identity");
+                throw new UnsupportedOperationException("Unsupported identity");
             }
         });
         JsonObject unidentified = syncedJson(path + "?icons=true").getAsJsonObject("data");
         assertTrue(
-            unidentified.getAsJsonObject("finalOutput")
-                .get("icon")
-                .isJsonNull());
-        assertTrue(
-            unidentified.getAsJsonObject("finalOutput")
-                .get("itemKey")
+            unidentified.get("finalOutput")
                 .isJsonNull());
         assertEquals(
-            23,
-            unidentified.getAsJsonObject("finalOutput")
-                .get("quantity")
-                .getAsLong());
+            exactKey.toString(),
+            unidentified.getAsJsonArray("items")
+                .get(0)
+                .getAsJsonObject()
+                .get("itemKey")
+                .getAsString());
 
         CoreEngine.onServerStopped();
         Files.delete(directory.resolve("ae2webintegration/icons.ae2wi-icons"));

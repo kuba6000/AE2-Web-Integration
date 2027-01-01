@@ -169,9 +169,7 @@ public final class ItemIdentityRegistry {
         Entry entry;
         try {
             entry = identify(resource);
-        } catch (UnsupportedOperationException unavailable) {
-            entry = null;
-        } catch (IllegalArgumentException invalid) {
+        } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
             reportUnsupported(resource);
             throw invalid;
         }
@@ -239,7 +237,7 @@ public final class ItemIdentityRegistry {
             Entry entry;
             try {
                 entry = findOrCreate(resource);
-            } catch (IllegalArgumentException unavailable) {
+            } catch (IllegalArgumentException | UnsupportedOperationException unavailable) {
                 entry = null;
             }
             if (entry == null) return null;

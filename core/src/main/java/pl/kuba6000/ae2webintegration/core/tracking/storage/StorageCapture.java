@@ -150,7 +150,12 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
         }
         IAEGrid owner = grid.get();
         if (owner == null) throw new IllegalStateException("Storage grid is no longer available");
-        StableKey key = AE2Controller.itemIdentities.remember(this, resource);
+        StableKey key;
+        try {
+            key = AE2Controller.itemIdentities.remember(this, resource);
+        } catch (UnsupportedOperationException unavailable) {
+            return null;
+        }
         if (key == null) return null;
         return resources.computeIfAbsent(key, Entry::new);
     }

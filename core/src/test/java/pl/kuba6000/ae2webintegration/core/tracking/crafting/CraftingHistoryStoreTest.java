@@ -54,6 +54,43 @@ class CraftingHistoryStoreTest {
     Path directory;
 
     @Test
+    void legacyProductRemainsReadableButCannotBeAppendedAgain() throws Exception {
+        StableKey grid = StableKey.random();
+        long job;
+        try (WorldDatabase database = database()) {
+            register(database, grid);
+            job = new SqliteCraftingHistoryStore(database).append(grid, simpleJob(System.currentTimeMillis(), 1));
+            database.write(db -> {
+                try (Statement sql = db.createStatement()) {
+                    sql.executeUpdate(
+                        "UPDATE crafting_resources SET resource_id = NULL WHERE id IN (SELECT crafting_resource_id FROM crafting_products)");
+                    sql.executeUpdate("""
+                        INSERT INTO crafting_resource_descriptions
+                            (crafting_resource_id, components, damage, display_name, resource_type)
+                        SELECT crafting_resource_id, 0, 0, 'Legacy product', 'OTHER' FROM crafting_products
+                        """);
+                }
+                return null;
+            });
+        }
+        try (WorldDatabase database = database()) {
+            SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
+            CompletedCrafting legacy = store.read(grid, job);
+            assertNotNull(legacy);
+            ResourceDescriptor product = legacy.finalOutput()
+                .description();
+            assertNull(product.itemKey());
+            assertEquals("Legacy product", product.displayName());
+            assertThrows(RejectedCraftingException.class, () -> store.append(grid, legacy));
+            assertEquals(
+                1,
+                store.list(grid, null, 100)
+                    .entries()
+                    .size());
+        }
+    }
+
+    @Test
     void requestersRemainOrderedJobSnapshotsAcrossReopenAndHistoryPages() throws Exception {
         StableKey grid = StableKey.random();
         UUID first = UUID.randomUUID();
@@ -865,9 +902,9 @@ class CraftingHistoryStoreTest {
                     null,
                     0,
                     0,
-                    "Unknown product",
+                    "Product",
                     ResourceType.OTHER,
-                    StableKey.random(),
+                    StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ"),
                     null),
                 1),
             now - 10,
@@ -1094,9 +1131,9 @@ class CraftingHistoryStoreTest {
                     null,
                     0,
                     0,
-                    "Unknown product",
+                    "Product",
                     ResourceType.OTHER,
-                    StableKey.random(),
+                    StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ"),
                     null),
                 1),
             now - 100,

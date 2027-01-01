@@ -55,14 +55,27 @@ class CpuReaderTest extends GridTestScope {
 
     @Test
     void laterCollisionRemovesTheOutputAndEarlierWorkButPreservesHealthyRows() {
-        cpu.set(iron, 1, 0, 0).set(gear, 2, 0, 0);
+        cpu.set(iron, 1, 0, 0)
+            .set(gear, 2, 0, 0);
         // A distinct native identity encodes the same name as the CPU output.
         cpu.work.put(new ItemIdentityRequestTest.Resource("gear", 0, false), new long[] { 3, 0, 0 });
         CpuObservation full = CpuReader.read(cpu, true);
-        assertNull(full.header().finalOutput());
-        assertEquals(Collections.singleton(iron.key()), full.descriptions().keySet());
-        assertEquals(1, full.rows().size());
-        assertEquals(iron.key(), full.rows().get(0).itemKey());
+        assertNull(
+            full.header()
+                .finalOutput());
+        assertEquals(
+            Collections.singleton(iron.key()),
+            full.descriptions()
+                .keySet());
+        assertEquals(
+            1,
+            full.rows()
+                .size());
+        assertEquals(
+            iron.key(),
+            full.rows()
+                .get(0)
+                .itemKey());
     }
 
     @Test

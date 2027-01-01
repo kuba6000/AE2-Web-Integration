@@ -451,7 +451,8 @@ class ItemIdentityRequestTest extends GridTestScope {
         JsonArray rows = run(new GetItems(), grid, "").getAsJsonArray("data");
         assertEquals(1, rows.size());
         assertEquals(
-            healthy.web$getKey().toString(),
+            healthy.web$getKey()
+                .toString(),
             rows.get(0)
                 .getAsJsonObject()
                 .get("itemKey")
