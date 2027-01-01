@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
 
@@ -23,8 +24,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.sqlite.JDBC;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
+import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
+import pl.kuba6000.ae2webintegration.core.identity.StableKey;
+import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
+import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @Tag(SQLITE)
 class WorldSchemaMigrationTest {
@@ -111,7 +117,66 @@ class WorldSchemaMigrationTest {
     }
 
     @Test
-    void migratedSchemaTenIsEquivalentToAFreshSchemaTwelve() throws Exception {
+    void failedAddonUpgradeRollsBackAndOnlyReobservedKeysGainTypes() throws Exception {
+        Path file = directory.resolve("addons.sqlite");
+        createReleasedDatabase(file, 10, false);
+        try (Connection db = connect(file); Statement sql = db.createStatement()) {
+            sql.execute("UPDATE history_resources SET resource_type = 'OTHER'");
+            sql.execute("INSERT INTO crafting_resources VALUES (1, 1, NULL, 0, 3, 10)");
+            sql.execute("INSERT INTO crafting_resource_descriptions VALUES (1, NULL, NULL, 0, 0, 'Aer', 'OTHER')");
+            sql.execute(
+                "CREATE TRIGGER reject_addons BEFORE UPDATE OF version ON world_schema "
+                    + "WHEN NEW.version = 13 BEGIN SELECT RAISE(ABORT, 'reject addon migration'); END");
+        }
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            assertThrows(IOException.class, database::open);
+        }
+        try (Connection db = connect(file); Statement sql = db.createStatement()) {
+            assertScalar(db, "SELECT version FROM world_schema", "10");
+            for (String table : new String[] { "history_resources", "crafting_resource_descriptions" }) {
+                assertScalar(
+                    db,
+                    "SELECT count(*) FROM pragma_table_info('" + table + "') WHERE name LIKE 'addon_%'",
+                    "0");
+            }
+            sql.execute("DROP TRIGGER reject_addons");
+        }
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            database.open();
+            database.write(db -> {
+                assertScalar(db, "SELECT resource_type FROM history_resources WHERE addon_type IS NULL", "OTHER");
+                StableKey key = StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ");
+                ResourceDescriptor descriptor = new ResourceDescriptor(
+                    "test",
+                    "item",
+                    0,
+                    0,
+                    "Item",
+                    ResourceType.OTHER,
+                    key,
+                    null,
+                    new AddonType("essentia", "Essentia"));
+                ResourceCatalogue.upsert(db, Collections.singletonMap(key, descriptor), Collections.singleton(key));
+                assertScalar(db, "SELECT addon_type FROM history_resources WHERE id = 1", "essentia");
+                assertScalar(
+                    db,
+                    "SELECT resource_type FROM crafting_resource_descriptions WHERE addon_type IS NULL",
+                    "OTHER");
+                try (Statement sql = db.createStatement()) {
+                    assertThrows(
+                        SQLException.class,
+                        () -> sql.execute("UPDATE history_resources SET resource_type = 'ITEM'"));
+                    assertThrows(
+                        SQLException.class,
+                        () -> sql.execute("UPDATE crafting_resource_descriptions SET addon_label = 'Orphan'"));
+                }
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void migratedSchemaTenIsEquivalentToTheCurrentSchema() throws Exception {
         Path migrated = directory.resolve("migrated.sqlite");
         createReleasedDatabase(migrated, 10, false);
         try (WorldDatabase database = new WorldDatabase(migrated, new ConfigSettings.ResourceHistory())) {
