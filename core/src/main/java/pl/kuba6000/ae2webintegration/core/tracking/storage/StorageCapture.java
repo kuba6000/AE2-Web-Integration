@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -16,16 +15,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import com.google.common.collect.MapMaker;
-
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
-import pl.kuba6000.ae2webintegration.core.grid.GridNodeDescriptor;
 import pl.kuba6000.ae2webintegration.core.identity.ItemIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEActionSource;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGenericStack;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
-import pl.kuba6000.ae2webintegration.core.interfaces.IAEGridNode;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IIdentityHolder;
 import pl.kuba6000.ae2webintegration.core.interfaces.IStackList;
@@ -38,9 +33,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     private final Thread producer = Thread.currentThread();
     private int maxResources;
     private final boolean flowEnabled;
-    private @Nullable Map<IAEGridNode, Optional<GridNodeDescriptor>> initiators;
-    private @Nullable DeviceFlows devices;
-    private boolean describing;
+    private final DeviceFlowCapture deviceFlow;
     private final WeakReference<IAEGrid> grid;
     private final Map<StableKey, Entry> resources = new HashMap<>();
     private final List<Entry> pending = new ArrayList<>();
@@ -61,6 +54,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
 
     public StorageCapture(@NotNull IAEGrid grid, int maxResources, boolean flowEnabled) {
         this.grid = new WeakReference<>(grid);
+        deviceFlow = new DeviceFlowCapture(this.grid);
         this.flowEnabled = flowEnabled;
         if (maxResources < 1) throw new IllegalArgumentException("Resource limit must be positive");
         this.maxResources = maxResources;
@@ -107,8 +101,8 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        if (initiators != null) initiators.clear();
-        devices = null;
+        deviceFlow.setEnabled(false);
+        deviceFlow.detach();
         resources.clear();
         pending.clear();
         flowPending.clear();
@@ -184,8 +178,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             entry.output = add(entry, entry.output, output);
             entry.inputOperations = add(entry, entry.inputOperations, input > 0 ? 1 : 0);
             entry.outputOperations = add(entry, entry.outputOperations, output > 0 ? 1 : 0);
-            if (initiators != null && source != null && !describing)
-                attribute(entry.key, input, output, source, initiators);
+            deviceFlow.record(entry.key, input, output, source, maxResources);
         }
         if (stockDemand == StockDemand.LIVE) {
             dirty(entry);
@@ -196,59 +189,13 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     /** Stop resolving initiators immediately, but retain accepted detail until the durable interval ends. */
     public void setDeviceFlowTracked(boolean enabled) {
         if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
-        if (!flowEnabled || closed || enabled == (initiators != null)) return;
-        initiators = enabled ? new MapMaker().weakKeys()
-            .makeMap() : null;
+        if (flowEnabled && !closed) deviceFlow.setEnabled(enabled);
     }
 
     /** The metadata cache spans only a recent drain. Counters survive until the durable Flow write. */
     public @Nullable DeviceFlows detachDevices() {
         if (!isProducerThread()) throw new IllegalStateException("Device capture requires the producer thread");
-        DeviceFlows batch = devices;
-        devices = null;
-        return batch;
-    }
-
-    private void attribute(StableKey key, long input, long output, IAEActionSource source,
-        Map<IAEGridNode, Optional<GridNodeDescriptor>> cache) {
-        IAEGrid owner = grid.get();
-        if (owner == null) return;
-        describing = true;
-        try {
-            IAEGridNode initiator = source.web$getMachineNode(owner);
-            if (initiator == null) return;
-            Optional<GridNodeDescriptor> cached = cache.get(initiator);
-            if (cached == null) {
-                if (cache.size() >= maxResources) return;
-                // Virtual nodes may have no physical description. Probe them once per recent sample.
-                cached = Optional.ofNullable(describe(initiator));
-                cache.put(initiator, cached);
-            }
-            GridNodeDescriptor description = cached.orElse(null);
-            if (description == null) return;
-            if (devices == null) devices = new DeviceFlows();
-            devices.record(key, description, input, output, maxResources);
-        } catch (RuntimeException unavailable) {
-            // Third-party device metadata cannot invalidate a transfer the network already accepted.
-        } finally {
-            describing = false;
-        }
-    }
-
-    private static @Nullable GridNodeDescriptor describe(IAEGridNode initiator) {
-        GridNodeDescriptor description;
-        try {
-            description = initiator.web$getDescriptor();
-        } catch (RuntimeException unavailable) {
-            // Treat a failing add-on like any other unavailable description until the next sample.
-            return null;
-        }
-        if (description == null) return null;
-        String name = description.customName();
-        if (name == null || name.length() <= 256) return description;
-        return new GridNodeDescriptor(
-            description.device(),
-            name.substring(0, Character.isHighSurrogate(name.charAt(255)) ? 255 : 256));
+        return deviceFlow.detach();
     }
 
     public void markChanged(@NotNull IAEKey resource) {
@@ -493,7 +440,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             index++;
         }
         flowPending.clear();
-        if (initiators != null) initiators.clear();
+        deviceFlow.endSample();
         return flows;
     }
 
@@ -577,7 +524,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private void discard(Entry entry) {
-        if (devices != null) devices.discard(entry.key);
+        deviceFlow.discard(entry.key);
         resources.remove(entry.key);
         AE2Controller.itemIdentities.release(this, entry.key);
         pending.remove(entry);

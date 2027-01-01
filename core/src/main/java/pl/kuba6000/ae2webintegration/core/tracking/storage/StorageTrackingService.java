@@ -112,17 +112,20 @@ public final class StorageTrackingService implements AutoCloseable {
                     }
                     invalidate(gridKey, generation);
                 } finally {
-                    if (accepted != null) queuedDevices.addAndGet(-accepted.size());
-                    queuedRows.addAndGet(-cost);
+                    releaseBudget(cost, accepted);
                 }
             });
             return true;
         } catch (RejectedExecutionException rejected) {
-            if (accepted != null) queuedDevices.addAndGet(-accepted.size());
-            queuedRows.addAndGet(-cost);
+            releaseBudget(cost, accepted);
             invalidate(gridKey, generation);
             return false;
         }
+    }
+
+    private void releaseBudget(long rows, @Nullable DeviceFlows devices) {
+        if (devices != null) queuedDevices.addAndGet(-devices.size());
+        queuedRows.addAndGet(-rows);
     }
 
     private @Nullable DeviceFlows admitDevices(@Nullable DeviceFlows devices) {
