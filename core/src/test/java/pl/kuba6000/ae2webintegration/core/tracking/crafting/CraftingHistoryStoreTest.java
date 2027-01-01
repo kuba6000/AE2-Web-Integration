@@ -208,6 +208,39 @@ class CraftingHistoryStoreTest {
                     CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))));
     }
 
+    @Test
+    void invalidAddonDescriptionsAreRejectedBeforeTheDatabaseWrite() throws Exception {
+        StableKey grid = StableKey.random();
+        CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
+        try (WorldDatabase database = database()) {
+            register(database, grid);
+            SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
+            for (ResourceType category : Arrays.asList(ResourceType.ITEM, ResourceType.OTHER)) {
+                AddonType type = new AddonType("aspect", category == ResourceType.ITEM ? "Aspect" : "");
+                ResourceDescriptor descriptor = new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Aer",
+                    category,
+                    null,
+                    null,
+                    type);
+                CompletedCrafting invalid = new CompletedCrafting(
+                    new ResourceSnapshot(descriptor, 1),
+                    base.timeStarted(),
+                    base.timeDone(),
+                    false,
+                    base.resources(),
+                    base.providers(),
+                    base.requesters());
+                assertThrows(RejectedCraftingException.class, () -> store.append(grid, invalid));
+            }
+            store.append(grid, base);
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("rejectedRequesterLists")
     void invalidRequesterListsAreRejectedWithoutPublishingPartialJobs(String description,

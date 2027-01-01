@@ -856,6 +856,33 @@ class StorageCaptureTest {
     }
 
     @Test
+    void probingNewCraftablesForUnkeyedRowsDoesNotConsumeCapacity() {
+        List<IAEKey> craftables = new ArrayList<>();
+        craftables.add(unsupported(false));
+        IAEGrid grid = grid(craftables);
+        StorageCapture capture = new StorageCapture(grid, 1);
+        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
+        capture.observe(grid, 1000, true);
+        craftables.add(resource(new AtomicInteger()));
+        assertEquals(
+            1,
+            capture.observe(grid, 2000, false)
+                .unkeyed()
+                .size());
+        craftables.remove(1);
+        IAEKey changed = resource(new AtomicInteger());
+        capture.recordFlow(changed, 3, 0);
+        StorageObservation next = capture.observe(grid, 3000, false);
+        assertFalse(next.full());
+        assertTrue(next.flowComplete());
+        assertEquals(
+            1,
+            next.flows()
+                .size());
+        capture.close();
+    }
+
+    @Test
     void unsafeCopyStaysVisibleWithoutForcingFullReconciliation() {
         AtomicInteger attempts = new AtomicInteger();
         IAEKey metadata = resource(new AtomicInteger());

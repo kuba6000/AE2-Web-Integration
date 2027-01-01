@@ -535,10 +535,9 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
     }
 
     private boolean needsUnkeyedRead(IAEKey key) {
-        StableKey known = AE2Controller.itemIdentities.knownKey(key);
-        if (known != null && resources.containsKey(known)) return false;
+        // The fallback scan only supplies display-only rows. Keyed changes have their own event path.
         try {
-            return admit(key) == null;
+            return !AE2Controller.itemIdentities.canIdentify(key);
         } catch (IllegalArgumentException | UnsupportedOperationException invalidIdentity) {
             markGap();
             return true;

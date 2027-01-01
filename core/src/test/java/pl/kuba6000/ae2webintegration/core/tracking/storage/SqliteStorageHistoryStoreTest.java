@@ -85,6 +85,30 @@ class SqliteStorageHistoryStoreTest {
                 empty.entries()
                     .isEmpty());
             assertEquals(first.addonTypes(), empty.addonTypes());
+            assertThrows(
+                IStorageHistoryStore.StaleCursorException.class,
+                () -> store.resources(grid, Long.MAX_VALUE, filter, 1));
+
+            AddonType updated = new AddonType(aspects.id(), "Aspects");
+            StableKey terra = StableKey.random();
+            store.append(
+                grid,
+                Collections.singletonMap(
+                    terra,
+                    new ResourceDescriptor(null, null, 0, 0, "Terra", ResourceType.OTHER, terra, null, updated)),
+                Collections.singletonList(stock(terra, now + 1, 6)));
+            IStorageHistoryStore.ResourceFilter recent = new IStorageHistoryStore.ResourceFilter(
+                null,
+                ResourceType.OTHER,
+                IStorageHistoryStore.ResourceSort.STOCK_GAIN,
+                now - 1,
+                now + 1,
+                null,
+                aspects.id());
+            assertEquals(
+                Arrays.asList(chemical, updated),
+                store.resources(grid, null, recent, 1)
+                    .addonTypes());
         }
     }
 

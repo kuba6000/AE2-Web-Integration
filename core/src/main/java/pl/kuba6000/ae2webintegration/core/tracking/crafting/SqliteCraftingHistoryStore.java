@@ -25,6 +25,7 @@ import org.sqlite.SQLiteException;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
@@ -182,6 +183,11 @@ public final class SqliteCraftingHistoryStore {
     private static void validate(ResourceSnapshot resource) throws RejectedCraftingException {
         if (resource.quantity() < 0) throw new RejectedCraftingException("Negative resource quantity");
         ResourceDescriptor description = resource.description();
+        AddonType type = description.addonType();
+        if (type != null && (description.resourceType() != ResourceType.OTHER || !AddonType.validId(type.id())
+            || !AddonType.validId(type.label()))) {
+            throw new RejectedCraftingException("Invalid addon resource type");
+        }
         validateLength(description.registryNamespace(), 4096, "registry namespace");
         validateLength(description.registryPath(), 16384, "registry path");
         validateLength(description.displayName(), 1048576, "resource display name");

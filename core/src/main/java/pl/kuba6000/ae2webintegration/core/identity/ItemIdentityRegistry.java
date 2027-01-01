@@ -134,10 +134,15 @@ public final class ItemIdentityRegistry {
         ambiguous.clear();
     }
 
-    /** Probe the reverse cache without copying or retaining new entries during bounded storage reads. */
+    /** Probe the reverse cache without copying or retaining new entries at the storage capacity limit. */
     public @Nullable StableKey knownKey(@NotNull IAEKey resource) {
         Entry entry = reverse.getIfPresent(resource);
         return entry == null ? null : entry.key;
+    }
+
+    /** Check the shared identity without acquiring ownership or occupying a storage capture slot. */
+    public boolean canIdentify(@NotNull IAEKey resource) {
+        return findOrCreate(resource) != null;
     }
 
     private @Nullable Entry findOrCreate(@NotNull IAEKey resource) {

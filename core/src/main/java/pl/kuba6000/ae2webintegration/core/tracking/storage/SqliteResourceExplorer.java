@@ -159,8 +159,10 @@ final class SqliteResourceExplorer {
             ), selected AS (
                 SELECT id, ordinal FROM page
                 UNION ALL
-                SELECT min(s.id), 0 FROM retained s JOIN history_resources r ON r.id = s.id
-                WHERE r.addon_type IS NOT NULL GROUP BY r.addon_type
+                SELECT id, 0 FROM (
+                    SELECT s.id, row_number() OVER (PARTITION BY r.addon_type ORDER BY s.seen DESC, s.id DESC) AS position
+                    FROM retained s JOIN history_resources r ON r.id = s.id WHERE r.addon_type IS NOT NULL
+                ) WHERE position = 1
             )
             SELECT r.*, selected.ordinal, seen, quantity, stock_at, incoming, outgoing, inserts, extracts, has_flow, score
             FROM selected JOIN history_resources r ON r.id = selected.id
