@@ -210,6 +210,16 @@ optional device or resource scope, end time (`until`) and page cursor (`after`).
 paging or selecting another result. When a cursor expires, the application returns to the first
 page with the same filters and displays a warning.
 
+Resource descriptions keep the categories `ITEM`, `FLUID` and `OTHER`. An `OTHER` resource may
+carry an `addonType` with a case-sensitive `id` and a display `label`. Labels can change or overlap.
+Keep quantities in native units. Older history can have a null `addonType` and remains available
+under `OTHER`.
+
+Use `state.trackingCatalog.addonTypes` for the type selector. Each resource page lists the types
+retained for the selected network or device before search, type filtering and pagination. To select
+one type, pass `type: 'OTHER'` and its `addonType` ID to the catalog route. Clear the cursor when
+changing filters. The same rules apply to archived networks.
+
 A non-null `itemKey` opens `state.resourceHistory` for the whole network. Use `state.trackingRelated`
 for the resource's known initiators or the parent device list when browsing a single device.
 The chart period can differ from the catalog period. A fixed end time applies to both. On a live
