@@ -5,12 +5,10 @@ import { registryId } from '../../app/resource-helpers.js';
 import {
     catalogSortRequiresType,
     parentDevices,
-    sourceResources,
     periodEnding,
     trackingParent,
     isDeviceSort,
     trackingCatalogHref,
-    trackingMinutes,
     trackingHref,
     type TrackingCatalogLocation
 } from '../../app/router.js';
@@ -263,12 +261,14 @@ function resourceRow(
     return { row, link };
 }
 
+function catalogTitle(current: CatalogRoute, locale: Translator) {
+    return locale.t(
+        current.devices ? 'trackingDevices' : current.deviceId ? 'trackingDeviceResources' : 'trackingCatalogTitle'
+    );
+}
+
 function createPane(application: ThemeApplication, positions: Map<string, number>) {
     const panel = element('section', '', 'tracking-pane');
-    const heading = element('div', '', 'terminal-heading');
-    const title = element('h2');
-    const history = element('a', '', 'tracking-back');
-    heading.append(title, history);
     const body = element('div', '', 'terminal-body');
     const form = element('form', '', 'catalog-filters');
     const search = element('input');
@@ -296,12 +296,10 @@ function createPane(application: ThemeApplication, positions: Map<string, number
     pages.append(first, next);
     const scope = element('strong', '', 'catalog-scope');
     const origin = element('a', '', 'catalog-origin-link');
-    const refreshed = element('small', '', 'catalog-refreshed');
     const extra = element('ul', '', 'history-list catalog-list');
     scroll.append(scope, origin, help, list, pages, extra);
-    heading.append(refreshed);
     body.append(form, status, scroll);
-    panel.append(heading, body);
+    panel.append(body);
     let pageKey = '';
     let ready = false;
     let selected: string | undefined;
@@ -443,41 +441,11 @@ function createPane(application: ThemeApplication, positions: Map<string, number
             href = navigateTo;
             panel.hidden = false;
             panel.classList.toggle('catalog-compact', compact);
-            heading.hidden = compact;
             help.hidden = false;
-            refreshed.textContent = catalog.refreshedAt
-                ? locale.common('updated', { time: locale.time(catalog.refreshedAt) })
-                : '';
             type.label.hidden = compact || current.devices;
             sort.label.hidden = period.label.hidden = compact;
-            const scoped = current.devices || !!current.deviceId;
-            title.textContent = locale.t(
-                current.devices
-                    ? current.resourceKey
-                        ? 'trackingInitiators'
-                        : 'trackingDevices'
-                    : current.deviceId
-                      ? 'trackingDeviceResources'
-                      : 'trackingCatalogTitle'
-            );
-            history.hidden = !scoped;
-            const source = trackingParent(current);
             const originKey = current.deviceId ? parentDevices(current).resourceKey : null;
             const label = current.deviceId ? current.originLabel : current.scopeLabel;
-            history.replaceChildren(
-                '← ',
-                source?.itemKey && label
-                    ? renderMinecraftText(label)
-                    : locale.t(current.deviceId && !source?.itemKey ? 'trackingDevices' : 'trackingResources')
-            );
-            history.href = source
-                ? periodEnding(source, current.until)
-                : trackingCatalogHref(current.gridKey, {
-                      archive: current.archive,
-                      devices: !!current.deviceId,
-                      minutes: current.minutes,
-                      until: current.until
-                  });
             origin.hidden =
                 compact ||
                 !originKey ||
@@ -528,7 +496,7 @@ function createPane(application: ThemeApplication, positions: Map<string, number
                   );
             if (!compact && (current.sort === 'NET_GAIN' || current.sort === 'NET_LOSS'))
                 help.append(' ', locale.t('trackingNetHelp'));
-            scroll.setAttribute('aria-label', title.textContent);
+            scroll.setAttribute('aria-label', catalogTitle(current, locale));
             const data = current.devices ? catalog.devices : catalog.resources;
             const notice = message(state, current, catalog, locale, !data.length);
             const noticeKey = notice.map((part) => (typeof part === 'string' ? part : part.textContent)).join();
@@ -677,16 +645,15 @@ function periodControl() {
 
 export function createTrackingCatalogView(host: HTMLElement, application: ThemeApplication) {
     const panel = element('section', '', 'page-view tracking-catalog');
-    const layout = element('div', '', 'tracking-layout');
-    const tabs = element('nav', '', 'tracking-tabs');
-    const resources = element('a');
-    const devices = element('a');
-    tabs.append(resources, devices);
+    const layout = element('div', '', 'terminal-body tracking-layout');
+    const title = element('h2');
+    const history = element('a', '', 'tracking-back');
+    const refreshed = element('small', '', 'catalog-refreshed');
     const positions = new Map<string, number>();
     const primary = createPane(application, positions);
     const parent = createPane(application, positions);
     const detailHost = element('div', '', 'terminal-scroll tracking-detail');
-    const controls = element('div', '', 'tracking-controls');
+    const controls = element('div', '', 'terminal-heading tracking-controls');
     const clock = periodControl();
     const toggle = element('button', '', 'catalog-toggle');
     toggle.type = 'button';
@@ -696,9 +663,9 @@ export function createTrackingCatalogView(host: HTMLElement, application: ThemeA
     };
     let lastSelection: string | undefined;
     toggle.onclick = () => expand(!layout.classList.contains('catalog-expanded'));
-    controls.append(tabs, clock.form, toggle);
-    layout.append(controls, parent.panel, primary.panel, detailHost);
-    panel.append(layout);
+    controls.append(title, refreshed, history, clock.form, toggle);
+    layout.append(parent.panel, primary.panel, detailHost);
+    panel.append(controls, layout);
     host.append(panel);
     return {
         detailHost,
@@ -714,38 +681,37 @@ export function createTrackingCatalogView(host: HTMLElement, application: ThemeA
             const { gridKey, archive } = route;
             const catalog = route.itemKey === null ? route : route.catalog;
             const device = route.itemKey === null && route.deviceId ? route : null;
-            const showDevices = !!(catalog?.devices || catalog?.deviceId);
-            const minutes = catalog?.minutes ?? trackingMinutes(state.resourceHistory.rangeMillis);
-            const until = route.until;
+            const parentList = device ? parentDevices(device) : null;
+            title.textContent = route.itemKey === null ? catalogTitle(route, locale) : locale.common('resourceHistory');
+            const updated = state.trackingCatalog.refreshedAt;
+            refreshed.hidden = route.itemKey !== null || !updated;
+            if (updated) refreshed.textContent = locale.common('updated', { time: locale.time(updated) });
+            history.hidden = route.itemKey !== null || (!route.deviceId && !route.devices);
+            if (route.itemKey === null && !history.hidden) {
+                const source = trackingParent(route);
+                const label = route.deviceId ? route.originLabel : route.scopeLabel;
+                history.replaceChildren(
+                    '← ',
+                    source?.itemKey && label
+                        ? renderMinecraftText(label)
+                        : locale.t(route.deviceId && !source?.itemKey ? 'trackingDevices' : 'trackingResources')
+                );
+                history.href = source
+                    ? periodEnding(source, route.until)
+                    : trackingCatalogHref(gridKey, {
+                          archive,
+                          devices: !!route.deviceId,
+                          minutes: route.minutes,
+                          until: route.until
+                      });
+            }
             clock.render(
                 route,
-                route.itemKey === null ? minutes * 60000 : (route.chartRange ?? state.resourceHistory.rangeMillis),
+                route.itemKey === null
+                    ? route.minutes * 60000
+                    : (route.chartRange ?? state.resourceHistory.rangeMillis),
                 locale
             );
-            tabs.setAttribute('aria-label', locale.t('trackingTab'));
-            resources.textContent = locale.t('trackingResources');
-            devices.textContent = locale.t('trackingDevices');
-            resources.setAttribute('aria-current', showDevices ? 'false' : 'page');
-            devices.setAttribute('aria-current', showDevices ? 'page' : 'false');
-            const source =
-                catalog && showDevices
-                    ? sourceResources({ ...catalog, view: 'tracking', gridKey, itemKey: null })
-                    : catalog;
-            resources.href = trackingCatalogHref(gridKey, {
-                ...source,
-                archive,
-                minutes: source?.minutes ?? minutes,
-                until,
-                after: source?.until === until ? source.after : null
-            });
-            const parentList = catalog?.deviceId
-                ? parentDevices({ ...catalog, view: 'tracking', gridKey, itemKey: null })
-                : undefined;
-            devices.href = trackingCatalogHref(gridKey, {
-                ...(parentList ??
-                    (catalog?.devices ? catalog : { devices: true, minutes, until, back: location.hash })),
-                archive
-            });
             const split = !!catalog && (!!device || route.itemKey !== null);
             toggle.hidden = !split;
             toggle.textContent = locale.t(device ? 'trackingChangeDevice' : 'trackingChangeResource');

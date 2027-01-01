@@ -1,4 +1,4 @@
-import { archiveHref, historyHref, isArchive, trackingCatalogHref } from '../../app/router.js';
+import { archiveHref, historyHref, isArchive, trackingCatalogHref, trackingTabLinks } from '../../app/router.js';
 import type { ThemeState, Translator } from '../../app/theme-api.js';
 import type { ArchivedGrid } from '../../app/api-types.js';
 import { element } from './dom.js';
@@ -88,10 +88,7 @@ function networkRow(row: ArchivedGrid, state: ThemeState, locale: Translator, se
         const name = element('a', t(label));
         name.href = href;
         const value = limit ? t('archiveBudget', { count, max: limit }) : locale.number(count);
-        const amount = element(
-            'span',
-            t(label === 'archiveCrafting' ? 'archiveJobs' : 'archiveRows', { amount: value })
-        );
+        const amount = element('span', t(label === 'history' ? 'archiveJobs' : 'archiveRows', { amount: value }));
         group.append(name, amount);
         if (limit) {
             const bar = element('meter');
@@ -121,7 +118,7 @@ function networkRow(row: ArchivedGrid, state: ThemeState, locale: Translator, se
         trackingCatalogHref(row.key, { archive: true, devices: true, until })
     );
     meter(
-        'archiveCrafting',
+        'history',
         row.craftingCount,
         limits?.historyMaxJobsPerGrid,
         row.craftingRetentionDays,
@@ -165,8 +162,9 @@ export function createArchiveView(host: HTMLElement) {
         network = element('strong'),
         stamp = element('small'),
         tracking = element('a'),
+        devices = element('a'),
         crafting = element('a');
-    context.append(back, network, stamp, tracking, crafting);
+    context.append(back, network, stamp, tracking, devices, crafting);
     host.append(context, panel);
     let lastRoute: ThemeState['route'] | undefined;
     let previousRows: ThemeState['archive']['rows'] | undefined;
@@ -229,16 +227,31 @@ export function createArchiveView(host: HTMLElement) {
                         : null;
                 stamp.textContent =
                     t('archiveReadOnly') + (until ? ' · ' + t('archiveWindow', { date: locale.dateTime(until) }) : '');
-                tracking.href = trackingCatalogHref(route.gridKey, {
-                    archive: true,
-                    sort: 'NAME',
-                    until: row?.lastObserved
-                });
-                tracking.textContent = t('archiveStorage');
+                const tabs =
+                    route.view === 'tracking' ? trackingTabLinks(route, state.resourceHistory.rangeMillis) : null;
+                tracking.href =
+                    tabs?.resources ??
+                    trackingCatalogHref(route.gridKey, {
+                        archive: true,
+                        sort: 'NAME',
+                        until: row?.lastObserved
+                    });
+                tracking.textContent = locale.t('trackingResources');
+                devices.href =
+                    tabs?.devices ??
+                    trackingCatalogHref(route.gridKey, {
+                        archive: true,
+                        devices: true,
+                        until: row?.lastObserved
+                    });
+                devices.textContent = locale.t('trackingDevices');
                 crafting.href = historyHref(route.gridKey, null, true);
-                crafting.textContent = t('archiveCrafting');
-                tracking.hidden = route.view === 'tracking';
-                crafting.hidden = route.view === 'history' && route.entryId === null;
+                crafting.textContent = t('history');
+                const active = !tabs ? crafting : tabs.showDevices ? devices : tracking;
+                for (const link of [tracking, devices, crafting]) {
+                    if (link === active) link.setAttribute('aria-current', 'page');
+                    else link.removeAttribute('aria-current');
+                }
             }
             lastRoute = route;
         }

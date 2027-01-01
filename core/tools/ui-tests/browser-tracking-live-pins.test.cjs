@@ -1238,7 +1238,7 @@ test('header confirms live events and manual resync waits for a new stream befor
     await dot.waitFor({ state: 'visible' });
     options.itemStreams.at(-1).end();
     await dot.waitFor({ state: 'hidden' });
-    await page.locator('a[data-view="web-settings"]').click();
+    await clickTab(page, 'Web settings');
     assert.equal(await dot.isVisible(), false);
     await page.locator('#auto-refresh').uncheck();
     await page.locator('#terminal-link').click();
@@ -1339,11 +1339,12 @@ test('terminal applies compact updates, fetches a fresh snapshot on reconnect an
     options.liveView = { generation: '9223372036854775000', revision: '5' };
     options.itemsA = [{ ...iron, displayName: 'Reset snapshot iron' }];
     options.itemStreams[0].write('event: invalidate\ndata: {}\n\n');
-    await page.getByText('Reset snapshot iron', { exact: true }).waitFor();
+    const resetItem = page.locator('#items').getByText('Reset snapshot iron', { exact: true });
+    await resetItem.waitFor();
     await page.goto(`${base}#/web-settings`);
     await page.locator('#auto-refresh').uncheck();
     await page.goto(`${base}#/grids/${gridA}/items`);
-    await page.getByText('Reset snapshot iron', { exact: true }).waitFor();
+    await resetItem.waitFor();
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(options.itemStreams.length, 0);
 });
@@ -2272,7 +2273,7 @@ test('leaving the live CPU detail closes its stream and returning opens a new on
     await page.locator('#refresh .live-icon').waitFor();
     await serverState(() => options.cpuStreams.length, 1);
     assert.equal(detailReads().length, 2);
-    await page.locator('a[data-view="web-settings"]').click();
+    await clickTab(page, 'Web settings');
     await serverState(() => options.cpuStreams.length, 0);
 });
 

@@ -56,6 +56,7 @@ public final class ThemeCatalog implements Closeable {
             "web-settings",
             "server-settings",
             "archive",
+            "database",
             "about",
             "items",
             "settings",

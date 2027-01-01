@@ -984,8 +984,22 @@ async function pauseClock(page) {
 
 async function clickTab(page, name) {
     const link = page.getByRole('link', { name, exact: true });
-    if (page.viewportSize().width <= 600 && !(await link.isVisible()))
-        await page.getByRole('button', { name: /^(Navigation|Nawigacja)$/ }).click();
+    if (page.viewportSize().width <= 600) {
+        if (!(await link.isVisible())) await page.getByRole('button', { name: /^(Navigation|Nawigacja)$/ }).click();
+    } else {
+        const parent = {
+            'Crafting history': 'Tracking',
+            'Web settings': 'Settings',
+            About: 'Settings',
+            'Server settings': 'Administration',
+            Database: 'Administration',
+            'Server archive': 'Administration'
+        }[name];
+        if (parent && !(await link.isVisible())) {
+            await page.getByRole('navigation').getByRole('link', { name: parent, exact: true }).click();
+            if ((await link.getAttribute('aria-current')) === 'page') return;
+        }
+    }
     await link.click();
 }
 

@@ -1,6 +1,93 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, gridA, iron, poll, refreshingFixture, settleResponse } = require('./fixtures.cjs');
+const { fixture, gridA, iron, poll, refreshingFixture, settleResponse, settleFrames } = require('./fixtures.cjs');
+
+async function assertCatalogAlignment(page) {
+    const panes = await page.locator('.tracking-pane:visible').all();
+    assert.ok(panes.length);
+    for (const pane of panes) {
+        const list = await pane.locator('.catalog-list').first().boundingBox();
+        const search = await pane.getByRole('searchbox').boundingBox();
+        const submit = await pane.locator('.catalog-search button').boundingBox();
+        assert.ok(Math.abs(search.x - list.x) < 0.1);
+        assert.ok(Math.abs(submit.x + submit.width - list.x - list.width) < 0.1);
+    }
+}
+
+test('Tracking stays directly above its sub-tabs when the admin navigation wraps', async (t) => {
+    const { page, base, options } = await fixture(t);
+    options.isAdmin = true;
+    await page.addInitScript(() => localStorage.setItem('ae2web:/:ui', JSON.stringify({ language: 'pl' })));
+    await page.goto(base + '#/grids/' + gridA + '/tracking');
+    const tabs = page.locator('#tracking-tabs');
+    await tabs.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [840, 601]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settleFrames(page);
+        const parent = await page.locator('#tracking-link').boundingBox();
+        const admin = await page.locator('[data-section=admin]').boundingBox();
+        assert.ok(Math.abs(admin.y - parent.y) < 1);
+        for (const link of await tabs.getByRole('link').all()) {
+            const box = await link.boundingBox();
+            assert.ok(Math.abs(box.y - parent.y - parent.height) < 1);
+        }
+    }
+});
+
+test('Tracking groups network history and aligns each title with the terminal', async (t) => {
+    const { page, base } = await fixture(t);
+    await page.goto(base + '#/grids/' + gridA + '/items');
+    const nav = page.locator('.view-tabs');
+    const tracking = nav.getByRole('link', { name: 'Tracking', exact: true });
+    const subtabs = nav.getByRole('group', { name: 'Tracking' });
+    const heading = (name) => page.getByRole('heading', { name, exact: true, level: 2 });
+    const position = (name) =>
+        heading(name).evaluate((title) => {
+            const text = document.createRange();
+            text.selectNodeContents(title);
+            const box = text.getBoundingClientRect();
+            const frame = title.closest('#window').getBoundingClientRect();
+            return [box.x - frame.x, box.y - frame.y];
+        });
+    await page.locator('#items button').first().waitFor();
+    const terminal = await position('Terminal');
+    assert.equal(await nav.getByRole('link', { name: 'Administration' }).count(), 0);
+    assert.equal(await nav.getByRole('link', { name: /history/i }).count(), 0);
+    await tracking.click();
+    await subtabs.waitFor({ timeout: 3000 });
+    assert.deepEqual(await subtabs.getByRole('link').allTextContents(), ['Resources', 'Devices', 'Crafting history']);
+    const center = async (target) => {
+        const { x, width } = await target.boundingBox();
+        return x + width / 2;
+    };
+    await settleFrames(page);
+    assert.ok(Math.abs((await center(tracking)) - (await center(subtabs))) < 1);
+    for (const [tab, title] of [
+        ['Resources', 'Recorded resources'],
+        ['Devices', 'Devices'],
+        ['Crafting history', 'Crafting history']
+    ]) {
+        const link = subtabs.getByRole('link', { name: tab, exact: true });
+        if (tab !== 'Resources') await link.click();
+        await heading(title).waitFor({ timeout: 3000 });
+        assert.equal(await tracking.getAttribute('aria-current'), 'true');
+        assert.equal(await link.getAttribute('aria-current'), 'page');
+        const offset = await position(title);
+        assert.ok(offset.every((value, i) => Math.abs(value - terminal[i]) < 0.1));
+    }
+    await page.setViewportSize({ width: 800, height: 844 });
+    await settleFrames(page);
+    const group = await subtabs.boundingBox();
+    const header = await nav.boundingBox();
+    assert.ok(group.x >= header.x && group.x + group.width <= header.x + header.width);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Navigation' }).click();
+    assert.equal(await nav.getByRole('link', { name: /Server archive|Server settings|Database/ }).count(), 0);
+    await subtabs.getByRole('link', { name: 'Resources' }).click();
+    await heading('Recorded resources').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
 
 test('Explorer searches across types, ranks exact net and changes the local period end', async (t) => {
     const { page, base } = await fixture(t);
@@ -29,6 +116,7 @@ test('Explorer searches across types, ranks exact net and changes the local peri
     await page.goto(base + '#/grids/' + gridA + '/tracking?search=water&until=' + end);
     await page.getByRole('button', { name: 'Search all types' }).click({ timeout: 3000 });
     await page.locator('.catalog-list').getByText('Water', { exact: true }).waitFor();
+    await assertCatalogAlignment(page);
     assert.equal(queries.length, 2);
     assert.equal(queries[1].get('search'), 'water');
     assert.equal(queries[1].get('sort'), 'INSERTS');
@@ -203,8 +291,8 @@ test('Tracking finds a historical resource absent from the terminal and preserve
     await search.press('Enter');
     await page.getByRole('link', { name: /Archived Coil/ }).click();
     await page.locator('.tracking-view').getByRole('heading', { name: 'Archived Coil' }).waitFor();
-    const tabs = page.getByRole('navigation', { name: 'Tracking', exact: true });
-    assert.deepEqual(await tabs.getByRole('link').allTextContents(), ['Resources', 'Devices']);
+    const tabs = page.getByRole('group', { name: 'Tracking', exact: true });
+    assert.equal(await tabs.getByRole('link', { name: 'Resources' }).getAttribute('aria-current'), 'page');
     const sidebar = page.getByRole('region', { name: 'Recorded resources' });
     await sidebar.locator('a[aria-current=page]').filter({ hasText: 'Archived Coil' }).waitFor();
     assert.equal(await search.inputValue(), 'coil');
@@ -309,6 +397,8 @@ test('Tracking distinguishes incoming volume from insertion frequency and scroll
     const offset = await results.evaluate((el) => el.scrollTop);
     assert.ok(offset > 0);
     await archived.click();
+    await page.locator('.catalog-compact a[aria-current=page]').waitFor();
+    await assertCatalogAlignment(page);
     await page.locator('.tracking-view .tracking-back').click();
     await archived.waitFor();
     assert.equal(await results.evaluate((el) => el.scrollTop), offset);
@@ -368,12 +458,17 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     await page.goto(base + '#/grids/' + gridA + '/tracking?minutes=15&search=iron');
     const catalog = page.locator('.tracking-catalog');
     const open = (name) => catalog.getByRole('link', { name, exact: true }).click();
-    await open('Devices');
+    const tabs = page.locator('#tracking-tabs');
+    await tabs.getByRole('link', { name: 'Devices', exact: true }).click();
     const row = catalog
         .locator('.tracking-pane')
         .getByRole('link', { name: /Ore depot/ })
         .first();
     await row.waitFor();
+    await assertCatalogAlignment(page);
+    const updated = await catalog.locator('.catalog-refreshed').boundingBox();
+    const back = await catalog.locator('.tracking-controls .tracking-back').boundingBox();
+    assert.ok(back.x - updated.x - updated.width < 20);
     assert.match(await row.innerText(), /9,007,199,254,740,995/);
     assert.doesNotMatch(await row.innerText(), /NONE|Units/);
     assert.equal(queries[0].get('minutes'), '15');
@@ -396,6 +491,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.equal(await resource.getByRole('definition').count(), 4);
     const deviceList = catalog.getByRole('region', { name: 'Devices' });
     await deviceList.locator('a[aria-current=page]').waitFor();
+    await assertCatalogAlignment(page);
     assert.equal(await catalog.locator('.catalog-compact:visible').getByRole('searchbox').inputValue(), 'depot');
     await resource.click();
     const chart = page.locator('.tracking-view');
@@ -404,7 +500,6 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
     assert.equal(queries.at(-1).get('until'), String(windowEnd));
     const deviceHistory = options.requests.find((r) => r.path.endsWith('/resource-history'));
     assert.equal(new URLSearchParams(deviceHistory.query).get('until'), String(windowEnd));
-    const tabs = catalog.getByRole('navigation', { name: 'Tracking', exact: true });
     const parent = new URLSearchParams((await tabs.getByText('Devices').getAttribute('href')).split('?')[1]);
     assert.equal(parent.get('search'), 'depot');
     assert.equal(parent.get('sort'), 'EXTRACTS');
@@ -445,6 +540,7 @@ test('Tracking ranks known initiators, scopes resources and keeps the grid chart
             assert.equal(await catalog.locator('.catalog-compact:visible').count(), 0);
             await catalog.getByRole('button', { name: 'Change resource' }).click();
         }
+        await assertCatalogAlignment(page);
         const list = await catalog.locator('.catalog-compact:visible').boundingBox();
         const detail = await catalog.locator('.tracking-detail').boundingBox();
         assert.ok(width === 1280 ? list.x + list.width <= detail.x : list.y + list.height <= detail.y);
@@ -562,7 +658,7 @@ test('archive filters and paging remain anchored to the last measurement', async
     await search.press('Enter');
     await page.waitForURL(/search=iron/);
     check();
-    const tabs = catalog.getByRole('navigation', { name: 'Tracking', exact: true });
+    const tabs = page.locator('.archive-context');
     await tabs.getByText('Devices').click();
     await page.waitForURL(/devices=1/);
     check();

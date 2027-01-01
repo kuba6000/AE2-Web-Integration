@@ -204,7 +204,7 @@ Enable **Record crafting history** in a network's settings to track its crafting
 **Include machine-requested crafting** there to also track jobs started by machines on that network.
 The machine option applies to new jobs. Enabling tracking does not reconstruct an ongoing job's history.
 
-Completed and cancelled jobs are saved with the world and remain available after a server restart.
+Open **Tracking** and choose **Crafting history** to review completed and cancelled jobs. They are saved with the world and remain available after a server restart.
 Choose crafting history retention in the network settings. The default is 7 days, with a limit of
 1,000 jobs per network. Administrators can change the retention bounds and job limit in `crafting_history`.
 
@@ -254,13 +254,20 @@ Device details share the input/output interval and expire with their parent flow
 network. Each active device and resource pair adds one row per interval. Reaching the limit drops
 older details while preserving network totals.
 
-Administrators and trusted localhost users can open **Server archive** to browse the current
-world's saved networks, including networks that are offline or no longer have a controller.
+Administrators and trusted localhost users can open **Administration → Server archive** to browse
+all saved networks in this world, including unnamed networks and those without tracking.
+Networks are ordered by their most recent measurement or finished job. Networks with neither appear last.
+Offline networks and networks that no longer have a controller remain available.
 Search by network name, key, resource name or registry identifier. If a resource matches, the
 network name opens the filtered results. The three counters show the entire network's stored
 resource rows, device transfers and crafting jobs against their limits. Select a counter's heading
 to browse that history. Archived resource and device views use the network's last measurement
 as the end of the selected period. The archive is read-only and respects history retention.
+
+**Administration → Database** shows the file location relative to the server directory, reusable space,
+the write-ahead log size and row counts. Select a column heading to sort. Table and index sizes show
+**Not available** if the loaded SQLite engine lacks `dbstat`. Statistics are read when you open the page
+or select **Refresh**.
 
 History is stored in an embedded SQLite database at `ae2webintegration/grids.sqlite` in the world directory.
 No database installation is needed. Server startup fails if the database cannot be initialized.
@@ -286,7 +293,7 @@ topology change, the terminal loads a fresh snapshot automatically.
 
 Open a craftable resource’s details and choose **Keep stocked…**. For example, set the **Stock**
 condition to **Below** 64 and **Target stock** to 128. With 48 in stock, the order requests 80.
-Open **Standing orders** to manage orders, compare stock levels or add conditions based on idle CPUs.
+Open **Automation** to manage standing orders, compare stock levels or add conditions based on idle CPUs.
 
 Orders check stock every five minutes by default, even with stock history off. **Run now** requests
 a fresh check and skips cooldown and retry delays. The order’s conditions still apply.
@@ -327,7 +334,7 @@ Leave `ntfy.user` and `ntfy.password` empty when the topic is public. A private 
 
 ## Server settings
 
-Administrators and trusted localhost users can edit the active configuration in **Server settings**.
+Administrators and trusted localhost users can edit the active configuration in **Administration → Server settings**.
 **Save and apply** writes `config.toml` and applies the changes without restarting the web server.
 The listener port, administrator password, public mode, password-free localhost access, trusted proxies
 and unauthenticated request limit are read-only in the panel; change them directly in the configuration file.

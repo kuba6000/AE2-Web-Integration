@@ -1,3 +1,4 @@
+import { createDatabase, type DatabaseState } from './database.js';
 import { createArchive, type ArchiveState } from './archive.js';
 import { createTrackingCatalog, type TrackingCatalogState } from './tracking-catalog.js';
 import { createPins, type PinsState } from './pins.js';
@@ -62,6 +63,7 @@ export type TerminalState = TerminalData & {
     trackingCatalog: TrackingCatalogState;
     trackingRelated: TrackingCatalogState;
     archive: ArchiveState;
+    database: DatabaseState;
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;
@@ -186,6 +188,7 @@ export function createTerminal(
         notifications.publish
     );
 
+    const database = createDatabase(api, notify);
     const serverSettings = createServerSettings(api, notify, isAdmin);
     const state: TerminalState = {
         get refreshingView() {
@@ -215,6 +218,7 @@ export function createTerminal(
         trackingCatalog: trackingCatalog.state,
         trackingRelated: trackingRelated.state,
         archive: archive.state,
+        database: database.state,
         resourceHistory: resourceHistory.state,
         recent: null,
         pins: pins.state,
@@ -426,7 +430,13 @@ export function createTerminal(
     }
     function schedule() {
         clearTimeout(timer);
-        if (disposed || state.route.view === 'server-settings' || isArchive(state.route)) return;
+        if (
+            disposed ||
+            state.route.view === 'database' ||
+            state.route.view === 'server-settings' ||
+            isArchive(state.route)
+        )
+            return;
         if (crafting.pending) timer = setTimeout(() => crafting.refresh(), 1000);
         else if (state.preferences.autoRefresh) timer = setTimeout(() => refresh({ automatic: true }), 5000);
     }
@@ -535,6 +545,7 @@ export function createTerminal(
     }
     async function refresh({ reloadDetail = false, automatic = false } = {}): Promise<void> {
         if (disposed) return;
+        if (state.route.view === 'database' && reloadDetail && !automatic) return database.load();
         // Archive reads are independent of live discovery. A busy server can still serve saved history.
         if (isArchive(state.route) && reloadDetail && !automatic) {
             void archive.load(state.route, true);
@@ -701,7 +712,7 @@ export function createTerminal(
         refresh,
         refreshIconPack,
         route(route: Route) {
-            if (!isAdmin && isArchive(route)) route = { view: 'missing', gridKey: null };
+            if (!isAdmin && (isArchive(route) || route.view === 'database')) route = { view: 'missing', gridKey: null };
             if (
                 route.view === 'plan' &&
                 state.route.view === 'plan' &&
@@ -742,6 +753,8 @@ export function createTerminal(
             if (related && (!chart || state.route.view !== 'tracking')) resourceHistory.clear();
             state.route = route;
             void archive.load(route);
+            if (route.view === 'database') void database.load();
+            else database.clear();
             pins.route(route);
             const needsDiscovery =
                 !!route.gridKey &&
@@ -811,6 +824,7 @@ export function createTerminal(
             trackingCatalog.clear();
             trackingRelated.clear();
             archive.clear();
+            database.clear();
             resourceHistory.dispose();
             settings.dispose();
             serverSettings.dispose();

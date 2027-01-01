@@ -97,7 +97,7 @@ export function archiveHref(search = '', after: string | null = null) {
 
 export type Route =
     | { view: 'archive'; gridKey: null; search: string; after: string | null }
-    | { view: 'home' | 'missing' | 'web-settings' | 'server-settings' | 'about'; gridKey: null }
+    | { view: 'home' | 'missing' | 'web-settings' | 'server-settings' | 'database' | 'about'; gridKey: null }
     | { view: 'items' | 'settings'; gridKey: string }
     | {
           view: 'tracking';
@@ -136,6 +136,7 @@ function parseRoute(address: string): Route {
     if (!hash || hash === '/' || hash === '/home') return { view: 'home', gridKey: null };
     if (hash === '/web-settings') return { view: 'web-settings', gridKey: null };
     if (hash === '/server-settings') return { view: 'server-settings', gridKey: null };
+    if (hash === '/database') return { view: 'database', gridKey: null };
     if (hash === '/about') return { view: 'about', gridKey: null };
     const catalog = /^\/grids\/([^/]+)\/tracking(?:\?([^#]*))?$/.exec(historyPath);
     if (catalog) {
@@ -323,6 +324,31 @@ export function sourceResources(route: CatalogRoute) {
     if (source?.itemKey === null && source.devices) source = trackingParent(source);
     const catalog = source?.itemKey === null ? source : source?.catalog;
     return catalog && !catalog.deviceId && !catalog.devices ? catalog : undefined;
+}
+
+// Keep the originating filters, time window and cursor when returning from a chart or device.
+export function trackingTabLinks(route: Extract<Route, { view: 'tracking' }>, range: number) {
+    const { gridKey, archive, until } = route;
+    const catalog = route.itemKey === null ? route : route.catalog;
+    const minutes = catalog?.minutes ?? trackingMinutes(range);
+    const showDevices = !!(catalog?.devices || catalog?.deviceId);
+    const current = catalog && { ...catalog, view: 'tracking' as const, gridKey, itemKey: null };
+    const source = current && showDevices ? sourceResources(current) : catalog;
+    const devices = current?.deviceId ? parentDevices(current) : catalog?.devices ? catalog : null;
+    return {
+        showDevices,
+        resources: trackingCatalogHref(gridKey, {
+            ...source,
+            archive,
+            minutes: source?.minutes ?? minutes,
+            until,
+            after: source?.until === until ? source.after : null
+        }),
+        devices: trackingCatalogHref(gridKey, {
+            ...(devices ?? { devices: true, minutes, until, back: location.hash }),
+            archive
+        })
+    };
 }
 
 export function periodEnding(

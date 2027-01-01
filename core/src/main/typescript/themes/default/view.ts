@@ -1,3 +1,4 @@
+import { createDatabaseView } from './database.js';
 import { createArchiveView } from './archive.js';
 import { isArchive } from '../../app/router.js';
 import { createTrackingCatalogView } from './tracking-catalog.js';
@@ -113,6 +114,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
     const standingOrdersView = createStandingOrdersView(windowFrame, application);
     lifetime.onCleanup(() => standingOrdersView.dispose());
     const settingsView = createSettingsView(windowFrame, application);
+    const databaseView = createDatabaseView(windowFrame);
     const serverSettingsView = createServerSettingsView(windowFrame, application, tooltips);
     const aboutView = createAboutView(windowFrame, modVersion);
     const trackingCatalog = createTrackingCatalogView(windowFrame, application);
@@ -145,7 +147,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
         else if (state.gridError) networkMessage = locale.common(state.gridError);
         else if (!state.grids.length)
             networkMessage = `${locale.common('noNetworks')}. ${locale.common('noNetworksHelp')}`;
-        networkStatus.textContent = isArchive(state.route) ? '' : networkMessage;
+        networkStatus.textContent = isArchive(state.route) || state.route.view === 'database' ? '' : networkMessage;
         networkStatus.classList.toggle('api-error', !!state.gridError);
     }
     function renderDisplay() {
@@ -185,6 +187,7 @@ export function mount(root: HTMLElement, application: ThemeApplication, context:
         tooltips.refresh();
         cpuView.render(state.route, state.cpus, locale);
         archiveView.render(state, locale);
+        databaseView.render(state, locale);
         historyView.render(state, locale);
         trackingCatalog.render(state, locale, effectiveDisplay !== 'names');
         trackingView.render(state, locale, effectiveDisplay !== 'names');

@@ -87,6 +87,16 @@ export type LiveDelta<Row, Update> = {
 };
 export type StoredResourceUpdate = { itemKey: string; quantity: number; craftable: boolean };
 export type TerminalDelta = LiveDelta<StoredResource, StoredResourceUpdate> & { recent?: RecentTracking };
+export type DatabaseStatistics = {
+    path: string | null;
+    sqliteVersion: string;
+    schemaVersion: number;
+    databaseBytes: number;
+    freeBytes: number;
+    walBytes: number | null;
+    tables: { name: string; rows: number; dataBytes: number | null; indexBytes: number | null }[];
+};
+
 export type ArchivedGrid = {
     key: string;
     name: string;

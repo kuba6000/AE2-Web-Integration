@@ -332,7 +332,7 @@ test('history resource provider links reveal the exact group across sorting and 
     assert.equal(await pager.getByRole('button', { name: 'Previous page', exact: true }).isEnabled(), true);
     assert.equal(await pager.getByRole('button', { name: 'Next page', exact: true }).isDisabled(), true);
     const summaryBounds = await target.locator('summary').boundingBox();
-    const viewportBounds = await page.getByRole('region', { name: 'History', exact: true }).boundingBox();
+    const viewportBounds = await page.getByRole('region', { name: 'Crafting history', exact: true }).boundingBox();
     const intervalHeading = await target.getByRole('heading', { name: 'Exact intervals', exact: true }).boundingBox();
     assert.ok(
         intervalHeading.y + intervalHeading.height <= viewportBounds.y + viewportBounds.height,

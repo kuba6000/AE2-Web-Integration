@@ -1,3 +1,4 @@
+import type { DatabaseState } from './database.js';
 import type { ArchiveState } from './archive.js';
 import type { TrackingCatalogState } from './tracking-catalog.js';
 import type { PinsState } from './pins.js';
@@ -71,6 +72,7 @@ export type ThemeState = ReadonlyData<{
     trackingCatalog: TrackingCatalogState;
     trackingRelated: TrackingCatalogState;
     archive: ArchiveState;
+    database: DatabaseState;
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;

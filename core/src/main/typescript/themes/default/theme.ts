@@ -17,6 +17,7 @@ export const defaultTheme: ThemeDefinition = {
         'web-settings',
         'server-settings',
         'archive',
+        'database',
         'about'
     ],
     mount(root, application, context) {

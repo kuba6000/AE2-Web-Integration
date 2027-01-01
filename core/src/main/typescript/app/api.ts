@@ -4,6 +4,7 @@ import type { ThemeManifest } from './theme-manifest.js';
 import type { ServerSettingsResponse, ServerSettingsUpdate } from './server-settings.js';
 import type {
     ArchivedGrid,
+    DatabaseStatistics,
     Grid,
     StoredResource,
     Plan,
@@ -87,6 +88,7 @@ export type Api = {
         query: TreeQuery,
         signal?: AbortSignal
     ): Promise<ResourceResponse<TreeDocument>>;
+    database(signal?: AbortSignal): Promise<DatabaseStatistics>;
     serverSettings(signal?: AbortSignal): Promise<ServerSettingsResponse>;
     saveServerSettings(body: ServerSettingsUpdate): Promise<ServerSettingsResponse>;
     resourcePins(signal?: AbortSignal, icons?: boolean): Promise<ResourceResponse<ResourcePin[]>>;
@@ -587,6 +589,7 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
             if (icons) query.set('icons', 'true');
             return read(`api/grids/${encodeURIComponent(gridKey)}/resource-history?${query}`, { signal });
         },
+        database: (signal) => request('api/admin/database', { signal }),
         serverSettings: (signal) => request('api/server/settings', { signal }),
         saveServerSettings: (body) => request('api/server/settings', { method: 'POST', body }),
         settings: (gridKey, signal) => request(`api/grids/${encodeURIComponent(gridKey)}/settings`, { signal }),

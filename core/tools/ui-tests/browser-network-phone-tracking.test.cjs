@@ -296,7 +296,7 @@ test('tracking notices use the current network, update after saving, and retain 
     await enable.waitFor();
     assert.equal(await enable.getAttribute('href'), `#/grids/${gridA}/settings`);
     const trackingNotice = page
-        .getByRole('region', { name: 'History', exact: true })
+        .getByRole('region', { name: 'Crafting history', exact: true })
         .locator('.history-tracking-notice span');
     await trackingNotice.waitFor();
     assert.ok((await trackingNotice.innerText()).trim());
@@ -679,8 +679,8 @@ for (const deviceScaleFactor of [1, 1.5]) {
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         }
         await page.setViewportSize({ width: 1920, height: 900 });
-        for (const name of ['CPUs', 'Crafting history', 'Network', 'Web settings', 'About', 'Home', 'Terminal']) {
-            await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+        for (const name of ['CPUs', 'Crafting history', 'Network', 'Settings', 'About', 'Home', 'Terminal']) {
+            await clickTab(page, name);
             const frame = page.locator(name === 'Home' ? '#home' : '#window');
             await frame.waitFor();
             const bounds = await frame.boundingBox();
@@ -1161,7 +1161,7 @@ test('phone navigation and resource panels reuse controls with modal focus and c
             .isVisible(),
         true
     );
-    assert.equal(await page.getByRole('link', { name: 'Web settings', exact: true }).isVisible(), true);
+    assert.equal(await page.getByRole('link', { name: 'Settings', exact: true }).isVisible(), true);
     assert.equal(
         options.requests.some((request) => request.method !== 'GET'),
         false

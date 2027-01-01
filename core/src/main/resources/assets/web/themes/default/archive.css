@@ -129,6 +129,10 @@
     font-size: 13px;
     overflow-wrap: anywhere;
 }
+.archive-context a[aria-current] {
+    color: var(--terminal-title);
+    font-weight: bold;
+}
 .archive-context strong {
     max-width: min(100%, 32ch);
     overflow: hidden;
@@ -166,5 +170,115 @@
     }
     .archive-context small {
         width: 100%;
+    }
+}
+
+.database-body {
+    container-type: inline-size;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.database-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 20px;
+    padding-block: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    margin: 0;
+}
+.database-summary dt,
+.database-path span,
+.database-tables .unavailable {
+    font-size: 12px;
+    color: var(--muted);
+}
+.database-summary dd {
+    font-size: 16px;
+    margin: 4px 0 0;
+    color: var(--terminal-title);
+}
+.database-path {
+    display: flex;
+    gap: 5px 12px;
+    flex-wrap: wrap;
+    margin: 14px 0 6px;
+    overflow-wrap: anywhere;
+}
+.database-path code {
+    font: inherit;
+    user-select: all;
+}
+.database-body p.hint {
+    margin: 6px 0 12px;
+    line-height: 1.5;
+}
+.database-table-scroll {
+    overflow-x: auto;
+}
+.database-tables {
+    border-spacing: 0;
+    width: 100%;
+    font-size: 12px;
+    text-align: right;
+}
+.database-tables :is(td, th) {
+    padding: 9px 7px;
+    font-weight: normal;
+    white-space: nowrap;
+}
+.database-tables th:first-child {
+    text-align: left;
+}
+.database-tables tbody th {
+    max-width: 28ch;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.database-tables thead {
+    color: var(--surface-text);
+    background: var(--surface);
+}
+.database-tables thead th {
+    padding-block: 0;
+}
+.database-tables th button {
+    border: 0;
+    padding: 10px 0;
+    background: none;
+    box-shadow: none;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    width: 100%;
+}
+.database-tables th button:enabled:hover,
+.database-tables [aria-sort] button {
+    color: var(--accent);
+}
+.database-tables [aria-sort] button::after {
+    content: '';
+    display: inline-block;
+    border: 5px solid transparent;
+    border-top-color: currentColor;
+    margin-inline-start: 5px;
+    translate: 0 3px;
+}
+.database-tables [aria-sort='ascending'] button::after {
+    rotate: 180deg;
+    translate: 0 -2px;
+}
+.database-tables tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.database-tables tbody tr:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+@container (max-width: 540px) {
+    .database-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .database-tables tbody th {
+        max-width: 18ch;
     }
 }
