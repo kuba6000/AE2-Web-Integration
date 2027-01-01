@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 /** Source of a native AE2 action. */
 public interface IAEActionSource {
 
-    /** Current machine node in the specified grid, or null for player actions and unavailable nodes. */
+    /** Device acting directly or on a player's behalf, or null if no node belongs to the specified grid. */
     @Nullable
     IAEGridNode web$getMachineNode(@NotNull IAEGrid grid);
 }

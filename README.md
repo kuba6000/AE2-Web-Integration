@@ -236,9 +236,10 @@ To attribute transfers to machines, enable **Record which devices initiate trans
 input/output tracking in the network settings. This option is off by default. In **Tracking**, select
 **Devices** to rank known initiators by operation count. Select a device to browse its resources.
 Opening a resource from this list shows the whole network's chart. The device breakdown below it
-covers up to 24 hours, even on a longer chart. Player actions, crafting CPU clusters,
-unknown sources and transfers beyond the detail budget can contribute to network totals without
-a device entry. Switching device recording on or off keeps the network's current flow interval.
+covers up to 24 hours, even on a longer chart. When a player uses a terminal, AE2 can report
+the terminal or a wireless access point as the device. Device history stores no player identity.
+Transfers without a known device or beyond the detail budget still count toward network totals.
+Switching device recording on or off keeps the network's current flow interval.
 
 Each device is identified within its network by dimension, block position, side and type.
 Renaming a device updates its name on the next observed transfer, including for past entries.

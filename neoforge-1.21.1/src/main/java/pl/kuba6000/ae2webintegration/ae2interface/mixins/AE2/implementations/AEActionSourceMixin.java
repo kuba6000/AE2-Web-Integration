@@ -17,8 +17,6 @@ public interface AEActionSourceMixin extends IAEActionSource {
     @Override
     default @Nullable IAEGridNode web$getMachineNode(@NotNull IAEGrid grid) {
         IActionSource source = (IActionSource) this;
-        if (source.player()
-            .isPresent()) return null;
         IActionHost actor = source.machine()
             .orElse(null);
         if (actor == null) return null;
