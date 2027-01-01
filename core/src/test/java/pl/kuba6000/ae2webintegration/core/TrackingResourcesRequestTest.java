@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
@@ -87,6 +88,9 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "limit=101",
                 "limit=0",
                 "after=bad",
+                "after=abc~" + other,
+                "after=100~bad",
+                "after=123456789012345678901~" + other,
                 "key=bad",
                 "key=" + grid + "&after=" + other,
                 "search=" + String.join("", Collections.nCopies(257, "x"))))
@@ -138,6 +142,53 @@ class TrackingResourcesRequestTest extends GridTestScope {
         endpoint.handle(TestGridFixtures.context(user, query));
         return new JsonParser().parse(endpoint.getJSON())
             .getAsJsonObject();
+    }
+
+    @Tag(CompatibilityTags.SQLITE)
+    @Test
+    void explorerSortsAndEmptyDeviceTotalsRespectResourceUnits() {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
+            StableKey grid = GRID_IDENTITIES.getKey(TestGridFixtures.grid(41, 42));
+            WebPrincipal user = TestGridFixtures.principal(42);
+            assertNotNull(grid);
+            JsonObject all = devices(user, grid, "").getAsJsonObject("unattributed");
+            assertNotNull(all);
+            assertTrue(
+                all.get("input")
+                    .isJsonNull());
+            assertTrue(
+                all.get("output")
+                    .isJsonNull());
+            JsonObject response = devices(user, grid, "&itemKey=" + StableKey.random());
+            assertEquals(
+                "OK",
+                response.get("status")
+                    .getAsString());
+            assertFalse(
+                response.get("hasDeviceHistory")
+                    .getAsBoolean());
+            JsonObject scoped = response.getAsJsonObject("unattributed");
+            for (String field : Arrays.asList("inputOperations", "outputOperations")) {
+                assertEquals(new JsonPrimitive("0"), all.get(field));
+                assertEquals(all.get(field), scoped.get(field));
+            }
+            assertEquals(new JsonPrimitive("0"), scoped.get("input"));
+            assertEquals(new JsonPrimitive("0"), scoped.get("output"));
+            for (String sort : Arrays.asList("NET_GAIN", "NET_LOSS")) {
+                assertEquals(
+                    "BAD_PARAM",
+                    request(user, grid, "&sort=" + sort).get("status")
+                        .getAsString());
+                assertEquals(
+                    "OK",
+                    request(user, grid, "&type=ITEM&sort=" + sort).get("status")
+                        .getAsString());
+            }
+            assertEquals(
+                "OK",
+                request(user, grid, "&sort=OPERATIONS").get("status")
+                    .getAsString());
+        }
     }
 
     @Tag(CompatibilityTags.SQLITE)
@@ -247,6 +298,21 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 0,
                 read(new GetArchive(), WebPrincipal.admin(), "search=unmatched").getAsJsonArray("data")
                     .size());
+            StableKey empty = GRID_IDENTITIES.getKey(TestGridFixtures.grid(51));
+            assertNotNull(empty);
+            GRID_IDENTITIES.saveIfDirty();
+            JsonObject recent = read(new GetArchive(), WebPrincipal.admin(), "limit=1");
+            String activityCursor = recent.get("nextAfter")
+                .getAsString();
+            assertEquals(observedAt + "~" + gridKey, activityCursor);
+            JsonObject older = read(new GetArchive(), WebPrincipal.admin(), "limit=1&after=" + activityCursor);
+            assertEquals(
+                empty.toString(),
+                older.getAsJsonArray("data")
+                    .get(0)
+                    .getAsJsonObject()
+                    .get("key")
+                    .getAsString());
             JsonObject filtered = request(user, gridKey, "&type=FLUID&sort=RECENT");
             assertEquals(
                 1,
@@ -330,7 +396,13 @@ class TrackingResourcesRequestTest extends GridTestScope {
 
     private static JsonObject devices(WebPrincipal user, StableKey grid, String params) {
         GetTrackingDevices request = new GetTrackingDevices();
-        request.handle(TestGridFixtures.context(user, "grid=" + grid + params));
+        // The shared crafting fixture also copies itemKey into a JSON body, which GET rejects.
+        request.handle(
+            new AE2Controller.RequestContext(
+                new TestGridFixtures.TestExchange("grid=" + grid + params),
+                user,
+                Collections.singletonMap("gridKey", grid.toString()),
+                null));
         return new JsonParser().parse(request.getJSON())
             .getAsJsonObject();
     }

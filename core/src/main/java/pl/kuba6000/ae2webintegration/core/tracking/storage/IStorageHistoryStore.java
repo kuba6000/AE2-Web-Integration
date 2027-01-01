@@ -44,11 +44,14 @@ public interface IStorageHistoryStore extends AutoCloseable {
         STOCK,
         INPUT,
         OUTPUT,
+        NET_GAIN,
+        NET_LOSS,
+        OPERATIONS,
         INSERTS,
         EXTRACTS;
 
         public boolean requiresType() {
-            return this == STOCK || this == INPUT || this == OUTPUT;
+            return this == STOCK || this == INPUT || this == OUTPUT || this == NET_GAIN || this == NET_LOSS;
         }
     }
 
@@ -78,8 +81,14 @@ public interface IStorageHistoryStore extends AutoCloseable {
         @NotNull GridSide side, @NotNull String type, @Nullable String name, @NotNull String inputOperations,
         @NotNull String outputOperations, @Nullable String input, @Nullable String output) {}
 
+    /** Network activity without retained device details. Quantities are present only for a single resource. */
     @Desugar
-    record DevicePage(@NotNull List<DeviceActivity> entries, @Nullable Long nextAfter) {}
+    record Unattributed(@Nullable String input, @Nullable String output, @NotNull String inputOperations,
+        @NotNull String outputOperations) {}
+
+    @Desugar
+    record DevicePage(@NotNull List<DeviceActivity> entries, @Nullable Long nextAfter,
+        @NotNull Unattributed unattributed, boolean hasDeviceHistory) {}
 
     default @NotNull DevicePage devices(@NotNull StableKey gridKey, @Nullable Long after, @NotNull DeviceFilter filter,
         int limit) throws IOException {

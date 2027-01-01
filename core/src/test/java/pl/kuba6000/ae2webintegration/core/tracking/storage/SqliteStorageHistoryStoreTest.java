@@ -33,6 +33,242 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 class SqliteStorageHistoryStoreTest {
 
     @Test
+    void netAndCombinedOperationRankingsPageBeforeReturningStockOnlyResources() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey gain = StableKey.random();
+        StableKey loss = StableKey.random();
+        StableKey idle = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    stock(idle, now, 1),
+                    flow(loss, now, transfer(1, "Bus")),
+                    new StorageHistoryPoint(
+                        now,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        gain,
+                        0,
+                        5,
+                        1,
+                        2,
+                        6,
+                        now - 1000,
+                        Collections
+                            .singletonList(new DeviceFlows.Transfer(transfer(1, "Bus").initiator(), 5, 1, 2, 6)))));
+            IStorageHistoryStore.DeviceFilter devices = new IStorageHistoryStore.DeviceFilter(
+                null,
+                null,
+                IStorageHistoryStore.DeviceSort.OPERATIONS,
+                now - 1,
+                now);
+            Long device = Long.valueOf(
+                store.devices(grid, null, devices, 1)
+                    .entries()
+                    .get(0)
+                    .deviceId());
+            for (IStorageHistoryStore.ResourceSort sort : Arrays.asList(
+                IStorageHistoryStore.ResourceSort.NET_GAIN,
+                IStorageHistoryStore.ResourceSort.NET_LOSS,
+                IStorageHistoryStore.ResourceSort.OPERATIONS)) {
+                IStorageHistoryStore.ResourceFilter filter = new IStorageHistoryStore.ResourceFilter(
+                    null,
+                    ResourceType.ITEM,
+                    sort,
+                    now - 1,
+                    now);
+                IStorageHistoryStore.ResourcePage first = store.resources(grid, null, filter, 1);
+                boolean losses = sort == IStorageHistoryStore.ResourceSort.NET_LOSS;
+                IStorageHistoryStore.ResourceFilter byDevice = new IStorageHistoryStore.ResourceFilter(
+                    null,
+                    ResourceType.ITEM,
+                    sort,
+                    now - 1,
+                    now,
+                    device);
+                assertEquals(
+                    losses ? loss : gain,
+                    store.resources(grid, null, byDevice, 1)
+                        .entries()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    losses ? loss : gain,
+                    first.entries()
+                        .get(0)
+                        .itemKey());
+                IStorageHistoryStore.ResourcePage rest = store.resources(grid, first.nextAfter(), filter, 2);
+                assertEquals(
+                    losses ? gain : loss,
+                    rest.entries()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    idle,
+                    rest.entries()
+                        .get(1)
+                        .itemKey());
+                assertFalse(
+                    rest.activity()
+                        .containsKey(idle.toString()));
+            }
+        }
+    }
+
+    @Test
+    void overflowKeepsAdjacentNetScoresAndUnattributedTotalsExact() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey a = StableKey.random();
+        StableKey b = StableKey.random();
+        long now = System.currentTimeMillis();
+        long max = Long.MAX_VALUE;
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    new StorageHistoryPoint(now - 1, 1, StorageHistoryPoint.Kind.FLOW, a, 0, 3, max, max, 1, now - 2),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.FLOW, a, 0, 1, max, max, 1, now - 1),
+                    new StorageHistoryPoint(now - 1, 1, StorageHistoryPoint.Kind.FLOW, b, 0, 4, max, max, 1, now - 2),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.FLOW, b, 0, 1, max, max, 2, now - 1)));
+            for (IStorageHistoryStore.ResourceSort sort : Arrays.asList(
+                IStorageHistoryStore.ResourceSort.NET_GAIN,
+                IStorageHistoryStore.ResourceSort.NET_LOSS,
+                IStorageHistoryStore.ResourceSort.OPERATIONS)) {
+                IStorageHistoryStore.ResourceFilter filter = new IStorageHistoryStore.ResourceFilter(
+                    null,
+                    ResourceType.ITEM,
+                    sort,
+                    now - 2,
+                    now);
+                assertEquals(
+                    sort == IStorageHistoryStore.ResourceSort.NET_LOSS ? a : b,
+                    store.resources(grid, null, filter, 1)
+                        .entries()
+                        .get(0)
+                        .itemKey(),
+                    sort.name());
+            }
+            IStorageHistoryStore.DeviceFilter scoped = new IStorageHistoryStore.DeviceFilter(
+                a,
+                null,
+                IStorageHistoryStore.DeviceSort.OPERATIONS,
+                now - 2,
+                now);
+            assertEquals(
+                new IStorageHistoryStore.Unattributed("4", "18446744073709551614", "18446744073709551614", "2"),
+                store.devices(grid, null, scoped, 1)
+                    .unattributed());
+        }
+    }
+
+    @Test
+    void overflowRetryLeavesExpiredFlowAndStockOnlyTiedAfterRankedResources() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey stock = StableKey.random();
+        StableKey expired = StableKey.random();
+        StableKey active = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    stock(stock, now - 3, 1),
+                    flow(expired, now - 2, transfer(1, "Bus")),
+                    new StorageHistoryPoint(
+                        now - 1,
+                        1,
+                        StorageHistoryPoint.Kind.FLOW,
+                        active,
+                        0,
+                        1,
+                        2,
+                        Long.MAX_VALUE,
+                        1,
+                        now - 2),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.FLOW, active, 0, 1, 2, 1, 1, now - 1)));
+            IStorageHistoryStore.ResourceFilter gains = new IStorageHistoryStore.ResourceFilter(
+                null,
+                ResourceType.ITEM,
+                IStorageHistoryStore.ResourceSort.NET_GAIN,
+                now - 2,
+                now);
+            IStorageHistoryStore.ResourceFilter losses = new IStorageHistoryStore.ResourceFilter(
+                null,
+                ResourceType.ITEM,
+                IStorageHistoryStore.ResourceSort.NET_LOSS,
+                now - 2,
+                now);
+            IStorageHistoryStore.ResourcePage page = store.resources(grid, null, gains, 3);
+            assertEquals(
+                active,
+                page.entries()
+                    .get(0)
+                    .itemKey());
+            assertEquals(
+                3,
+                page.entries()
+                    .size());
+            assertEquals(
+                1,
+                page.activity()
+                    .size());
+            assertEquals(
+                page.entries(),
+                store.resources(grid, null, losses, 3)
+                    .entries());
+        }
+    }
+
+    @Test
+    void unattributedIncludesUndetailedFlowsAndIgnoresSearchAndPage() throws Exception {
+        StableKey grid = StableKey.random();
+        StableKey a = StableKey.random();
+        StableKey b = StableKey.random();
+        long now = System.currentTimeMillis();
+        try (SqliteStorageHistoryStore store = store(100)) {
+            append(
+                store,
+                grid,
+                Arrays.asList(
+                    flow(a, now, transfer(1, "First"), transfer(2, "Second")),
+                    new StorageHistoryPoint(now - 1, 1, StorageHistoryPoint.Kind.FLOW, a, 0, 7, 8, 2, 1, now - 2),
+                    new StorageHistoryPoint(now, 1, StorageHistoryPoint.Kind.FLOW, b, 0, 3, 5, 1, 3, now - 1),
+                    new StorageHistoryPoint(now - 2, 1, StorageHistoryPoint.Kind.FLOW, a, 0, 9, 9, 9, 9, now - 3)));
+            IStorageHistoryStore.DeviceSort sort = IStorageHistoryStore.DeviceSort.OPERATIONS;
+            IStorageHistoryStore.DeviceFilter scoped = new IStorageHistoryStore.DeviceFilter(
+                a,
+                null,
+                sort,
+                now - 2,
+                now);
+            IStorageHistoryStore.Unattributed expected = new IStorageHistoryStore.Unattributed("7", "8", "2", "1");
+            IStorageHistoryStore.DevicePage first = store.devices(grid, null, scoped, 1);
+            assertTrue(first.hasDeviceHistory());
+            assertNotNull(first.nextAfter());
+            assertEquals(expected, first.unattributed());
+            assertEquals(
+                expected,
+                store.devices(grid, first.nextAfter(), scoped, 1)
+                    .unattributed());
+            IStorageHistoryStore.DeviceFilter hidden = new IStorageHistoryStore.DeviceFilter(
+                null,
+                "Missing",
+                sort,
+                now - 2,
+                now);
+            assertEquals(
+                new IStorageHistoryStore.Unattributed(null, null, "3", "4"),
+                store.devices(grid, null, hidden, 1)
+                    .unattributed());
+        }
+    }
+
+    @Test
     void deviceDetailsShareFlowAndUseTheLatestNameAcrossResourcesIncludingRemoval() throws Exception {
         StableKey grid = StableKey.random();
         StableKey item = StableKey.random();

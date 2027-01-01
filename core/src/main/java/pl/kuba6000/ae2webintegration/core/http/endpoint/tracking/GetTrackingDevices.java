@@ -82,15 +82,19 @@ public final class GetTrackingDevices extends HistoryRequest {
     long until = System.currentTimeMillis();
 
     /**
-     * @param status    request status
-     * @param data      known initiators, which may account for only a subset of total network activity
-     * @param nextAfter exclusive cursor for the next page, or null
-     * @param windowEnd inclusive upper bound for the page in epoch milliseconds
+     * @param status           request status
+     * @param data             known initiators, which may account for only a subset of total network activity
+     * @param nextAfter        exclusive cursor for the next page, or null
+     * @param windowEnd        inclusive upper bound for the page in epoch milliseconds
+     * @param unattributed     network totals minus all retained device activity before search and paging.
+     *                         Quantities are present only with itemKey.
+     * @param hasDeviceHistory whether this network has any saved device rows across all periods and resources
      * @example status OK
      */
     @Desugar
     public record Response(@NotNull ApiStatus status, @NotNull List<IStorageHistoryStore.DeviceActivity> data,
-        @Nullable String nextAfter, long windowEnd) implements IResponseBody {}
+        @Nullable String nextAfter, long windowEnd, @NotNull IStorageHistoryStore.Unattributed unattributed,
+        boolean hasDeviceHistory) implements IResponseBody {}
 
     @Override
     public void handle() {
@@ -122,7 +126,9 @@ public final class GetTrackingDevices extends HistoryRequest {
                     ApiStatus.OK,
                     page.entries(),
                     page.nextAfter() == null ? null : Long.toString(page.nextAfter()),
-                    until));
+                    until,
+                    page.unattributed(),
+                    page.hasDeviceHistory()));
         } catch (IStorageHistoryStore.StaleCursorException stale) {
             deny(ApiStatus.STALE_CURSOR);
         } catch (IOException failure) {

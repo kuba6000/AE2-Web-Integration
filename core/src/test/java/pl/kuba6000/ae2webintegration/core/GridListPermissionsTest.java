@@ -59,6 +59,12 @@ class GridListPermissionsTest extends GridTestScope {
         assertNotNull(persistent);
         persistent.getSettings()
             .setName("Factory");
+        persistent.getSettings()
+            .setStorageTracked(false);
+        persistent.getSettings()
+            .setFlowTracked(true);
+        persistent.getSettings()
+            .setDeviceFlowTracked(false);
         GetGrids request = new GetGrids();
         request.init(TestGridFixtures.context(42, ""));
         request.runOnServerThread(TestGridFixtures.ae(grid));
@@ -83,10 +89,19 @@ class GridListPermissionsTest extends GridTestScope {
                 .getAsJsonObject()
                 .get("name")
                 .getAsString());
-        JsonObject sources = response.getAsJsonArray("data")
+        JsonObject summary = response.getAsJsonArray("data")
             .get(0)
-            .getAsJsonObject()
-            .getAsJsonObject("accessSources");
+            .getAsJsonObject();
+        assertFalse(
+            summary.get("isStorageTracked")
+                .getAsBoolean());
+        assertTrue(
+            summary.get("isFlowTracked")
+                .getAsBoolean());
+        assertFalse(
+            summary.get("deviceFlowTracked")
+                .getAsBoolean());
+        JsonObject sources = summary.getAsJsonObject("accessSources");
         assertEquals(2, sources.size());
         for (int playerId : new int[] { OWNER_ID, 42 }) {
             PlayerIdentity player = TestGridFixtures.playerIdentity(playerId);

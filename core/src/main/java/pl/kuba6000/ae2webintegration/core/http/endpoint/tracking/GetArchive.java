@@ -23,7 +23,8 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.GridArchive;
 
 /**
- * Browse all persisted networks, including offline and deleted networks, in stable key order.
+ * Browse all persisted networks, including offline and deleted networks, newest activity first.
+ * Activity is the latest saved measurement or finished job. Ties use ascending network key, missing times sort last.
  * Requires administrator or trusted localhost access.
  *
  * @response 200 {@link Response} Persisted networks and history limits.
@@ -52,10 +53,10 @@ public final class GetArchive extends IAsyncRequest {
     @Nullable
     StableKey key;
 
-    /** Exclusive network cursor returned by the previous page. */
+    /** Opaque, exclusive activity and network cursor returned by the previous page. */
     @QueryParam("after")
     @Nullable
-    StableKey after;
+    String after;
 
     /** Network name, key, retained resource name or registry identifier substring, up to 256 characters. */
     @QueryParam("search")
@@ -74,7 +75,7 @@ public final class GetArchive extends IAsyncRequest {
      */
     @Desugar
     public record Response(@NotNull ApiStatus status, @NotNull List<GridArchive.Network> data,
-        @Nullable StableKey nextAfter, @NotNull GridArchive.Limits limits) implements IResponseBody {}
+        @Nullable String nextAfter, @NotNull GridArchive.Limits limits) implements IResponseBody {}
 
     @Override
     public void handle() {
@@ -86,14 +87,36 @@ public final class GetArchive extends IAsyncRequest {
             deny(ApiStatus.BAD_PARAM);
             return;
         }
+        GridArchive.Cursor cursor = null;
+        if (after != null) {
+            int separator = after.indexOf('~');
+            if (separator < 0 || separator > 20) {
+                deny(ApiStatus.BAD_PARAM);
+                return;
+            }
+            try {
+                Long activity = separator == 0 ? null : Long.valueOf(after.substring(0, separator));
+                cursor = new GridArchive.Cursor(activity, StableKey.parse(after.substring(separator + 1)));
+            } catch (IllegalArgumentException invalid) {
+                deny(ApiStatus.BAD_PARAM);
+                return;
+            }
+        }
         GridArchive archive = CoreEngine.getGridArchive();
         if (archive == null) {
             deny(ApiStatus.SERVER_STOPPING);
             return;
         }
         try {
-            GridArchive.Page page = archive.list(key, after, search, limit);
-            respondDetached(HTTP_OK, new Response(ApiStatus.OK, page.networks(), page.nextAfter(), page.limits()));
+            GridArchive.Page page = archive.list(key, cursor, search, limit);
+            GridArchive.Cursor next = page.nextAfter();
+            String token = next == null ? null
+                : (next.activity() == null ? ""
+                    : next.activity()
+                        .toString())
+                    + "~"
+                    + next.key();
+            respondDetached(HTTP_OK, new Response(ApiStatus.OK, page.networks(), token, page.limits()));
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

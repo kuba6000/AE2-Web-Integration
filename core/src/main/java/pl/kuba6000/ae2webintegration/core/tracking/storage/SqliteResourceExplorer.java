@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
+import org.sqlite.Collation;
 import org.sqlite.Function;
 
 import pl.kuba6000.ae2webintegration.core.grid.GridSide;
@@ -27,6 +28,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.ResourceSort;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.StaleCursorException;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.Stock;
+import pl.kuba6000.ae2webintegration.core.tracking.storage.IStorageHistoryStore.Unattributed;
 
 /** Read one grid's retained catalog and rank it by recorded transfers before paging. */
 final class SqliteResourceExplorer {
@@ -85,9 +87,17 @@ final class SqliteResourceExplorer {
 
     static ResourcePage read(Connection db, StableKey grid, @Nullable Long after, ResourceFilter filter, int limit)
         throws SQLException, StaleCursorException {
+        String score = switch (filter.sort()) {
+            case OPERATIONS -> operations(db);
+            case NET_GAIN, NET_LOSS -> {
+                registerNetFunctions(db);
+                yield "CASE WHEN typeof(incoming) = 'text' THEN exact_net(incoming, outgoing) ELSE incoming - outgoing END";
+            }
+            default -> "NULL";
+        };
         String sql = """
             WITH candidates AS (
-                SELECT s.*,r.display_name FROM (%source%) s JOIN history_resources r ON r.id = s.id
+                SELECT s.*,r.display_name,%score% AS score FROM (%source%) s JOIN history_resources r ON r.id = s.id
                 WHERE (?4 IS NULL OR r.resource_type = ?4) AND (?5 IS NULL OR instr(lower(r.display_name), lower(?5)) > 0
                     OR instr(lower(coalesce(r.registry_namespace, '') || ':' || coalesce(r.registry_path, '')), lower(?5)) > 0)
             ), ranked AS (
@@ -99,6 +109,7 @@ final class SqliteResourceExplorer {
             ORDER BY ordinal LIMIT ?7
             """
             .replace("%source%", filter.deviceId() == null ? ALL_RESOURCES : DEVICE_RESOURCES)
+            .replace("%score%", score)
             .replace("%s", order(filter.sort()));
         return aggregate(db, sql, statement -> resourcePage(db, grid, after, filter, limit, statement));
     }
@@ -147,39 +158,68 @@ final class SqliteResourceExplorer {
         }
     }
 
+    private static String operations(Connection db) throws SQLException {
+        Function.create(db, "exact_add", new Function() {
+
+            @Override
+            protected void xFunc() throws SQLException {
+                result(
+                    new BigInteger(value_text(0)).add(new BigInteger(value_text(1)))
+                        .toString());
+            }
+        }, 2, Function.FLAG_DETERMINISTIC);
+        // Two long totals may add up to a REAL even when neither SUM overflows.
+        return "CASE WHEN inserts IS NULL THEN NULL WHEN typeof(inserts + extracts) = 'integer' "
+            + "THEN inserts + extracts ELSE exact_add(inserts, extracts) END";
+    }
+
+    private static void registerNetFunctions(Connection db) throws SQLException {
+        // Non-negative long totals always subtract exactly. Only the SUM retry produces decimal text.
+        Function.create(db, "exact_net", new Function() {
+
+            @Override
+            protected void xFunc() throws SQLException {
+                result(
+                    new BigInteger(value_text(0)).subtract(new BigInteger(value_text(1)))
+                        .toString());
+            }
+        }, 2, Function.FLAG_DETERMINISTIC);
+        Collation.create(db, "signed_decimal", new Collation() {
+
+            @Override
+            protected int xCompare(String left, String right) {
+                return new BigInteger(left).compareTo(new BigInteger(right));
+            }
+        });
+    }
+
     static DevicePage devices(Connection db, StableKey grid, @Nullable Long after, DeviceFilter filter, int limit)
         throws SQLException, StaleCursorException {
-        if (filter.sort() == IStorageHistoryStore.DeviceSort.OPERATIONS)
-            Function.create(db, "exact_add", new Function() {
-
-                @Override
-                protected void xFunc() throws SQLException {
-                    result(
-                        new BigInteger(value_text(0)).add(new BigInteger(value_text(1)))
-                            .toString());
-                }
-            }, 2, Function.FLAG_DETERMINISTIC);
         String score = switch (filter.sort()) {
-            // Even when both individual totals fit in a long, SQLite may promote their sum to REAL.
-            case OPERATIONS -> "CASE WHEN typeof(inserts + extracts) = 'integer' THEN inserts + extracts "
-                + "ELSE exact_add(inserts, extracts) END";
+            case OPERATIONS -> operations(db);
             case INSERTS -> "inserts";
             case EXTRACTS -> "extracts";
         };
-        // Quantities of unrelated resources (items, fluids) have incomparable units.
         boolean scoped = filter.itemKey() != null;
-        String quantities = scoped ? "sum(d.incoming) AS amount_in,sum(d.outgoing) AS amount_out"
-            : "NULL AS amount_in,NULL AS amount_out";
-        String sql = """
-            WITH totals AS (
-                SELECT d.device_id,sum(ins) inserts,sum(outs) extracts,%quantities%
+        // Aggregate parent flows independently so multiple device rows never multiply a network total.
+        String flows = """
                 FROM grids g
                 CROSS JOIN history_measurements m ON m.grid_id=g.id
                 CROSS JOIN history_flow f ON f.measurement_id=m.id
-                CROSS JOIN history_flow_devices d ON d.flow_id=f.id
+                %details%
                 WHERE g.grid_key=?1 AND m.observed_at>?2 AND m.observed_at<=?3
-                  AND m.observed_at>=?4-g.retention_days*86400000 %resource%
+                  AND m.observed_at>=?4-g.retention_days*86400000
+            """ + (scoped ? " AND f.resource_id=(SELECT id FROM history_resources WHERE item_key=?8)" : "");
+        String sql = """
+            WITH totals AS (
+                SELECT d.device_id,sum(ins) inserts,sum(outs) extracts,%quantities%
+                %deviceFlows%
                 GROUP BY d.device_id
+            ), network AS (
+                SELECT sum(input_operations) network_ins, sum(output_operations) network_outs %networkAmounts%
+                %networkFlows%
+            ), attributed AS (
+                SELECT sum(inserts) device_ins, sum(extracts) device_outs %deviceAmounts% FROM totals
             ), scored AS (
                 SELECT *, %score% AS score FROM totals
             ), ranked AS (
@@ -188,17 +228,27 @@ final class SqliteResourceExplorer {
                 JOIN grids g ON h.grid_id=g.id
                 WHERE g.grid_key=?1 AND (?5 IS NULL OR instr(lower(coalesce(h.name,'') || ' ' || h.type || ' ' ||
                    h.dimension || ' ' || h.x || ', ' || h.y || ', ' || h.z || ' ' || coalesce(nullif(h.side,'NONE'),'')),lower(?5))>0)
+            ), page AS (
+                SELECT * FROM ranked
+                WHERE ?6 IS NULL OR ordinal >= (SELECT ordinal FROM ranked WHERE device_id=?6)
+                ORDER BY ordinal LIMIT ?7
             )
-            SELECT r.*,h.* FROM ranked r JOIN history_devices h ON h.id=r.device_id
-            WHERE ?6 IS NULL OR ordinal >= (SELECT ordinal FROM ranked WHERE device_id=?6)
-            ORDER BY ordinal LIMIT ?7
+            SELECT n.*,a.*,p.*,h.*,
+                (SELECT device_row_count > 0 FROM grids WHERE grid_key=?1) has_device_history
+            FROM network n CROSS JOIN attributed a
+            LEFT JOIN page p ON TRUE LEFT JOIN history_devices h ON h.id=p.device_id
+            ORDER BY p.ordinal
             """
-            .replace("%quantities%", quantities)
-            .replace("%score%", score)
             .replace(
-                "%resource%",
-                scoped ? "AND f.resource_id=(SELECT id FROM history_resources WHERE item_key=?8)" : "");
-        return aggregate(db, sql, statement -> devicePage(db, grid, after, filter, limit, statement));
+                "%quantities%",
+                scoped ? "sum(d.incoming) amount_in,sum(d.outgoing) amount_out" : "NULL amount_in,NULL amount_out")
+            .replace("%deviceFlows%", flows.replace("%details%", "CROSS JOIN history_flow_devices d ON d.flow_id=f.id"))
+            .replace("%networkFlows%", flows.replace("%details%", ""))
+            .replace("%networkAmounts%", scoped ? ",sum(input_amount) network_in,sum(output_amount) network_out" : "")
+            .replace("%deviceAmounts%", scoped ? ",sum(amount_in) device_in,sum(amount_out) device_out" : "")
+            .replace("%score%", score);
+        long now = System.currentTimeMillis();
+        return aggregate(db, sql, statement -> devicePage(db, grid, after, filter, limit, statement, now));
     }
 
     @FunctionalInterface
@@ -228,12 +278,12 @@ final class SqliteResourceExplorer {
     }
 
     private static DevicePage devicePage(Connection db, StableKey grid, @Nullable Long after, DeviceFilter filter,
-        int limit, String sql) throws SQLException, StaleCursorException {
+        int limit, String sql, long now) throws SQLException, StaleCursorException {
         try (PreparedStatement query = db.prepareStatement(sql)) {
             query.setString(1, grid.toString());
             query.setLong(2, filter.from());
             query.setLong(3, filter.until());
-            query.setLong(4, System.currentTimeMillis());
+            query.setLong(4, now);
             query.setString(5, filter.search());
             query.setObject(6, after, Types.BIGINT);
             query.setInt(7, after == null ? limit + 1 : limit + 2);
@@ -242,11 +292,24 @@ final class SqliteResourceExplorer {
                 filter.itemKey()
                     .toString());
             try (ResultSet rows = query.executeQuery()) {
-                skipCursor(rows, after);
+                // The aggregate row survives even when there are no matching devices.
+                rows.next();
+                boolean hasDeviceHistory = rows.getBoolean("has_device_history");
+                boolean scoped = filter.itemKey() != null;
+                Unattributed missing = new Unattributed(
+                    scoped ? difference(rows, "in") : null,
+                    scoped ? difference(rows, "out") : null,
+                    difference(rows, "ins"),
+                    difference(rows, "outs"));
                 List<DeviceActivity> entries = new ArrayList<>();
+                boolean present = rows.getString("device_id") != null;
+                if (after != null) {
+                    if (!present) throw new StaleCursorException();
+                    present = rows.next();
+                }
                 Long cursor = null;
-                while (rows.next()) {
-                    if (entries.size() == limit) return new DevicePage(entries, cursor);
+                while (present) {
+                    if (entries.size() == limit) return new DevicePage(entries, cursor, missing, hasDeviceHistory);
                     cursor = rows.getLong("device_id");
                     entries.add(
                         new DeviceActivity(
@@ -262,10 +325,18 @@ final class SqliteResourceExplorer {
                             rows.getString("extracts"),
                             rows.getString("amount_in"),
                             rows.getString("amount_out")));
+                    present = rows.next();
                 }
-                return new DevicePage(entries, null);
+                return new DevicePage(entries, null, missing, hasDeviceHistory);
             }
         }
+    }
+
+    private static String difference(ResultSet rows, String field) throws SQLException {
+        String total = rows.getString("network_" + field);
+        String known = rows.getString("device_" + field);
+        return new BigInteger(total == null ? "0" : total).subtract(new BigInteger(known == null ? "0" : known))
+            .toString();
     }
 
     private static String order(ResourceSort sort) {
@@ -274,6 +345,9 @@ final class SqliteResourceExplorer {
             case NAME_DESC -> "display_name COLLATE NOCASE DESC";
             case RECENT -> "seen DESC";
             case STOCK -> "quantity DESC";
+            case OPERATIONS -> decimalOrder("score");
+            case NET_GAIN -> "has_flow IS 1 DESC, score COLLATE signed_decimal DESC";
+            case NET_LOSS -> "has_flow IS 1 DESC, score COLLATE signed_decimal";
             case INPUT -> decimalOrder("incoming");
             case OUTPUT -> decimalOrder("outgoing");
             case INSERTS -> decimalOrder("inserts");
@@ -288,16 +362,19 @@ final class SqliteResourceExplorer {
 
     private static final class ExactSum extends Function.Aggregate {
 
-        private BigInteger sum = BigInteger.ZERO;
+        // Match SQLite SUM over an empty FILTER, including on an overflow retry.
+        private BigInteger sum;
 
         @Override
         protected void xStep() throws SQLException {
-            sum = sum.add(BigInteger.valueOf(value_long(0)));
+            BigInteger next = new BigInteger(value_text(0));
+            sum = sum == null ? next : sum.add(next);
         }
 
         @Override
         protected void xFinal() throws SQLException {
-            result(sum.toString());
+            if (sum == null) result();
+            else result(sum.toString());
         }
     }
 }

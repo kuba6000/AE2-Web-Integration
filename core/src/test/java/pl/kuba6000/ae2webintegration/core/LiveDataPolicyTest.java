@@ -14,6 +14,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -189,6 +190,81 @@ class LiveDataPolicyTest {
                 history.read(grid, item, now, 100)
                     .points()
                     .size());
+        }
+    }
+
+    @Test
+    void archivePagesByLatestMeasurementOrFinishedJobThenKeyWithEmptyNetworksLast() throws Exception {
+        try (WorldDatabase database = new WorldDatabase(
+            directory.resolve("archive"),
+            new ConfigSettings.ResourceHistory())) {
+            GridIdentityRegistry registry = new GridIdentityRegistry();
+            registry.initialize(database, directory.resolve("absent.json"));
+            List<StableKey> grids = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                TestGridFixtures.TestGrid live = new TestGridFixtures.TestGrid(89510 + i, false, CONTROLLER_ONLINE);
+                registry.controllerValidated(live);
+                grids.add(registry.getKey(live));
+            }
+            registry.saveIfDirty();
+            grids.sort(Comparator.comparing(StableKey::toString));
+            database.write(db -> {
+                try (Statement sql = db.createStatement()) {
+                    sql.execute("UPDATE grids SET name = 'Factory'");
+                    sql.execute("""
+                        INSERT INTO history_measurements(grid_id, observed_at, generation)
+                        SELECT id, 100, 1 FROM grids ORDER BY grid_key DESC LIMIT 2
+                        """);
+                    sql.execute("""
+                        INSERT INTO crafting_jobs(grid_id, time_started, time_done, cancelled)
+                        SELECT id, 1, 100, 0 FROM grids ORDER BY grid_key LIMIT 1 OFFSET 2
+                        """);
+                    sql.execute("""
+                        INSERT INTO crafting_jobs(grid_id, time_started, time_done, cancelled)
+                        SELECT id, 1, 200, 1 FROM grids ORDER BY grid_key DESC LIMIT 1
+                        """);
+                    sql.execute("""
+                        INSERT INTO crafting_jobs(grid_id, time_started, time_done, cancelled)
+                        SELECT id, 1, 50, 0 FROM grids ORDER BY grid_key DESC LIMIT 1
+                        """);
+                }
+                return null;
+            });
+            GridArchive archive = new GridArchive(database);
+            GridArchive.Page first = archive.list(null, null, "fact", 2);
+            GridArchive.Network latest = first.networks()
+                .get(0);
+            assertEquals(grids.get(4), latest.key());
+            assertEquals(100L, latest.lastObserved());
+            assertEquals(200L, latest.lastCrafted());
+            assertEquals(2, latest.craftingCount());
+            assertEquals(
+                grids.get(2),
+                first.networks()
+                    .get(1)
+                    .key());
+            GridArchive.Page second = archive.list(null, first.nextAfter(), "fact", 2);
+            assertEquals(
+                grids.get(3),
+                second.networks()
+                    .get(0)
+                    .key());
+            assertEquals(
+                grids.get(0),
+                second.networks()
+                    .get(1)
+                    .key());
+            GridArchive.Page third = archive.list(null, second.nextAfter(), "fact", 2);
+            assertEquals(
+                1,
+                third.networks()
+                    .size());
+            assertEquals(
+                grids.get(1),
+                third.networks()
+                    .get(0)
+                    .key());
+            assertNull(third.nextAfter());
         }
     }
 

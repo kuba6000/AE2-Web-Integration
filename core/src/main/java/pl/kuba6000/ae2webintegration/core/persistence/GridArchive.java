@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.core.persistence;
 import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,6 +41,7 @@ public final class GridArchive {
      * @param firstObserved         earliest recorded storage observation in epoch milliseconds, or null if never
      *                              observed
      * @param lastObserved          latest remaining storage observation in epoch milliseconds, or null if none remain
+     * @param lastCrafted           latest stored job completion or cancellation in epoch milliseconds, or null if none
      * @param rowCount              stored stock, flow and coverage rows
      * @param deviceRowCount        stored device flow rows
      * @param craftingCount         stored completed or canceled jobs
@@ -49,22 +51,25 @@ public final class GridArchive {
      */
     @Desugar
     public record Network(@NotNull StableKey key, @NotNull String name, @Nullable Long firstObserved,
-        @Nullable Long lastObserved, long rowCount, long deviceRowCount, long craftingCount, int retentionDays,
-        int craftingRetentionDays, boolean resourceMatch) {}
+        @Nullable Long lastObserved, @Nullable Long lastCrafted, long rowCount, long deviceRowCount, long craftingCount,
+        int retentionDays, int craftingRetentionDays, boolean resourceMatch) {}
 
     /** Configured per-network storage, device and completed crafting limits. */
     @Desugar
     public record Limits(int historyMaxRowsPerGrid, int deviceHistoryMaxRowsPerGrid, int historyMaxJobsPerGrid) {}
 
     @Desugar
-    public record Page(List<Network> networks, @Nullable StableKey nextAfter, Limits limits) {}
+    public record Cursor(@Nullable Long activity, StableKey key) {}
+
+    @Desugar
+    public record Page(List<Network> networks, @Nullable Cursor nextAfter, Limits limits) {}
 
     private static final String SEARCH = """
-        WITH resources AS MATERIALIZED (
+        resources AS MATERIALIZED (
             SELECT id FROM history_resources
             WHERE instr(lower(display_name), lower(?3)) > 0
                 OR instr(lower(coalesce(registry_namespace, '') || ':' || coalesce(registry_path, '')), lower(?3)) > 0
-        )
+        ),
         """;
 
     // A name can exist only in crafting history or pins. Skip all grids' measurements for such a search.
@@ -90,56 +95,78 @@ public final class GridArchive {
         ) ELSE 0 END
         """;
 
-    public Page list(@Nullable StableKey key, @Nullable StableKey after, @NotNull String search, int limit)
+    public Page list(@Nullable StableKey key, @Nullable Cursor after, @NotNull String search, int limit)
         throws IOException {
         boolean filtered = !search.isEmpty();
-        String sql = (filtered ? SEARCH : "") + """
-            SELECT g.grid_key, g.name, g.first_observed, g.row_count, g.device_row_count,
-                g.retention_days, g.crafting_retention_days,
-                (SELECT max(observed_at) FROM history_measurements WHERE grid_id = g.id) last_observed,
-                (SELECT count(*) FROM crafting_jobs WHERE grid_id = g.id) crafting_count,
-            """
+        // Aggregate jobs once per grid. Completion times need not follow insertion order.
+        // Materialize the per-grid values so sorting and seeking do not repeat the search or index probes.
+        String sql = "WITH " + (filtered ? SEARCH : "")
+            + """
+                saved AS MATERIALIZED (
+                    SELECT g.grid_key, g.name, g.first_observed, g.row_count, g.device_row_count,
+                        g.retention_days, g.crafting_retention_days,
+                        (SELECT max(observed_at) FROM history_measurements WHERE grid_id = g.id) last_observed,
+                        count(j.id) crafting_count, max(j.time_done) last_crafted,
+                """
             + (filtered ? RESOURCE_MATCH : "0")
-            + " AS resource_match FROM grids g "
-            + (key == null ? "WHERE g.grid_key > ?1 " : "WHERE g.grid_key = ?1 ")
+            + " AS resource_match FROM grids g LEFT JOIN crafting_jobs j ON j.grid_id = g.id "
+            + (key == null ? "" : "WHERE g.grid_key = ?1 ")
+            + """
+                    GROUP BY g.id
+                ), ranked AS (
+                    SELECT *, coalesce(max(last_observed, last_crafted), last_observed, last_crafted) activity
+                    FROM saved
+                )
+                SELECT * FROM ranked WHERE 1
+                """
             + (filtered ? """
-                AND (instr(lower(g.name), lower(?3)) > 0 OR instr(lower(g.grid_key), lower(?3)) > 0
-                    OR resource_match)
+                AND (instr(lower(name), lower(?3)) > 0 OR instr(lower(grid_key), lower(?3)) > 0 OR resource_match)
                 """ : "")
-            + "ORDER BY g.grid_key LIMIT ?2";
+            + (after == null ? ""
+                : after.activity() == null ? " AND activity IS NULL AND grid_key > ?1 "
+                    : " AND (activity IS NULL OR activity < ?5 OR (activity = ?5 AND grid_key > ?1)) ")
+            + "ORDER BY activity DESC, grid_key LIMIT ?2";
         return database.read(db -> {
             try (PreparedStatement query = db.prepareStatement(sql)) {
-                StableKey start = key == null ? after : key;
-                query.setString(1, start == null ? "" : start.toString());
+                if (key != null) query.setString(1, key.toString());
+                if (after != null) {
+                    query.setString(
+                        1,
+                        after.key()
+                            .toString());
+                    if (after.activity() != null) query.setLong(5, after.activity());
+                }
                 query.setInt(2, limit + 1);
                 if (filtered) {
                     query.setString(3, search);
                     query.setLong(4, System.currentTimeMillis());
                 }
                 List<Network> networks = new ArrayList<>();
-                StableKey next = null;
+                Cursor next = null;
                 try (ResultSet rows = query.executeQuery()) {
                     while (rows.next()) {
-                        if (networks.size() == limit) {
-                            next = networks.get(limit - 1)
-                                .key();
-                            break;
-                        }
                         long first = rows.getLong("first_observed");
-                        long last = rows.getLong("last_observed");
-                        Long lastObserved = rows.wasNull() ? null : last;
                         networks.add(
                             new Network(
                                 StableKey.parse(rows.getString("grid_key")),
                                 rows.getString("name"),
                                 first == Long.MAX_VALUE ? null : first,
-                                lastObserved,
+                                nullableLong(rows, "last_observed"),
+                                nullableLong(rows, "last_crafted"),
                                 rows.getLong("row_count"),
                                 rows.getLong("device_row_count"),
                                 rows.getLong("crafting_count"),
                                 rows.getInt("retention_days"),
                                 rows.getInt("crafting_retention_days"),
                                 rows.getBoolean("resource_match")));
+                        if (networks.size() == limit) {
+                            Long activity = nullableLong(rows, "activity");
+                            if (rows.next()) next = new Cursor(
+                                activity,
+                                networks.get(limit - 1)
+                                    .key());
+                            break;
+                        }
                     }
                 }
                 ConfigSettings.ResourceHistory policy = database.policy();
@@ -152,5 +179,10 @@ public final class GridArchive {
                         database.craftingPolicy().historyMaxJobsPerGrid));
             }
         });
+    }
+
+    private static @Nullable Long nullableLong(ResultSet rows, String column) throws SQLException {
+        long value = rows.getLong(column);
+        return rows.wasNull() ? null : value;
     }
 }

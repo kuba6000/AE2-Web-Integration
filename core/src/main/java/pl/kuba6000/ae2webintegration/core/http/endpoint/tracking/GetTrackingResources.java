@@ -84,14 +84,16 @@ public final class GetTrackingResources extends HistoryRequest {
     String search;
 
     /**
-     * Resource type (ITEM, FLUID or OTHER); omit for all types. Required for unit-based STOCK/INPUT/OUTPUT rankings.
+     * Resource type (ITEM, FLUID or OTHER); omit for all types. Required for unit-based
+     * STOCK/INPUT/OUTPUT/NET_GAIN/NET_LOSS rankings.
      */
     @QueryParam("type")
     String type;
 
     /**
-     * NAME (default), NAME_DESC, RECENT, STOCK, INPUT, OUTPUT, INSERTS or EXTRACTS. Activity rankings are highest
-     * first.
+     * NAME (default), NAME_DESC, RECENT, STOCK, INPUT, OUTPUT, NET_GAIN, NET_LOSS, OPERATIONS, INSERTS or EXTRACTS.
+     * NET_GAIN ranks input minus output highest first, NET_LOSS lowest first. OPERATIONS ranks inserts plus
+     * extracts highest first. Resources without recorded activity follow measured values in activity rankings.
      */
     @QueryParam("sort")
     String sort = "NAME";

@@ -71,6 +71,9 @@ public final class GetGrids extends ISyncedRequest {
      * @param owner             representative owner's username, or {@code N/A} when no owner is known
      * @param isOwned           true for player-authorized access; false for administrator or trusted-local access
      * @param isTrackingEnabled whether crafting tracking is enabled for this network
+     * @param isStorageTracked  whether stock observations are enabled
+     * @param isFlowTracked     whether network transfer totals are enabled
+     * @param deviceFlowTracked whether device details are enabled for tracked transfers
      * @param accessSources     players with explicit network access, keyed by UUID, and the sources granting that
      *                          access;
      *                          excludes administrator and trusted-local bypass access
@@ -84,7 +87,8 @@ public final class GetGrids extends ISyncedRequest {
      */
     @Desugar
     public record GridInfo(StableKey key, String name, int cpuCount, String owner, boolean isOwned,
-        boolean isTrackingEnabled, Map<UUID, List<GridAccessSource>> accessSources) {
+        boolean isTrackingEnabled, boolean isStorageTracked, boolean isFlowTracked, boolean deviceFlowTracked,
+        Map<UUID, List<GridAccessSource>> accessSources) {
 
         GridInfo(GridAccess.View view, boolean isOwned, @Nullable PlayerIdentity owner,
             Map<UUID, List<GridAccessSource>> sources, GridSettingsData settings) {
@@ -97,6 +101,9 @@ public final class GetGrids extends ISyncedRequest {
                 owner == null ? "N/A" : owner.name,
                 isOwned,
                 settings.isTracked(),
+                settings.isStorageTracked(),
+                settings.isFlowTracked(),
+                settings.isDeviceFlowTracked(),
                 sources);
         }
     }
