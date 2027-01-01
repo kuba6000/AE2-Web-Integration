@@ -122,9 +122,7 @@ public final class GridArchive {
             + (filtered ? """
                 AND (instr(lower(name), lower(?3)) > 0 OR instr(lower(grid_key), lower(?3)) > 0 OR resource_match)
                 """ : "")
-            + (after == null ? ""
-                : after.activity() == null ? " AND activity IS NULL AND grid_key > ?1 "
-                    : " AND (activity IS NULL OR activity < ?5 OR (activity = ?5 AND grid_key > ?1)) ")
+            + seek(after)
             + "ORDER BY activity DESC, grid_key LIMIT ?2";
         return database.read(db -> {
             try (PreparedStatement query = db.prepareStatement(sql)) {
@@ -141,44 +139,55 @@ public final class GridArchive {
                     query.setString(3, search);
                     query.setLong(4, System.currentTimeMillis());
                 }
-                List<Network> networks = new ArrayList<>();
-                Cursor next = null;
                 try (ResultSet rows = query.executeQuery()) {
-                    while (rows.next()) {
-                        long first = rows.getLong("first_observed");
-                        networks.add(
-                            new Network(
-                                StableKey.parse(rows.getString("grid_key")),
-                                rows.getString("name"),
-                                first == Long.MAX_VALUE ? null : first,
-                                nullableLong(rows, "last_observed"),
-                                nullableLong(rows, "last_crafted"),
-                                rows.getLong("row_count"),
-                                rows.getLong("device_row_count"),
-                                rows.getLong("crafting_count"),
-                                rows.getInt("retention_days"),
-                                rows.getInt("crafting_retention_days"),
-                                rows.getBoolean("resource_match")));
-                        if (networks.size() == limit) {
-                            Long activity = nullableLong(rows, "activity");
-                            if (rows.next()) next = new Cursor(
-                                activity,
-                                networks.get(limit - 1)
-                                    .key());
-                            break;
-                        }
-                    }
+                    return readPage(rows, limit);
                 }
-                ConfigSettings.ResourceHistory policy = database.policy();
-                return new Page(
-                    networks,
-                    next,
-                    new Limits(
-                        policy.historyMaxRowsPerGrid,
-                        policy.deviceHistoryMaxRowsPerGrid,
-                        database.craftingPolicy().historyMaxJobsPerGrid));
             }
         });
+    }
+
+    private static @NotNull String seek(@Nullable Cursor after) {
+        if (after == null) return "";
+        if (after.activity() == null) return " AND activity IS NULL AND grid_key > ?1 ";
+        return " AND (activity IS NULL OR activity < ?5 OR (activity = ?5 AND grid_key > ?1)) ";
+    }
+
+    private @NotNull Page readPage(@NotNull ResultSet rows, int limit) throws SQLException {
+        List<Network> networks = new ArrayList<>();
+        Cursor next = null;
+        while (rows.next()) {
+            Network network = readNetwork(rows);
+            networks.add(network);
+            if (networks.size() == limit) {
+                Long activity = nullableLong(rows, "activity");
+                if (rows.next()) next = new Cursor(activity, network.key());
+                break;
+            }
+        }
+        ConfigSettings.ResourceHistory policy = database.policy();
+        return new Page(
+            networks,
+            next,
+            new Limits(
+                policy.historyMaxRowsPerGrid,
+                policy.deviceHistoryMaxRowsPerGrid,
+                database.craftingPolicy().historyMaxJobsPerGrid));
+    }
+
+    private static @NotNull Network readNetwork(@NotNull ResultSet rows) throws SQLException {
+        long first = rows.getLong("first_observed");
+        return new Network(
+            StableKey.parse(rows.getString("grid_key")),
+            rows.getString("name"),
+            first == Long.MAX_VALUE ? null : first,
+            nullableLong(rows, "last_observed"),
+            nullableLong(rows, "last_crafted"),
+            rows.getLong("row_count"),
+            rows.getLong("device_row_count"),
+            rows.getLong("crafting_count"),
+            rows.getInt("retention_days"),
+            rows.getInt("crafting_retention_days"),
+            rows.getBoolean("resource_match"));
     }
 
     private static @Nullable Long nullableLong(ResultSet rows, String column) throws SQLException {

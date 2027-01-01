@@ -7,7 +7,6 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -64,16 +63,9 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageTrackingServic
 @Endpoint(method = HttpMethod.GET, path = "/api/grids/{gridKey}/tracking/resources")
 public final class GetTrackingResources extends HistoryRequest {
 
-    private static final int DEFAULT_LIMIT = 50;
-    private static final int MAX_LIMIT = 100;
-    private static final int MAX_SEARCH = 256;
-    private static final int QUARTER_HOUR = 15;
-    private static final int HOUR = 60;
-    private static final int DAY = 1440;
-
     /** Page size, from 1 to 100. */
     @QueryParam("limit")
-    int limit = DEFAULT_LIMIT;
+    int limit = TrackingPage.DEFAULT_LIMIT;
 
     /** Exclusive cursor returned by the previous page. */
     @QueryParam("after")
@@ -100,7 +92,7 @@ public final class GetTrackingResources extends HistoryRequest {
 
     /** Activity window duration: 15, 60 (default) or 1440 minutes. */
     @QueryParam("minutes")
-    int minutes = HOUR;
+    int minutes = TrackingPage.HOUR;
 
     /** Inclusive upper observation bound in Unix epoch milliseconds. Defaults to now; reuse windowEnd when paging. */
     @QueryParam("until")
@@ -147,31 +139,15 @@ public final class GetTrackingResources extends HistoryRequest {
         @NotNull Map<String, Long> lastObservedAt, @NotNull Map<String, Activity> activity,
         @NotNull Map<String, Stock> stock, long windowEnd, @Nullable IconMappings icons) implements IResponseBody {}
 
-    static @Nullable Long positiveId(@Nullable String after) {
-        if (after == null) return null;
-        long parsed = Long.parseLong(after);
-        if (parsed < 1 || !Long.toString(parsed)
-            .equals(after)) throw new IllegalArgumentException("Invalid cursor");
-        return parsed;
-    }
-
-    static long windowStart(int limit, @Nullable String search, int minutes, long until) {
-        if (limit < 1 || limit > MAX_LIMIT || search != null && search.length() > MAX_SEARCH)
-            throw new IllegalArgumentException("Invalid page size or search");
-        if (until < 0 || minutes != QUARTER_HOUR && minutes != HOUR && minutes != DAY)
-            throw new IllegalArgumentException("Invalid activity window");
-        return until - TimeUnit.MINUTES.toMillis(minutes);
-    }
-
     private ResourceFilter filter() {
-        long from = windowStart(limit, search, minutes, until);
+        long from = TrackingPage.windowStart(limit, search, minutes, until);
         ResourceType category = type == null ? null : ResourceType.valueOf(type);
         ResourceSort order = ResourceSort.valueOf(sort);
         if (category == null && order.requiresType())
             throw new IllegalArgumentException("Quantity ranking requires a type");
         if (deviceId != null && order == ResourceSort.STOCK)
             throw new IllegalArgumentException("Device stock unavailable");
-        return new ResourceFilter(search, category, order, from, until, positiveId(deviceId));
+        return new ResourceFilter(search, category, order, from, until, TrackingPage.positiveId(deviceId));
     }
 
     @Override
@@ -179,7 +155,7 @@ public final class GetTrackingResources extends HistoryRequest {
         Long cursor;
         ResourceFilter filter;
         try {
-            cursor = positiveId(after);
+            cursor = TrackingPage.positiveId(after);
             filter = filter();
         } catch (IllegalArgumentException invalid) {
             deny(ApiStatus.BAD_PARAM);

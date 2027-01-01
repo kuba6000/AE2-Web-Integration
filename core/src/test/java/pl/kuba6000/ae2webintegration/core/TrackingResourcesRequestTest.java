@@ -19,6 +19,7 @@ import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetGridSettings;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.server.GetDatabase;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetArchive;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetResourceHistory;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.tracking.GetTracking;
@@ -92,7 +93,7 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "after=100~bad",
                 "after=123456789012345678901~" + other,
                 "key=bad",
-                "key=" + grid + "&after=" + other,
+                "key=" + grid + "&after=~" + other,
                 "search=" + String.join("", Collections.nCopies(257, "x"))))
                 assertEquals(
                     "BAD_PARAM",
@@ -135,6 +136,46 @@ class TrackingResourcesRequestTest extends GridTestScope {
                     .getAsJsonObject()
                     .get("key")
                     .getAsString());
+        }
+    }
+
+    @Tag(CompatibilityTags.SQLITE)
+    @Test
+    void databaseStatisticsAreAdminOnlyAndDoNotNeedLiveNetworks() {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
+            assertEquals(
+                "NO_PERMISSIONS",
+                read(new GetDatabase(), TestGridFixtures.principal(42), "").get("status")
+                    .getAsString());
+            JsonObject response = read(new GetDatabase(), WebPrincipal.admin(), "");
+            assertEquals(
+                "OK",
+                response.get("status")
+                    .getAsString());
+            JsonObject data = response.getAsJsonObject("data");
+            assertEquals(
+                "ae2webintegration/grids.sqlite",
+                data.get("path")
+                    .getAsString());
+            assertTrue(
+                data.get("databaseBytes")
+                    .getAsLong() > 0);
+            assertTrue(
+                data.get("freeBytes")
+                    .getAsLong() >= 0);
+            assertTrue(
+                data.get("walBytes")
+                    .getAsLong() >= 0);
+            assertTrue(
+                data.get("schemaVersion")
+                    .getAsInt() > 0);
+            assertFalse(
+                data.get("sqliteVersion")
+                    .getAsString()
+                    .isEmpty());
+            assertTrue(
+                data.getAsJsonArray("tables")
+                    .size() > 0);
         }
     }
 
@@ -193,23 +234,16 @@ class TrackingResourcesRequestTest extends GridTestScope {
 
     @Tag(CompatibilityTags.SQLITE)
     @Test
-    void authorizedPagingAndInvalidRequests() throws Exception {
-        try (CraftingHistoryWorld world = new CraftingHistoryWorld(gridSave)) {
+    void rejectsUnauthorizedRequestsInvalidFiltersAndStaleCursors() {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
             TestGridFixtures.TestGrid grid = TestGridFixtures.grid(41, 42);
             StableKey gridKey = GRID_IDENTITIES.getKey(grid);
+            assertNotNull(gridKey);
             WebPrincipal user = TestGridFixtures.principal(42);
             WebPrincipal stranger = TestGridFixtures.principal(43);
             assertEquals(
                 "NO_PERMISSIONS",
                 request(stranger, gridKey, "").get("status")
-                    .getAsString());
-            assertEquals(
-                "BAD_PARAM",
-                request(user, gridKey, "&after=01").get("status")
-                    .getAsString());
-            assertEquals(
-                "BAD_PARAM",
-                request(user, gridKey, "&limit=101").get("status")
                     .getAsString());
             assertEquals(
                 "NO_PERMISSIONS",
@@ -230,12 +264,31 @@ class TrackingResourcesRequestTest extends GridTestScope {
                     devices(user, gridKey, params).get("status")
                         .getAsString(),
                     params);
-            for (String params : Arrays.asList("&deviceId=0", "&deviceId=02", "&deviceId=1&type=ITEM&sort=STOCK"))
+            for (String params : Arrays.asList(
+                "&after=01",
+                "&limit=101",
+                "&sort=INVALID",
+                "&type=INVALID",
+                "&sort=STOCK",
+                "&deviceId=0",
+                "&deviceId=02",
+                "&deviceId=1&type=ITEM&sort=STOCK"))
                 assertEquals(
                     "BAD_PARAM",
                     request(user, gridKey, params).get("status")
                         .getAsString(),
                     params);
+        }
+    }
+
+    @Tag(CompatibilityTags.SQLITE)
+    @Test
+    void authorizedPagingAndArchiveSearchSharePersistedHistory() throws Exception {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
+            TestGridFixtures.TestGrid grid = TestGridFixtures.grid(41, 42);
+            StableKey gridKey = GRID_IDENTITIES.getKey(grid);
+            assertNotNull(gridKey);
+            WebPrincipal user = TestGridFixtures.principal(42);
             assertEquals(
                 0,
                 devices(user, gridKey, "&minutes=15&search=bus&sort=EXTRACTS").getAsJsonArray("data")
@@ -330,18 +383,6 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 filtered.getAsJsonObject("lastObservedAt")
                     .get(b.toString())
                     .getAsLong());
-            assertEquals(
-                "BAD_PARAM",
-                request(user, gridKey, "&sort=INVALID").get("status")
-                    .getAsString());
-            assertEquals(
-                "BAD_PARAM",
-                request(user, gridKey, "&type=INVALID").get("status")
-                    .getAsString());
-            assertEquals(
-                "BAD_PARAM",
-                request(user, gridKey, "&sort=STOCK").get("status")
-                    .getAsString());
             JsonObject stock = request(
                 user,
                 gridKey,

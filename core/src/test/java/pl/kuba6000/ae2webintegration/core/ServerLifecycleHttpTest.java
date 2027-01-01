@@ -1870,10 +1870,13 @@ class ServerLifecycleHttpTest {
     }
 
     @Test
-    void archiveRequiresAuthenticationAndAnActiveWorld() throws Exception {
+    void adminReadsRequireAuthenticationAndAnActiveWorld() throws Exception {
         startApi();
-        assertEquals(HTTP_UNAUTHORIZED, get("/api/admin/archive", null).status());
-        assertEquals(503, get("/api/admin/archive", login()).status());
+        String token = login();
+        for (String endpoint : new String[] { "/api/admin/archive", "/api/admin/database" }) {
+            assertEquals(HTTP_UNAUTHORIZED, get(endpoint, null).status());
+            assertEquals(503, get(endpoint, token).status());
+        }
     }
 
     @Test

@@ -23,6 +23,8 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import com.github.bsideup.jabel.Desugar;
+
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
@@ -122,9 +124,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
     private static boolean insertPoints(@NotNull Connection db, long gridId, @NotNull List<StorageHistoryPoint> points,
         @NotNull Map<StableKey, Long> resourceIds) throws SQLException {
         long firstId = reserveEventIds(db, points.size());
-        long nextId = firstId;
         SqliteFlowDevices devices = new SqliteFlowDevices();
-        int inserted = 0;
         long firstObserved = Long.MAX_VALUE;
         try (PreparedStatement stock = db.prepareStatement("""
             INSERT INTO history_stock (id, measurement_id, resource_id, quantity)
@@ -144,18 +144,10 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             long measurementId = -1;
             for (int index = 0; index < points.size(); index++) {
                 StorageHistoryPoint point = points.get(index);
-                if (point.kind() == StorageHistoryPoint.Kind.FLOW && point.flowFrom() == null)
-                    throw new SQLException("Flow history requires an interval start");
                 if (index == groupEnd) {
-                    groupEnd = measurementEnd(points, index);
-                    Long flowFrom = null;
-                    for (int member = index; member < groupEnd; member++) {
-                        StorageHistoryPoint candidate = points.get(member);
-                        if (candidate.kind() == StorageHistoryPoint.Kind.FLOW
-                            || candidate.kind() == StorageHistoryPoint.Kind.FLOW_OBSERVATION)
-                            flowFrom = candidate.flowFrom();
-                    }
-                    measurementId = insertMeasurement(db, gridId, point, flowFrom);
+                    Measurement group = measurement(points, index);
+                    groupEnd = group.end();
+                    measurementId = insertMeasurement(db, gridId, point, group.flowFrom());
                 }
                 Table table = Table.forKind(point.kind());
                 PreparedStatement insert = switch (table) {
@@ -168,33 +160,48 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
                     pending.executeBatch();
                     pending.clearBatch();
                 }
-                insert.setLong(1, nextId++);
+                insert.setLong(1, firstId + index);
                 insert.setLong(2, measurementId);
-                if (table == Table.COVERAGE) {
-                    insert.setString(
-                        3,
-                        point.kind()
-                            .name());
-                } else {
-                    Long resourceId = resourceIds.get(point.itemKey());
-                    if (resourceId == null) insert.setNull(3, Types.BIGINT);
-                    else insert.setLong(3, resourceId);
-                    insert.setLong(4, table == Table.STOCK ? point.quantity() : point.input());
-                    if (table == Table.FLOW) {
-                        insert.setLong(5, point.output());
-                        insert.setLong(6, point.inputOperations());
-                        insert.setLong(7, point.outputOperations());
-                        if (!point.devices()
-                            .isEmpty()) devices.collect(point);
-                    }
-                }
+                bindPoint(insert, table, point, resourceIds);
+                if (!point.devices()
+                    .isEmpty()) devices.collect(point);
                 insert.addBatch();
                 pending = insert;
-                inserted++;
                 firstObserved = Math.min(firstObserved, point.observedAt());
             }
             if (pending != null) pending.executeBatch();
         }
+        updateGridCounts(db, gridId, points.size(), firstObserved, devices);
+        if (devices.count() == 0) return false;
+        devices.insert(db, gridId, firstId, points);
+        return true;
+    }
+
+    private static void bindPoint(@NotNull PreparedStatement insert, @NotNull Table table,
+        @NotNull StorageHistoryPoint point, @NotNull Map<StableKey, Long> resourceIds) throws SQLException {
+        if (table == Table.COVERAGE) {
+            insert.setString(
+                3,
+                point.kind()
+                    .name());
+            return;
+        }
+        Long resourceId = resourceIds.get(point.itemKey());
+        if (resourceId == null) insert.setNull(3, Types.BIGINT);
+        else insert.setLong(3, resourceId);
+        if (table == Table.STOCK) {
+            insert.setLong(4, point.quantity());
+            return;
+        }
+        if (point.flowFrom() == null) throw new SQLException("Flow history requires an interval start");
+        insert.setLong(4, point.input());
+        insert.setLong(5, point.output());
+        insert.setLong(6, point.inputOperations());
+        insert.setLong(7, point.outputOperations());
+    }
+
+    private static void updateGridCounts(@NotNull Connection db, long gridId, int inserted, long firstObserved,
+        @NotNull SqliteFlowDevices devices) throws SQLException {
         try (PreparedStatement update = db.prepareStatement("""
             UPDATE grids
             SET row_count = row_count + ?,
@@ -211,9 +218,6 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             update.setLong(6, gridId);
             update.executeUpdate();
         }
-        if (devices.count() == 0) return false;
-        devices.insert(db, gridId, firstId, points);
-        return true;
     }
 
     /** The counter survives pruning and commits or rolls back with the events that reserve it. */
@@ -232,9 +236,12 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
     }
 
     /** A heterogeneous append may contain several observations; gaps and incompatible flow windows split them. */
-    private static int measurementEnd(List<StorageHistoryPoint> points, int start) {
+    @Desugar
+    private record Measurement(int end, @Nullable Long flowFrom) {}
+
+    private static @NotNull Measurement measurement(@NotNull List<StorageHistoryPoint> points, int start) {
         StorageHistoryPoint first = points.get(start);
-        if (first.kind() == StorageHistoryPoint.Kind.GAP) return start + 1;
+        if (first.kind() == StorageHistoryPoint.Kind.GAP) return new Measurement(start + 1, null);
         Long flowFrom = null;
         boolean flowSeen = false;
         int end = start;
@@ -250,7 +257,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
             }
             end++;
         }
-        return end;
+        return new Measurement(end, flowFrom);
     }
 
     private static long insertMeasurement(Connection db, long gridId, StorageHistoryPoint point, Long flowFrom)
@@ -340,7 +347,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
     @Override
     public @NotNull ResourcePage resources(@NotNull StableKey gridKey, @Nullable Long after,
         @NotNull ResourceFilter filter, int limit) throws IOException {
-        if (limit < 1 || limit > 100 || after != null && after < 1)
+        if (limit < 1 || limit > MAX_PAGE_SIZE || after != null && after < 1)
             throw new IllegalArgumentException("Invalid resource page");
         initializeForRead();
         return database.read(db -> SqliteResourceExplorer.read(db, gridKey, after, filter, limit));
@@ -349,7 +356,7 @@ public final class SqliteStorageHistoryStore implements IStorageHistoryStore {
     @Override
     public @NotNull DevicePage devices(@NotNull StableKey gridKey, @Nullable Long after, @NotNull DeviceFilter filter,
         int limit) throws IOException {
-        if (limit < 1 || limit > 100 || after != null && after < 1)
+        if (limit < 1 || limit > MAX_PAGE_SIZE || after != null && after < 1)
             throw new IllegalArgumentException("Invalid device page");
         initializeForRead();
         return database.read(db -> SqliteResourceExplorer.devices(db, gridKey, after, filter, limit));

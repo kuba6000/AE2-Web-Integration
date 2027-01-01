@@ -283,6 +283,7 @@ class SqliteStorageHistoryStoreTest {
                 Arrays.asList(
                     flow(item, now, newest, transfer(2, "Second")),
                     stock(item, now, 7),
+                    new StorageHistoryPoint(now, 7, FLOW_OBSERVATION, null, 0, 0, 0, 0, 0, null),
                     flow(other, now - 1, earlier)));
         }
         try (WorldDatabase database = new WorldDatabase(
@@ -290,6 +291,16 @@ class SqliteStorageHistoryStoreTest {
             new ConfigSettings.ResourceHistory())) {
             assertEquals("Newest", scalar(database, "SELECT name FROM history_devices WHERE x = 1"));
             assertEquals("2", scalar(database, "SELECT count(DISTINCT flow_id) FROM history_flow_devices"));
+            assertEquals(item + ":1," + item + ":2," + other + ":1", scalar(database, """
+                SELECT group_concat(pair) FROM (
+                    SELECT r.item_key || ':' || d.x AS pair
+                    FROM history_flow_devices fd
+                    JOIN history_flow f ON f.id = fd.flow_id
+                    JOIN history_resources r ON r.id = f.resource_id
+                    JOIN history_devices d ON d.id = fd.device_id
+                    ORDER BY f.id, d.x
+                )
+                """));
             assertEquals("2", scalar(database, "SELECT count(*) FROM history_devices"));
             assertEquals(
                 "3:6:9:12",

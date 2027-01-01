@@ -18,6 +18,8 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 /** Blocking persistence boundary. Operations may not access native game state. */
 public interface IStorageHistoryStore extends AutoCloseable {
 
+    int MAX_PAGE_SIZE = 100;
+
     void append(@NotNull StableKey gridKey, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
         @NotNull List<StorageHistoryPoint> points) throws IOException;
 

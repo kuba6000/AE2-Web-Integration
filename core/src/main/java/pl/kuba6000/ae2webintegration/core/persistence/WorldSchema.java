@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -44,6 +45,10 @@ final class WorldSchema {
             "crafting_provider_intervals"));
 
     private WorldSchema() {}
+
+    static Set<String> tables() {
+        return Collections.unmodifiableSet(TABLES);
+    }
 
     static void requireTables(@NotNull Connection db) throws SQLException, IOException {
         Set<String> missing = new HashSet<>(TABLES);

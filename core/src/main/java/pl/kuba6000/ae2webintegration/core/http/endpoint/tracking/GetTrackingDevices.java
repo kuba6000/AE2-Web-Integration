@@ -54,7 +54,7 @@ public final class GetTrackingDevices extends HistoryRequest {
 
     /** Page size from 1 through 100. */
     @QueryParam("limit")
-    int limit = 50;
+    int limit = TrackingPage.DEFAULT_LIMIT;
 
     /** Exclusive device cursor returned by the previous page. */
     @QueryParam("after")
@@ -75,7 +75,7 @@ public final class GetTrackingDevices extends HistoryRequest {
 
     /** Activity window of 15, 60 (default) or 1440 minutes. */
     @QueryParam("minutes")
-    int minutes = 60;
+    int minutes = TrackingPage.HOUR;
 
     /** Inclusive end in epoch milliseconds. Reuse windowEnd when paging. */
     @QueryParam("until")
@@ -101,8 +101,8 @@ public final class GetTrackingDevices extends HistoryRequest {
         Long cursor;
         IStorageHistoryStore.DeviceFilter filter;
         try {
-            cursor = GetTrackingResources.positiveId(after);
-            long from = GetTrackingResources.windowStart(limit, search, minutes, until);
+            cursor = TrackingPage.positiveId(after);
+            long from = TrackingPage.windowStart(limit, search, minutes, until);
             filter = new IStorageHistoryStore.DeviceFilter(
                 itemKey,
                 search,

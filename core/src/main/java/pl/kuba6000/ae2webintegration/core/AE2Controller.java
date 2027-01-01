@@ -63,6 +63,7 @@ import pl.kuba6000.ae2webintegration.core.http.endpoint.pins.PatchResourcePin;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.pins.PatchResourcePinGroup;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.pins.PostResourcePin;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.pins.PostResourcePinGroup;
+import pl.kuba6000.ae2webintegration.core.http.endpoint.server.GetDatabase;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.server.GetServerSettings;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.server.PostServerSettings;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.standingorders.DeleteStandingOrder;
@@ -282,6 +283,7 @@ public class AE2Controller {
                 api.register(SubmitCraftingPlan.class);
                 api.register(DeleteCraftingPlan.class);
                 api.register(GetArchive.class);
+                api.register(GetDatabase.class);
                 api.register(GetTrackingHistory.class);
                 api.register(GetTrackingResources.class);
                 api.register(GetTrackingDevices.class);

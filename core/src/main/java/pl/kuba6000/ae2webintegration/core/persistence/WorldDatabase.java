@@ -191,6 +191,10 @@ public final class WorldDatabase implements AutoCloseable {
         }
     }
 
+    public @NotNull DatabaseStatistics statistics(@Nullable Path serverRoot) throws IOException {
+        return read(db -> DatabaseStatistics.read(db, databaseBase.normalize(), serverRoot));
+    }
+
     public <T> T read(@NotNull Transaction<T> transaction) throws IOException {
         try {
             readers.acquire();

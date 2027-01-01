@@ -48,6 +48,8 @@ import pl.kuba6000.ae2webintegration.core.persistence.GridArchive;
 @Endpoint(method = HttpMethod.GET, path = "/api/admin/archive")
 public final class GetArchive extends IAsyncRequest {
 
+    private static final int MAX_ACTIVITY_LENGTH = 20;
+
     /** Exact network key. Omit after when requesting a single network. */
     @QueryParam("key")
     @Nullable
@@ -64,7 +66,7 @@ public final class GetArchive extends IAsyncRequest {
 
     /** Page size from 1 to 100. Defaults to 50. */
     @QueryParam("limit")
-    int limit = 50;
+    int limit = TrackingPage.DEFAULT_LIMIT;
 
     /**
      * @param status    request status
@@ -83,24 +85,15 @@ public final class GetArchive extends IAsyncRequest {
             deny(ApiStatus.NO_PERMISSIONS);
             return;
         }
-        if (limit < 1 || limit > 100 || search.length() > 256 || key != null && after != null) {
+        GridArchive.Cursor cursor;
+        try {
+            TrackingPage.validate(limit, search);
+            if (key != null && after != null)
+                throw new IllegalArgumentException("Unexpected cursor for a single network");
+            cursor = decodeCursor(after);
+        } catch (IllegalArgumentException invalid) {
             deny(ApiStatus.BAD_PARAM);
             return;
-        }
-        GridArchive.Cursor cursor = null;
-        if (after != null) {
-            int separator = after.indexOf('~');
-            if (separator < 0 || separator > 20) {
-                deny(ApiStatus.BAD_PARAM);
-                return;
-            }
-            try {
-                Long activity = separator == 0 ? null : Long.valueOf(after.substring(0, separator));
-                cursor = new GridArchive.Cursor(activity, StableKey.parse(after.substring(separator + 1)));
-            } catch (IllegalArgumentException invalid) {
-                deny(ApiStatus.BAD_PARAM);
-                return;
-            }
         }
         GridArchive archive = CoreEngine.getGridArchive();
         if (archive == null) {
@@ -109,16 +102,28 @@ public final class GetArchive extends IAsyncRequest {
         }
         try {
             GridArchive.Page page = archive.list(key, cursor, search, limit);
-            GridArchive.Cursor next = page.nextAfter();
-            String token = next == null ? null
-                : (next.activity() == null ? ""
-                    : next.activity()
-                        .toString())
-                    + "~"
-                    + next.key();
-            respondDetached(HTTP_OK, new Response(ApiStatus.OK, page.networks(), token, page.limits()));
+            respondDetached(
+                HTTP_OK,
+                new Response(ApiStatus.OK, page.networks(), encodeCursor(page.nextAfter()), page.limits()));
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    private static @Nullable GridArchive.Cursor decodeCursor(@Nullable String token) {
+        if (token == null) return null;
+        int separator = token.indexOf('~');
+        if (separator < 0 || separator > MAX_ACTIVITY_LENGTH)
+            throw new IllegalArgumentException("Invalid archive cursor");
+        Long activity = separator == 0 ? null : Long.valueOf(token.substring(0, separator));
+        return new GridArchive.Cursor(activity, StableKey.parse(token.substring(separator + 1)));
+    }
+
+    private static @Nullable String encodeCursor(@Nullable GridArchive.Cursor cursor) {
+        if (cursor == null) return null;
+        String activity = cursor.activity() == null ? ""
+            : cursor.activity()
+                .toString();
+        return activity + "~" + cursor.key();
     }
 }
