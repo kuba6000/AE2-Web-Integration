@@ -1012,6 +1012,13 @@ async function closeMobilePane(page) {
     if (await close.isVisible()) await close.click();
 }
 
+async function trackingTotal(page, label) {
+    const metric = page
+        .locator('.tracking-view .tracking-balance > div')
+        .filter({ has: page.getByText(label, { exact: true }) });
+    return (await metric.locator('.tracking-count-full').innerText()).replace(/,/g, '');
+}
+
 async function settleFrames(page) {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
@@ -1133,5 +1140,6 @@ module.exports = {
     serverState,
     settleFrames,
     settleResponse,
-    textStyle
+    textStyle,
+    trackingTotal
 };

@@ -17,6 +17,7 @@ const {
     closeMobilePane,
     settleFrames,
     settleResponse,
+    trackingTotal,
     poll,
     atlasFixture
 } = require('./fixtures.cjs');
@@ -2235,7 +2236,7 @@ test('flow grouping adapts from original counters on zoom reset and resize while
     await page.locator('#refresh').click();
     await page.waitForFunction(() => document.querySelector('#refresh')?.getAttribute('aria-busy') === 'false');
     assert.equal(
-        await page.locator('.tracking-view .tracking-count-full').first().innerText(),
+        await trackingTotal(page, 'Total inflow'),
         '12',
         'Full-range totals exclude the flush ending exactly at the range start'
     );

@@ -12,6 +12,7 @@ const {
     clickTab,
     settleFrames,
     settleResponse,
+    trackingTotal,
     poll,
     serverState,
     atlasFixture
@@ -43,13 +44,13 @@ test('history GAPs retain partial counters while stock recovers to zero', async 
     await page.goto(`${base}#/grids/${gridA}/tracking/iron`);
     await page.locator('.tracking-view canvas').waitFor();
     await page.evaluate(() => document.fonts.ready);
-    const totals = await page.locator('.tracking-view .tracking-count-full').allTextContents();
+    assert.equal(await trackingTotal(page, 'Final stock'), '0');
     assert.equal(
-        totals[0].replace(/,/g, ''),
+        await trackingTotal(page, 'Total inflow'),
         '9223372036854775810',
         'Measured partial counters remain included without rounding'
     );
-    assert.equal(totals[1].replace(/,/g, ''), '13');
+    assert.equal(await trackingTotal(page, 'Total outflow'), '13');
     const area = page.locator('.tracking-view .u-over');
     await page.locator('.tracking-view .tracking-chart').scrollIntoViewIfNeeded();
     let bounds = await area.boundingBox();
