@@ -41,6 +41,13 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
  * @response 429 {@link ErrorResponse} TOO_MANY_REQUESTS: the unauthenticated request rate limit was exceeded.
  * @response 500 {@link ErrorResponse} INTERNAL_ERROR: unexpected server error.
  * @response 503 {@link ErrorResponse} SERVER_BUSY, SERVER_STOPPING or TIMEOUT: server unavailable or request timed out.
+ * @responseExample 200
+ *                  {"status":"OK","data":{"nodeCount":5,"channelsEnabled":true,"truncated":false,
+ *                  "infiniteEnergy":false,"storedEnergy":1250,"maxEnergy":2000,"averageInput":3.5,
+ *                  "averageUsage":3.25,"channelsUsed":2,"machines":[{"resource":{"resourceType":"ITEM",
+ *                  "registryNamespace":"ae2","registryPath":"drive","componentCount":0,"damage":0,
+ *                  "displayName":"ME Drive","itemKey":null,"icon":null},"count":2,"idlePower":1,
+ *                  "missingChannel":false}]},"icons":null}
  * @responseExample 400 {"status":"BAD_PARAM","data":null}
  * @responseExample 401 {"status":"UNAUTHORIZED","data":null}
  * @responseExample 403 {"status":"NO_PERMISSIONS","data":null}
@@ -52,7 +59,6 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
  * @responseExample 503 {"status":"SERVER_BUSY","data":null}
  */
 @Endpoint(method = HttpMethod.GET, path = "/api/grids/{gridKey}/network-status")
-
 public final class GetNetworkStatus extends ISyncedRequest {
 
     /** Include machine icons and atlas metadata; defaults to false. */
@@ -61,8 +67,8 @@ public final class GetNetworkStatus extends ISyncedRequest {
 
     /**
      * @param status {@code OK} for a successful request
-     * @param data current measurements for the selected network
-     * @param icons atlas metadata, null when not requested or unavailable
+     * @param data   current measurements for the selected network
+     * @param icons  atlas metadata, null when not requested or unavailable
      * @example status OK
      */
     @Desugar
@@ -70,16 +76,17 @@ public final class GetNetworkStatus extends ISyncedRequest {
         implements IResponseBody {}
 
     /**
-     * @param nodeCount all grid nodes, including those with no machine representation
+     * @param nodeCount       all grid nodes, including those with no machine representation
      * @param channelsEnabled whether this network enforces channel limits
-     * @param truncated true when the machine list or its totals are partial (scan limited to 16,384 nodes and 1,024 groups)
-     * @param infiniteEnergy true when the network explicitly reports an infinite energy store
-     * @param storedEnergy stored AE, null if unavailable, infinite or above the node scan limit
-     * @param maxEnergy storage capacity in AE, null if unavailable or infinite
-     * @param averageInput average energy received in AE/t, null if unavailable
-     * @param averageUsage average energy consumed in AE/t, null if unavailable
-     * @param channelsUsed allocated channels, null when disabled or unavailable; capacity depends on topology
-     * @param machines visible machines grouped by native item variant and channel status
+     * @param truncated       true when the machine list or its totals are partial (scan limited to 16,384 nodes and
+     *                        1,024 groups)
+     * @param infiniteEnergy  true when the network explicitly reports an infinite energy store
+     * @param storedEnergy    stored AE, null if unavailable, infinite or above the node scan limit
+     * @param maxEnergy       storage capacity in AE, null if unavailable or infinite
+     * @param averageInput    average energy received in AE/t, null if unavailable
+     * @param averageUsage    average energy consumed in AE/t, null if unavailable
+     * @param channelsUsed    allocated channels, null when disabled or unavailable; capacity depends on topology
+     * @param machines        visible machines grouped by native item variant and channel status
      */
     @Desugar
     public record Snapshot(int nodeCount, boolean channelsEnabled, boolean truncated, boolean infiniteEnergy,
@@ -87,14 +94,14 @@ public final class GetNetworkStatus extends ISyncedRequest {
         @Nullable Double averageUsage, @Nullable Integer channelsUsed, @NotNull List<Machine> machines) {}
 
     /**
-     * @param resource machine display item
-     * @param count number of visible nodes in this group
-     * @param idlePower combined idle consumption in AE/t, null if unavailable
+     * @param resource       machine display item
+     * @param count          number of visible nodes in this group
+     * @param idlePower      combined idle consumption in AE/t, null if unavailable
      * @param missingChannel true when these nodes lack a required channel, null if disabled or unknown
      */
     @Desugar
-    public record Machine(@NotNull ResourceDescription resource, int count,
-        @Nullable Double idlePower, @Nullable Boolean missingChannel) {}
+    public record Machine(@NotNull ResourceDescription resource, int count, @Nullable Double idlePower,
+        @Nullable Boolean missingChannel) {}
 
     @Override
     protected void handle(IAEGrid grid) {
@@ -105,14 +112,28 @@ public final class GetNetworkStatus extends ISyncedRequest {
         NetworkStatus status = grid.web$getNetworkStatus();
         IconPack pack = icons ? CoreEngine.getIconPack() : null;
         IconMappings mappings = pack == null ? null : new IconMappings(pack);
-        List<Machine> machines = new ArrayList<>(status.machines().size());
+        List<Machine> machines = new ArrayList<>(
+            status.machines()
+                .size());
         for (NetworkStatus.Machine machine : status.machines()) {
-            machines.add(new Machine(new ResourceDescription(machine.resource(), mappings),
-                machine.count(), machine.idlePower(), machine.missingChannel()));
+            machines.add(
+                new Machine(
+                    new ResourceDescription(machine.resource(), mappings),
+                    machine.count(),
+                    machine.idlePower(),
+                    machine.missingChannel()));
         }
-        Snapshot data = new Snapshot(status.nodeCount(), status.channelsEnabled(), status.truncated(), status.infiniteEnergy(),
-            status.storedEnergy(), status.maxEnergy(), status.averageInput(), status.averageUsage(),
-            status.channelsUsed(), machines);
+        Snapshot data = new Snapshot(
+            status.nodeCount(),
+            status.channelsEnabled(),
+            status.truncated(),
+            status.infiniteEnergy(),
+            status.storedEnergy(),
+            status.maxEnergy(),
+            status.averageInput(),
+            status.averageUsage(),
+            status.channelsUsed(),
+            machines);
         respondDetached(HTTP_OK, new Response(ApiStatus.OK, data, mappings));
     }
 }

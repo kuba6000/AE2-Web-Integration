@@ -24,14 +24,15 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
     private static final int MAX_GROUPS = 1_024;
 
     @Desugar
-    public record Machine(@NotNull ResourceDescriptor resource, int count,
-        @Nullable Double idlePower, @Nullable Boolean missingChannel) {}
+    public record Machine(@NotNull ResourceDescriptor resource, int count, @Nullable Double idlePower,
+        @Nullable Boolean missingChannel) {}
 
     /** Short-lived native identities distinguish variants even when no stable resource key is available. */
     @Desugar
     private record Group(@NotNull IAEKey identity, @Nullable Boolean missingChannel) {}
 
     private static final class Totals {
+
         final ResourceDescriptor resource;
         int count;
         Double idlePower = 0.0;
@@ -42,6 +43,7 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
     }
 
     public static final class Builder {
+
         private final int nodeCount;
         private final boolean channelsEnabled;
         private final Map<Group, Totals> groups = new LinkedHashMap<>();
@@ -68,8 +70,7 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
             return true;
         }
 
-        public void add(@NotNull IAEKey identity, @Nullable Double idlePower,
-            @Nullable Boolean missingChannel) {
+        public void add(@NotNull IAEKey identity, @Nullable Double idlePower, @Nullable Boolean missingChannel) {
             Group group = new Group(identity, channelsEnabled ? missingChannel : null);
             Totals totals = groups.get(group);
             if (totals == null) {
@@ -81,16 +82,27 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
                 groups.put(group, totals);
             }
             totals.count++;
-            totals.idlePower = totals.idlePower == null || idlePower == null ? null : finite(totals.idlePower + idlePower);
+            totals.idlePower = totals.idlePower == null || idlePower == null ? null
+                : finite(totals.idlePower + idlePower);
         }
 
         public @NotNull NetworkStatus build(@Nullable Double storedEnergy, @Nullable Double maxEnergy,
             @Nullable Double averageInput, @Nullable Double averageUsage, @Nullable Integer channelsUsed) {
             List<Machine> machines = new ArrayList<>(groups.size());
-            groups.forEach((group, totals) -> machines.add(new Machine(totals.resource, totals.count,
-                totals.idlePower, group.missingChannel())));
-            return new NetworkStatus(nodeCount, channelsEnabled, truncated, infiniteEnergy, finite(storedEnergy), finite(maxEnergy),
-                finite(averageInput), finite(averageUsage), channelsEnabled ? channelsUsed : null, machines);
+            groups.forEach(
+                (group, totals) -> machines
+                    .add(new Machine(totals.resource, totals.count, totals.idlePower, group.missingChannel())));
+            return new NetworkStatus(
+                nodeCount,
+                channelsEnabled,
+                truncated,
+                infiniteEnergy,
+                finite(storedEnergy),
+                finite(maxEnergy),
+                finite(averageInput),
+                finite(averageUsage),
+                channelsEnabled ? channelsUsed : null,
+                machines);
         }
 
         private static @Nullable Double finite(@Nullable Double value) {

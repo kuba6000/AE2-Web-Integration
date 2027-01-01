@@ -36,6 +36,7 @@ import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.ISecurityProvider;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.networking.storage.IStorageGrid;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.util.IReadOnlyCollection;
 import appeng.core.AEConfig;
 import appeng.core.features.AEFeature;
@@ -217,7 +218,7 @@ public abstract class AEGridMixin implements IAEGrid, IGridPermissions, IGridPla
                 IGridBlock block = node.getGridBlock();
                 ItemStack stack = block.getMachineRepresentation();
                 if (stack == null || stack.getItem() == null) continue;
-                AEItemStack machine = AEItemStack.create(stack);
+                IAEItemStack machine = AEItemStack.create(stack);
                 builder.add(
                     (IAEKey) machine,
                     PowerMultiplier.CONFIG.multiply(block.getIdlePowerUsage()),

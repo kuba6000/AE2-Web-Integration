@@ -24,6 +24,7 @@ class NetworkStatusTest extends GridTestScope {
         AtomicInteger reads = new AtomicInteger();
         Thread server = Thread.currentThread();
         TestGridFixtures.TestGrid grid = new TestGridFixtures.TestGrid(1, false, CONTROLLER_ONLINE, 42) {
+
             @Override
             public @NotNull NetworkStatus web$getNetworkStatus() {
                 assertSame(server, Thread.currentThread());
@@ -45,53 +46,115 @@ class NetworkStatusTest extends GridTestScope {
         GetNetworkStatus denied = new GetNetworkStatus();
         assertTrue(denied.init(TestGridFixtures.context(42, query)));
         denied.runOnServerThread(TestGridFixtures.ae(grid));
-        assertEquals(403, denied.getResponse().httpStatus());
+        assertEquals(
+            403,
+            denied.getResponse()
+                .httpStatus());
         grid.booting();
         GetNetworkStatus unavailable = new GetNetworkStatus();
         assertTrue(unavailable.init(TestGridFixtures.context(42, query)));
         unavailable.runOnServerThread(TestGridFixtures.ae(grid));
-        assertEquals(404, unavailable.getResponse().httpStatus());
+        assertEquals(
+            404,
+            unavailable.getResponse()
+                .httpStatus());
         assertEquals(1, reads.get());
-        JsonObject data = JsonParser.parseString(CompletableFuture.supplyAsync(request::getJSON).get())
-            .getAsJsonObject().getAsJsonObject("data");
-        assertEquals(4, data.get("nodeCount").getAsInt());
-        assertEquals(12.5, data.get("storedEnergy").getAsDouble());
-        assertEquals(3.25, data.get("averageInput").getAsDouble());
-        assertEquals(2, data.get("channelsUsed").getAsInt());
-        assertEquals(2, data.getAsJsonArray("machines").size());
-        JsonObject drives = data.getAsJsonArray("machines").get(0).getAsJsonObject();
-        assertEquals("Display Drive", drives.getAsJsonObject("resource").get("displayName").getAsString());
-        assertEquals(2, drives.get("count").getAsInt());
-        assertEquals(1.0, drives.get("idlePower").getAsDouble());
-        assertTrue(data.getAsJsonArray("machines").get(1).getAsJsonObject().get("missingChannel").getAsBoolean());
+        JsonObject data = JsonParser.parseString(
+            CompletableFuture.supplyAsync(request::getJSON)
+                .get())
+            .getAsJsonObject()
+            .getAsJsonObject("data");
+        assertEquals(
+            4,
+            data.get("nodeCount")
+                .getAsInt());
+        assertEquals(
+            12.5,
+            data.get("storedEnergy")
+                .getAsDouble());
+        assertEquals(
+            3.25,
+            data.get("averageInput")
+                .getAsDouble());
+        assertEquals(
+            2,
+            data.get("channelsUsed")
+                .getAsInt());
+        assertEquals(
+            2,
+            data.getAsJsonArray("machines")
+                .size());
+        JsonObject drives = data.getAsJsonArray("machines")
+            .get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "Display Drive",
+            drives.getAsJsonObject("resource")
+                .get("displayName")
+                .getAsString());
+        assertEquals(
+            2,
+            drives.get("count")
+                .getAsInt());
+        assertEquals(
+            1.0,
+            drives.get("idlePower")
+                .getAsDouble());
+        assertTrue(
+            data.getAsJsonArray("machines")
+                .get(1)
+                .getAsJsonObject()
+                .get("missingChannel")
+                .getAsBoolean());
     }
 
     @Test
     void disabledChannelsAndUnknownPowerAreNotZero() {
-            NetworkStatus.Builder builder = new NetworkStatus.Builder(1, false);
-            assertTrue(builder.visitNode());
-            builder.add(new CpuFixtures.Resource("Drive", false), null, true);
-            NetworkStatus status = builder.build(null, Double.NaN, 0.0, null, 0);
-            assertNull(status.channelsUsed());
-            assertNull(status.maxEnergy());
-            assertEquals(0.0, status.averageInput());
-            assertNull(status.machines().get(0).missingChannel());
-            assertNull(status.machines().get(0).idlePower());
+        NetworkStatus.Builder builder = new NetworkStatus.Builder(1, false);
+        assertTrue(builder.visitNode());
+        builder.add(new CpuFixtures.Resource("Drive", false), null, true);
+        NetworkStatus status = builder.build(null, Double.NaN, 0.0, null, 0);
+        assertFalse(status.infiniteEnergy());
+        assertNull(status.channelsUsed());
+        assertNull(status.maxEnergy());
+        assertEquals(0.0, status.averageInput());
+        assertNull(
+            status.machines()
+                .get(0)
+                .missingChannel());
+        assertNull(
+            status.machines()
+                .get(0)
+                .idlePower());
     }
 
     @Test
     void emptyNetworkAndTooManyDistinctVariantsHaveDifferentCompleteness() {
         NetworkStatus empty = new NetworkStatus.Builder(0, true).build(0.0, 0.0, 0.0, 0.0, 0);
-        assertTrue(empty.machines().isEmpty());
+        assertTrue(
+            empty.machines()
+                .isEmpty());
         assertFalse(empty.truncated());
-        NetworkStatus.Builder builder = new NetworkStatus.Builder(2000, true);
+        NetworkStatus.Builder builder = new NetworkStatus.Builder(2001, true);
         for (int i = 0; i < 2000 && builder.visitNode(); i++) {
             builder.add(new CpuFixtures.Resource("Variant" + i, false), 0.0, false);
         }
+        assertTrue(builder.visitNode());
+        builder.add(new CpuFixtures.Resource("Variant0", false), 1.5, false);
+        builder.infiniteEnergy();
         NetworkStatus result = builder.build(null, null, null, null, null);
+        assertTrue(result.infiniteEnergy());
         assertTrue(result.truncated());
-        assertEquals(1024, result.machines().size());
-        assertEquals(2000, result.nodeCount());
+        assertEquals(
+            1024,
+            result.machines()
+                .size());
+        assertEquals(
+            2,
+            result.machines()
+                .get(0)
+                .count());
+        assertEquals(2001, result.nodeCount());
     }
 
     @Test
@@ -105,6 +168,10 @@ class NetworkStatusTest extends GridTestScope {
         assertTrue(result.truncated());
         assertEquals(100000, result.nodeCount());
         assertEquals(1, drive.baseKeyReads.get());
-        assertEquals(16384, result.machines().get(0).count());
+        assertEquals(
+            16384,
+            result.machines()
+                .get(0)
+                .count());
     }
 }

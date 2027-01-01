@@ -559,7 +559,6 @@ export function createTerminal(
     }
     async function refresh({ reloadDetail = false, automatic = false } = {}): Promise<void> {
         if (disposed) return;
-        if (state.route.view === 'settings' && reloadDetail && !automatic) statusRequested = true;
         if (state.route.view === 'database' && reloadDetail && !automatic) return database.load();
         // Archive reads are independent of live discovery. A busy server can still serve saved history.
         if (isArchive(state.route) && reloadDetail && !automatic) {
@@ -598,6 +597,7 @@ export function createTerminal(
             }
             return reloadDetail ? refreshingGrids.then(() => loadHistory(true)) : refreshingGrids;
         }
+        if (state.route.view === 'settings' && reloadDetail && !automatic) statusRequested = true;
         if (!automatic && state.stream) {
             live.stop();
             state.stream = { status: 'connecting', lastEventAt: null };

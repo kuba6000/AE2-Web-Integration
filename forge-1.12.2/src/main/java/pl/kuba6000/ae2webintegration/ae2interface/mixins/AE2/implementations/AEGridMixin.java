@@ -210,7 +210,8 @@ public abstract class AEGridMixin
         IReadOnlyCollection<IGridNode> nodes = grid.getNodes();
         // Legacy size() sums machine-set sizes. Its iterator cannot advance on an empty machine map.
         int nodeCount = nodes.size();
-        boolean channels = AEConfig.instance().isFeatureEnabled(AEFeature.CHANNELS);
+        boolean channels = AEConfig.instance()
+            .isFeatureEnabled(AEFeature.CHANNELS);
         NetworkStatus.Builder builder = new NetworkStatus.Builder(nodeCount, channels);
         if (nodeCount > 0) {
             for (IGridNode node : nodes) {

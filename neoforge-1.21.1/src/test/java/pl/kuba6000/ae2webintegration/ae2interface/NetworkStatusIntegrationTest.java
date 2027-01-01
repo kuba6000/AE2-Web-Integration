@@ -51,13 +51,21 @@ class NetworkStatusIntegrationTest {
         assertEquals(tool.getAveragePowerInjection(), status.averageInput());
         assertEquals(tool.getAveragePowerUsage(), status.averageUsage());
         assertEquals(tool.getChannelsUsed(), status.channelsUsed());
-        assertEquals(tool.getGroupedMachines().size(), status.machines().size());
+        assertEquals(
+            tool.getGroupedMachines()
+                .size(),
+            status.machines()
+                .size());
         for (var group : tool.getGroupedMachines()) {
-            var actual = status.machines().stream()
+            var actual = status.machines()
+                .stream()
                 .filter(machine -> machine.missingChannel() == group.isMissingChannel())
                 .findFirst()
                 .orElseThrow();
-            assertEquals("hopper", actual.resource().registryPath());
+            assertEquals(
+                "hopper",
+                actual.resource()
+                    .registryPath());
             assertEquals(group.getCount(), actual.count());
             assertEquals(group.getIdlePowerUsage(), actual.idlePower());
         }
@@ -66,8 +74,14 @@ class NetworkStatusIntegrationTest {
         var unlimited = web.web$getNetworkStatus();
         assertFalse(unlimited.channelsEnabled());
         assertNull(unlimited.channelsUsed());
-        assertEquals(1, unlimited.machines().size());
-        assertNull(unlimited.machines().getFirst().missingChannel());
+        assertEquals(
+            1,
+            unlimited.machines()
+                .size());
+        assertNull(
+            unlimited.machines()
+                .getFirst()
+                .missingChannel());
     }
 
     private static IGridNode machine(boolean hasChannel, double idlePower) {
