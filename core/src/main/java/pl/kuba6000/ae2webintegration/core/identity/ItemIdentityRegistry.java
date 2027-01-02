@@ -204,7 +204,6 @@ public final class ItemIdentityRegistry {
             if (ambiguous.contains(remembered.key)) throw new Ambiguous(remembered.key);
             return remembered;
         }
-        if (!resource.web$supportsStableIdentity()) return null;
         IAEKey copy = resource.web$copyIdentity();
         if (copy == null) return null;
         StableKey key = copy.web$getCopiedKey();

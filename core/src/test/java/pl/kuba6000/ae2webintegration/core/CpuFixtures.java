@@ -74,11 +74,6 @@ final class CpuFixtures {
             this.baseKeyReads = baseKeyReads;
         }
 
-        @Override
-        public boolean web$supportsStableIdentity() {
-            return stable;
-        }
-
         public @NotNull ResourceType web$getResourceType() {
             return ResourceType.ITEM;
         }
@@ -87,8 +82,8 @@ final class CpuFixtures {
             return stable ? StableKey.create(sink -> sink.putBytes(name.getBytes(UTF_8))) : null;
         }
 
-        public @NotNull IAEKey web$copyIdentity() {
-            return new Resource(name, stable, baseKeyReads);
+        public @Nullable IAEKey web$copyIdentity() {
+            return stable ? new Resource(name, true, baseKeyReads) : null;
         }
 
         @Override

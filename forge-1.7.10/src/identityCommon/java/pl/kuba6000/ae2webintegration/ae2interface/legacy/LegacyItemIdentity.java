@@ -101,7 +101,7 @@ public final class LegacyItemIdentity {
 
     public static @Nullable StableKey encode(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
         if (stack instanceof AEItemStack || stack instanceof AEFluidStack) return encodeCopy(stack, validId);
-        IAEStack<?> normalized = copy(stack);
+        IAEStack<?> normalized = copy(stack, validId);
         return normalized == null ? null : encodeCopy(normalized, validId);
     }
 
@@ -162,13 +162,14 @@ public final class LegacyItemIdentity {
         return stack.equals(other) && other.equals(stack) && stack.hashCode() == other.hashCode();
     }
 
-    public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack) {
+    public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
         if (stack instanceof AEItemStack || stack instanceof AEFluidStack) {
             // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
             IAEStack<?> result = stack.copy();
             result.reset();
             return result;
         }
+        if (addonType(stack, validId) == null) return null;
         try {
             IAEStack<?> result = stack.copy();
             if (result == null || result == stack || result.getStackType() != stack.getStackType()) return null;

@@ -44,34 +44,29 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
 @Tag(GSON)
 class ItemIdentityRequestTest extends GridTestScope {
 
+    static IAEKey unsupportedResource(boolean canCopy) {
+        Resource metadata = new Resource("unsupported", 21, true);
+        return (IAEKey) Proxy
+            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
+                return switch (method.getName()) {
+                    case "web$getResourceType" -> ResourceType.OTHER;
+                    case "web$copyIdentity" -> canCopy ? proxy : null;
+                    case "web$getKey" -> null;
+                    case "web$getCopiedKey" -> {
+                        assertTrue(canCopy, "Rejected copies must never reach the encoder");
+                        yield null;
+                    }
+                    default -> method.invoke(metadata, args);
+                };
+            });
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
-    void missingNativeIdentitySkipsTerminalAndCapturedResources(boolean supportsType) {
-        Resource metadata = new Resource("unsupported", 21, true);
-        IAEKey resource = (IAEKey) Proxy
-            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
-                if (method.getName()
-                    .equals("web$supportsStableIdentity")) return supportsType;
-                if (method.getName()
-                    .equals("web$getCopiedKey")) return null;
-                if (method.getName()
-                    .equals("web$copyIdentity")) {
-                    assertTrue(supportsType, "Unsupported types must skip copying");
-                    return proxy;
-                }
-                return method.invoke(metadata, args);
-            });
+    void missingNativeIdentitySkipsTerminalAndCapturedResources(boolean canCopy) {
+        IAEKey resource = unsupportedResource(canCopy);
         Grid grid = new Grid(910015);
-        grid.rows.add(new IAEGenericStack() {
-
-            public @NotNull IAEKey web$what() {
-                return resource;
-            }
-
-            public long web$amount() {
-                return 21;
-            }
-        });
+        grid.rows.add(new CpuFixtures.Stack(resource, 21));
         assertEquals(
             0,
             run(new GetItems(), grid, "").getAsJsonArray("data")

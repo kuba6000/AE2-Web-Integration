@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -31,13 +32,7 @@ class ItemIdentityRegistryTest {
         AtomicLong clock = new AtomicLong();
         List<String> warnings = new ArrayList<>();
         ItemIdentityRegistry registry = new ItemIdentityRegistry(clock::get, warnings::add);
-        Resource unsupported = new Resource("unsupported", false) {
-
-            @Override
-            public boolean web$supportsStableIdentity() {
-                return false;
-            }
-        };
+        Resource unsupported = unsupportedResource();
         assertNull(registry.describe(unsupported));
         assertEquals(1, warnings.size());
         assertEquals(
@@ -184,7 +179,6 @@ class ItemIdentityRegistryTest {
             (proxy, method, args) -> switch (method.getName()) {
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy == args[0];
-                case "web$supportsStableIdentity" -> true;
                 case "web$copyIdentity" -> proxy;
                 case "web$getCopiedKey" -> {
                     attempts.incrementAndGet();
@@ -227,22 +221,26 @@ class ItemIdentityRegistryTest {
         listing.commit();
     }
 
-    @Test
-    void unsupportedResourcesAreNotCopiedOrRetainedByRememberOrListing() {
-        ItemIdentityRegistry registry = new ItemIdentityRegistry();
-        IAEGrid owner = grid();
-        Resource unsupported = new Resource("unsupported-kind", false) {
+    private static Resource unsupportedResource() {
+        return new Resource("unsupported-kind", false) {
 
             @Override
-            public boolean web$supportsStableIdentity() {
-                return false;
+            public @Nullable IAEKey web$copyIdentity() {
+                return null;
             }
 
             @Override
-            public @NotNull IAEKey web$copyIdentity() {
-                throw new AssertionError("Unsupported type must not need an identity copy");
+            public @NotNull StableKey web$getKey() {
+                throw new AssertionError("Rejected copies must never reach the encoder");
             }
         };
+    }
+
+    @Test
+    void rejectedCopiesAreNotEncodedOrRetainedByRememberOrListing() {
+        ItemIdentityRegistry registry = new ItemIdentityRegistry();
+        IAEGrid owner = grid();
+        Resource unsupported = unsupportedResource();
         assertNull(registry.remember(owner, unsupported));
         ItemIdentityRegistry.Listing listing = registry.beginListing(owner);
         assertNull(listing.remember(unsupported));
@@ -520,7 +518,7 @@ class ItemIdentityRegistryTest {
         }
 
         @Override
-        public @NotNull IAEKey web$copyIdentity() {
+        public @Nullable IAEKey web$copyIdentity() {
             return new Resource(name, false, encodedName);
         }
 

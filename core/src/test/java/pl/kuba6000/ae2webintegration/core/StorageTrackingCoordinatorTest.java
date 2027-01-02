@@ -437,9 +437,9 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
             false) {
 
             @Override
-            public boolean web$supportsStableIdentity() {
+            public @NotNull IAEKey web$copyIdentity() {
                 admissions.incrementAndGet();
-                return true;
+                return super.web$copyIdentity();
             }
         };
         try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);

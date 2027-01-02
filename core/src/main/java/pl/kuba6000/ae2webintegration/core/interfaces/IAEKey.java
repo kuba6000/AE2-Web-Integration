@@ -10,11 +10,6 @@ import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 /** Native resource key: equals/hashCode identify the exact variant independently of quantity or crafting state. */
 public interface IAEKey {
 
-    /** Cheap type capability check; true does not guarantee that every variant has an encodable identity. */
-    default boolean web$supportsStableIdentity() {
-        return true;
-    }
-
     /** Server-thread-only category from the native resource, without constructing a display stack. */
     @NotNull
     ResourceType web$getResourceType();
@@ -33,7 +28,7 @@ public interface IAEKey {
     @Nullable
     StableKey web$getKey();
 
-    /** Detached identity for retention, or null if the variant cannot be safely normalized. */
+    /** Detached identity for retention. Reject unsupported types before copying and return null for unsafe variants. */
     @Nullable
     IAEKey web$copyIdentity();
 

@@ -914,8 +914,6 @@ class StorageCaptureTest {
                 if (method.getName()
                     .equals("equals")) return proxy == args[0];
                 if (method.getName()
-                    .equals("web$supportsStableIdentity")) return true;
-                if (method.getName()
                     .equals("web$copyIdentity")) throw cause;
                 throw new AssertionError("Unexpected native operation " + method.getName());
             });
@@ -1060,7 +1058,6 @@ class StorageCaptureTest {
         };
         IAEGrid grid = grid(Collections.emptyList(), Collections.singletonList(stack));
         StorageCapture capture = new StorageCapture(grid, 10);
-        assertTrue(metadata.web$supportsStableIdentity());
         capture.recordFlow(unencodable, Long.MAX_VALUE, 3);
         capture.recordFlow(unencodable, 1, 0);
         StorageObservation observed = capture.observe(grid, 1000, true);
@@ -1082,11 +1079,11 @@ class StorageCaptureTest {
         assertFalse(update.flowComplete());
     }
 
-    static IAEKey unsupported(boolean claimsSupport) {
-        return unsupported(claimsSupport, false);
+    static IAEKey unsupported(boolean canCopy) {
+        return unsupported(canCopy, false);
     }
 
-    private static IAEKey unsupported(boolean claimsSupport, boolean throwsOnEncode) {
+    private static IAEKey unsupported(boolean canCopy, boolean throwsOnEncode) {
         return (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
                 switch (method.getName()) {
@@ -1094,11 +1091,8 @@ class StorageCaptureTest {
                         return System.identityHashCode(proxy);
                     case "equals":
                         return proxy == args[0];
-                    case "web$supportsStableIdentity":
-                        return claimsSupport;
                     case "web$copyIdentity":
-                        if (claimsSupport) return proxy;
-                        throw new AssertionError("Unsupported resource must not be copied");
+                        return canCopy ? proxy : null;
                     case "web$getKey":
                     case "web$getCopiedKey":
                         if (throwsOnEncode) throw new UnsupportedOperationException();

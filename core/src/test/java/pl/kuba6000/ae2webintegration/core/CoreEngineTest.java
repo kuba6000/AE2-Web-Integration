@@ -227,29 +227,8 @@ class CoreEngineTest {
                     return this;
                 }
             };
-            ItemIdentityRequestTest.Resource essentia = new ItemIdentityRequestTest.Resource("essentia", 73, false) {
-
-                @Override
-                public boolean web$supportsStableIdentity() {
-                    return false;
-                }
-
-                @Override
-                public @NotNull ResourceType web$getResourceType() {
-                    return ResourceType.OTHER;
-                }
-
-                @Override
-                public @NotNull StableKey web$getKey() {
-                    throw new AssertionError("Unsupported resource must not be encoded");
-                }
-
-                @Override
-                public @NotNull IAEKey web$copyIdentity() {
-                    throw new AssertionError("Unsupported resource must not be retained for tracking");
-                }
-            };
-            ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(771003, iron, water, essentia);
+            ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(771003, iron, water);
+            grid.rows.add(new CpuFixtures.Stack(ItemIdentityRequestTest.unsupportedResource(false), 73));
             StableKey key = TestGridFixtures.resolvedKey(grid);
             GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
             assertNotNull(data);

@@ -143,7 +143,7 @@ public final class StorageCapture implements IIdentityHolder, AutoCloseable {
             StableKey key = AE2Controller.itemIdentities.knownKey(resource);
             if (key == null) {
                 try {
-                    if (resource.web$supportsStableIdentity()) key = resource.web$getKey();
+                    key = resource.web$getKey();
                 } catch (UnsupportedOperationException unsupported) {
                     // The native codec explicitly declined this variant.
                 }
