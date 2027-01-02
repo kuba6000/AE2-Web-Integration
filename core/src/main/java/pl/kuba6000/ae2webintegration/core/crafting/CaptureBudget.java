@@ -55,7 +55,7 @@ final class CaptureBudget {
     int addResource(@NotNull Supplier<@Nullable ResourceDescriptor> descriptor) {
         if (!admit()) return -1;
         ResourceDescriptor value = descriptor.get();
-        if (value == null || value.itemKey() == null) {
+        if (value == null) {
             // A partial graph must never refer to a missing resource index.
             entries--;
             limits.add(Limit.UNSUPPORTED_RESOURCE);

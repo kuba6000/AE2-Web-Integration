@@ -20,7 +20,7 @@ import pl.kuba6000.ae2webintegration.core.http.IResponseBody;
 import pl.kuba6000.ae2webintegration.core.http.contract.Endpoint;
 import pl.kuba6000.ae2webintegration.core.http.contract.HttpMethod;
 import pl.kuba6000.ae2webintegration.core.http.contract.QueryParam;
-import pl.kuba6000.ae2webintegration.core.http.dto.CraftingHistory.HistoricalStack;
+import pl.kuba6000.ae2webintegration.core.http.dto.ResourceStack;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.icons.IconPack;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.CraftingHistoryService;
@@ -97,7 +97,7 @@ public final class GetTrackingHistory extends HistoryRequest {
      */
     @Desugar
     public record HistoryEntry(long timeStarted, long timeDone, boolean wasCancelled,
-        @NotNull HistoricalStack finalOutput, @NotNull String id, @NotNull List<CraftingRequester> requesters) {}
+        @NotNull ResourceStack finalOutput, @NotNull String id, @NotNull List<CraftingRequester> requesters) {}
 
     @Override
     public void handle() {
@@ -135,7 +135,7 @@ public final class GetTrackingHistory extends HistoryRequest {
                         entry.timeStarted(),
                         entry.timeDone(),
                         entry.wasCancelled(),
-                        new HistoricalStack(entry.finalOutput(), mappings),
+                        new ResourceStack(entry.finalOutput(), mappings),
                         Long.toString(entry.id()),
                         entry.requesters()));
             }

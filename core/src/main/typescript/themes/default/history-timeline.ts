@@ -177,7 +177,7 @@ export function renderHistoryTimeline(
     container.append(tabs, toolbar, legend, columns, axis, list, empty, pagination);
 
     const isFinalProduct = (row: ResourceTiming | ProviderTiming) =>
-        'displayName' in row && !!row.itemKey && row.itemKey === snapshot.finalOutput.itemKey;
+        'itemKey' in row && row.itemKey === snapshot.finalOutput.itemKey;
 
     function createRow(row: ResourceTiming | ProviderTiming) {
         const resource = 'displayName' in row ? row : null;

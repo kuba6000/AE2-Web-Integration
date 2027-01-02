@@ -11,12 +11,9 @@ import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 
-import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
-import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
-import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.CompletedCrafting;
 
@@ -36,8 +33,8 @@ import pl.kuba6000.ae2webintegration.core.tracking.crafting.CompletedCrafting;
  * @example wasCancelled false
  */
 @Desugar
-public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeStarted, long timeDone,
-    boolean wasCancelled, @NotNull ArrayList<ResourceTiming> items, @NotNull ArrayList<ProviderTiming> interfaceShare,
+public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStarted, long timeDone, boolean wasCancelled,
+    @NotNull ArrayList<ResourceTiming> items, @NotNull ArrayList<ProviderTiming> interfaceShare,
     @NotNull List<CraftingRequester> requesters) {
 
     /**
@@ -51,40 +48,9 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
     @Desugar
     public record Timing(long started, long ended) {}
 
-    /** Saved output. A legacy crafting record can lack a stable key. */
-    public static final class HistoricalStack extends ResourceMetadata {
-
-        /**
-         * Stable resource key, or null in older history.
-         *
-         * @example AAAAAAAAAAAAAAAAAAAAAA
-         */
-        public final @Nullable StableKey itemKey;
-        /**
-         * Number of resource units.
-         *
-         * @example 64
-         */
-        public final long quantity;
-
-        public HistoricalStack(@NotNull ResourceSnapshot snapshot, @Nullable IconMappings mappings) {
-            super(snapshot.description(), mappings);
-            itemKey = snapshot.description()
-                .itemKey();
-            quantity = snapshot.quantity();
-        }
-    }
-
     /** Completed processing measurements for one resource identity. */
     @SuppressWarnings("unused") // Gson reads the fields reflectively.
-    public static final class ResourceTiming extends ResourceMetadata {
-
-        /**
-         * Stable resource key, or null in older history.
-         *
-         * @example AAAAAAAAAAAAAAAAAAAAAA
-         */
-        public final @Nullable StableKey itemKey;
+    public static final class ResourceTiming extends ResourceDescription {
 
         /**
          * Measured processing time for this resource, in milliseconds.
@@ -125,15 +91,12 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
          */
         public final @NotNull List<String> providers;
 
-        public ResourceTiming(@Nullable String registryNamespace, @Nullable String registryPath,
-            @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-            @Nullable AddonType addonType, long timeSpentOn, long craftedTotal, double shareInCraftingTime,
-            double shareInCraftingTimeCombined, double craftsPerSec, @NotNull ArrayList<Timing> timings,
-            @Nullable IconMappings.Reference icon, @Nullable StableKey itemKey, @NotNull List<String> providers) {
-            super(registryNamespace, registryPath, displayName, componentCount, damage, resourceType, addonType, icon);
-            this.itemKey = itemKey;
+        private ResourceTiming(@NotNull ResourceSnapshot snapshot, @Nullable IconMappings mappings, long timeSpentOn,
+            double shareInCraftingTime, double shareInCraftingTimeCombined, double craftsPerSec,
+            @NotNull ArrayList<Timing> timings, @NotNull List<String> providers) {
+            super(snapshot.description(), mappings);
             this.timeSpentOn = timeSpentOn;
-            this.craftedTotal = craftedTotal;
+            this.craftedTotal = snapshot.quantity();
             this.shareInCraftingTime = shareInCraftingTime;
             this.shareInCraftingTimeCombined = shareInCraftingTimeCombined;
             this.craftsPerSec = craftsPerSec;
@@ -173,29 +136,13 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
                 timings.add(new Timing(interval.started(), interval.ended()));
             items.add(
                 new ResourceTiming(
-                    resource.description()
-                        .registryNamespace(),
-                    resource.description()
-                        .registryPath(),
-                    resource.description()
-                        .displayName(),
-                    resource.description()
-                        .componentCount(),
-                    resource.description()
-                        .damage(),
-                    resource.description()
-                        .resourceType(),
-                    resource.description()
-                        .addonType(),
+                    resource,
+                    mappings,
                     spent,
-                    craftedTotal,
                     share,
                     combinedShare,
                     rate,
                     timings,
-                    resolveIcon(resource, mappings),
-                    resource.description()
-                        .itemKey(),
                     measured.providers()));
         }
         items.sort((first, second) -> Double.compare(second.shareInCraftingTime, first.shareInCraftingTime));
@@ -212,23 +159,12 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
         }
         interfaceShare.sort((first, second) -> Long.compare(second.timingsCombined(), first.timingsCombined()));
         return new CraftingHistory(
-            new HistoricalStack(info.finalOutput(), mappings),
+            new ResourceStack(info.finalOutput(), mappings),
             info.timeStarted(),
             info.timeDone(),
             info.wasCancelled(),
             items,
             interfaceShare,
             info.requesters());
-    }
-
-    private static @Nullable IconMappings.Reference resolveIcon(@NotNull ResourceSnapshot resource,
-        @Nullable IconMappings mappings) {
-        return mappings == null || resource.description()
-            .itemKey() == null ? null
-                : mappings.resolve(
-                    resource.description()
-                        .itemKey(),
-                    resource.description()
-                        .baseKey());
     }
 }

@@ -393,7 +393,7 @@ test('Minecraft names retain formatting across crafting plans, CPU work and hist
     await historyResource.locator('code').waitFor();
     assert.equal(await historyResource.getByText('example:cobalt_ingot', { exact: true }).isVisible(), true);
     await assertFormatted(page.getByRole('heading', { name: 'Cobalt Ingot', level: 3, exact: true }));
-    await assertFormatted(historyResource.getByRole('heading', { name: 'Cobalt Ingot', exact: true }));
+    await assertFormatted(historyResource.getByRole('heading', { level: 4, name: /Cobalt Ingot/ }));
 });
 
 test('Minecraft classic palette, obfuscation and literal HTML remain safe and readable', async (t) => {
@@ -708,16 +708,15 @@ test('CPU work, plans and history retain resources with unavailable registry met
         damage: 0
     };
     const finalOutput = { ...metadata, itemKey: 'essentia', icon: null, quantity: 12 };
-    const historicalOutput = { ...finalOutput, itemKey: null };
     options.plan = { ...readyPlan, plan: [{ ...readyPlan.plan[0], ...metadata, itemKey: 'essentia' }] };
     options.cpuDetails = {
         'cpu-a': { ...cpuWork, finalOutput, items: [{ ...cpuWork.items[0], ...metadata, itemKey: 'essentia' }] }
     };
-    options.history = [{ ...historyEntry, finalOutput: historicalOutput }];
+    options.history = [{ ...historyEntry, finalOutput }];
     options.historyDetail = {
         ...historyDetail,
-        finalOutput: historicalOutput,
-        items: [{ ...historyDetail.items[0], ...metadata }]
+        finalOutput,
+        items: [{ ...historyDetail.items[0], ...metadata, itemKey: 'essentia' }]
     };
     await page.goto(`${base}#/grids/${gridA}/plans/7`);
     const resource = page
@@ -744,6 +743,7 @@ test('CPU work, plans and history retain resources with unavailable registry met
     await page.goto(`${base}#/grids/${gridA}/history/1`);
     const historyResource = page.getByRole('region', { name: 'Essentia', exact: true });
     await historyResource.locator('summary').click();
+    assert.equal(await historyResource.getByRole('img', { name: 'Final product', exact: true }).count(), 1);
     await historyResource.getByRole('list', { name: 'Exact intervals', exact: true }).waitFor();
     assert.equal(await historyResource.locator('code').count(), 0);
     await page.getByRole('heading', { name: 'Essentia', level: 3, exact: true }).waitFor();
@@ -1131,7 +1131,10 @@ test('history preserves entry identity and opens measured cancelled work through
 test('history opens a deeply scrolled job at the start of its detail and preserves ordinary reading position', async (t) => {
     const { page, options, base } = await refreshingFixture(t);
     options.history = Array.from({ length: 30 }, (_, index) => ({ ...historyEntry, id: index + 1 }));
-    options.historyDetail = { ...historyDetail, items: Array.from({ length: 20 }, () => historyDetail.items[0]) };
+    options.historyDetail = {
+        ...historyDetail,
+        items: Array.from({ length: 20 }, (_, index) => ({ ...historyDetail.items[0], itemKey: 'part-' + index }))
+    };
     await page.goto(`${base}#/grids/${gridA}/history`);
     const last = page.getByRole('link', { name: /Iron Ingot.*#30$/ });
     await last.scrollIntoViewIfNeeded();
@@ -1342,7 +1345,7 @@ test('history exposes resource and provider intervals with their correct locatio
     const { page, options, base } = await fixture(t);
     options.historyDetail = {
         ...historyDetail,
-        items: [...historyDetail.items, { ...historyDetail.items[0], timings: [] }]
+        items: [...historyDetail.items, { ...historyDetail.items[0], itemKey: 'other-variant', timings: [] }]
     };
     await page.goto(`${base}#/grids/${gridA}/history/1`);
     await page.getByRole('list', { name: 'Resources', exact: true }).waitFor();

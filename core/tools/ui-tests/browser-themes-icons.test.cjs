@@ -375,7 +375,7 @@ test('history mounts provider links only for expanded resources and keeps every 
         ...historyDetail,
         items: [
             { ...historyDetail.items[0], providers: names },
-            { ...historyDetail.items[0], displayName: 'Unmeasured resource', providers: [] }
+            { ...historyDetail.items[0], itemKey: 'unmeasured', displayName: 'Unmeasured resource', providers: [] }
         ],
         interfaceShare: names.map((name) => ({ ...historyDetail.interfaceShare[0], name }))
     };
@@ -1319,6 +1319,7 @@ test('history details display product and paged resource icons only when enabled
         finalOutput: { ...historyDetail.finalOutput, icon },
         items: Array.from({ length: 27 }, (_, index) => ({
             ...historyDetail.items[0],
+            itemKey: 'material-' + index,
             displayName: `Material ${index}`,
             icon: index === 0 ? null : icon
         }))

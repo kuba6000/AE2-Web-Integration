@@ -53,7 +53,7 @@ final class DiscordCraftingIcon {
     static @Nullable BufferedImage read(@Nullable IconPack pack, @NotNull ResourceDescriptor description)
         throws IOException {
         if (pack == null) return null;
-        IconPack.Location location = description.itemKey() == null ? null : pack.find(description.itemKey());
+        IconPack.Location location = pack.find(description.itemKey());
         if (location == null && description.baseKey() != null) location = pack.find(description.baseKey());
         if (location == null) return null;
         try (InputStream page = pack.openPage(

@@ -10,9 +10,11 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
@@ -30,6 +32,7 @@ import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
+import pl.kuba6000.ae2webintegration.core.persistence.WorldSchemaFixture;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @Tag(SQLITE)
@@ -53,7 +56,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "13");
+                    assertScalar(db, "SELECT version FROM world_schema", "14");
                     assertScalar(db, "SELECT identities_imported FROM world_schema", "1");
                     assertScalar(
                         db,
@@ -92,7 +95,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "13");
+                    assertScalar(db, "SELECT version FROM world_schema", "14");
                     assertScalar(
                         db,
                         "SELECT name || ':' || stock_seconds || ':' || flow_seconds || ':' || standing_orders_enabled FROM grids",
@@ -158,21 +161,159 @@ class WorldSchemaMigrationTest {
                     new AddonType("essentia", "Essentia"));
                 ResourceCatalogue.upsert(db, Collections.singletonMap(key, descriptor), Collections.singleton(key));
                 assertScalar(db, "SELECT addon_type FROM history_resources WHERE id = 1", "essentia");
-                assertScalar(
-                    db,
-                    "SELECT resource_type FROM crafting_resource_descriptions WHERE addon_type IS NULL",
-                    "OTHER");
+                assertScalar(db, "SELECT count(*) FROM crafting_resources", "0");
                 try (Statement sql = db.createStatement()) {
                     assertThrows(
                         SQLException.class,
                         () -> sql.execute("UPDATE history_resources SET resource_type = 'ITEM'"));
                     assertThrows(
                         SQLException.class,
-                        () -> sql.execute("UPDATE crafting_resource_descriptions SET addon_label = 'Orphan'"));
+                        () -> sql.execute("UPDATE history_resources SET addon_type = NULL, addon_label = 'Orphan'"));
                 }
                 return null;
             });
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 12, 13 })
+    void onlyJobsWithAnExplicitlyUnidentifiedProductAreRemoved(int version) throws Exception {
+        Path file = craftingFixture(version, true);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+                database.open();
+                database.read(db -> {
+                    assertScalar(db, "SELECT version FROM world_schema", "14");
+                    assertScalar(db, "SELECT count(*) FROM pragma_foreign_key_check", "0");
+                    assertScalar(db, "SELECT count(*) FROM crafting_jobs", "2");
+                    assertScalar(db, "SELECT count(*) FROM crafting_requesters WHERE job_id = 1", "2");
+                    assertScalar(db, "SELECT count(*) FROM crafting_requesters WHERE job_id = 2", "0");
+                    assertScalar(db, "SELECT crafting_resource_id FROM crafting_products", "11");
+                    assertEquals(Arrays.asList("11:1:0:3:0", "13:1:2:7:41", "31:3:1:9:15"), strings(db, """
+                        SELECT id || ':' || job_id || ':' || ordinal || ':' || quantity || ':' || time_spent
+                        FROM crafting_resources WHERE resource_id = 1 ORDER BY id
+                        """));
+                    assertScalar(db, "SELECT count(*) FROM crafting_resources", "3");
+                    assertScalar(db, "SELECT crafting_resource_id FROM crafting_resource_providers", "13");
+                    assertScalar(
+                        db,
+                        "SELECT crafting_resource_id || ':' || started || ':' || ended FROM crafting_resource_intervals",
+                        "13:1100:1141");
+                    assertScalar(db, "SELECT name FROM crafting_providers", "Preserved provider");
+                    assertScalar(db, "SELECT dimension_id FROM crafting_provider_locations", "overworld");
+                    assertScalar(db, "SELECT started || ':' || ended FROM crafting_provider_intervals", "1050:1200");
+                    if (version == 13) assertScalar(db, "SELECT addon_type FROM history_resources", "essentia");
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test
+    void allKeyedCraftingHistorySurvivesWithoutReassigningIdsOrTimings() throws Exception {
+        Path file = craftingFixture(13, false);
+        List<String> before;
+        try (Connection db = connect(file)) {
+            before = craftingData(db);
+        }
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            database.open();
+            database.read(db -> {
+                assertEquals(before, craftingData(db));
+                assertScalar(db, "SELECT count(*) FROM pragma_foreign_key_check", "0");
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void rejectedVersionFourteenRollsBackCleanupAndTableRebuildBeforeRetry() throws Exception {
+        Path file = craftingFixture(13, true);
+        List<String> data;
+        List<String> schema;
+        try (Connection db = connect(file); Statement sql = db.createStatement()) {
+            sql.execute("""
+                CREATE TRIGGER reject_cleanup BEFORE UPDATE OF version ON world_schema
+                WHEN NEW.version = 14 BEGIN SELECT RAISE(ABORT, 'reject cleanup'); END
+                """);
+            schema = describe(db);
+            data = craftingData(db);
+        }
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            assertThrows(IOException.class, database::open);
+        }
+        try (Connection db = connect(file); Statement sql = db.createStatement()) {
+            assertScalar(db, "SELECT version FROM world_schema", "13");
+            assertEquals(schema, describe(db));
+            assertEquals(data, craftingData(db));
+            sql.execute("DROP TRIGGER reject_cleanup");
+        }
+        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
+            database.open();
+            database.read(db -> {
+                assertScalar(db, "SELECT version FROM world_schema", "14");
+                assertScalar(db, "SELECT count(*) FROM crafting_jobs", "2");
+                return null;
+            });
+        }
+    }
+
+    private Path craftingFixture(int version, boolean mixed) throws Exception {
+        Path file = directory.resolve("crafting.sqlite");
+        createReleasedDatabase(file, 10, false);
+        try (Connection db = connect(file); Statement sql = db.createStatement()) {
+            sql.execute("PRAGMA foreign_keys = ON");
+            WorldSchemaFixture.upgradeFromTen(db, version);
+            if (version == 13) sql.execute(
+                "UPDATE history_resources SET resource_type = 'OTHER', addon_type = 'essentia', addon_label = 'Essentia'");
+            sql.execute("""
+                INSERT INTO crafting_resources VALUES
+                    (11, 1, 1, 0, 3, 0), (12, 1, 1, 1, 5, 20), (13, 1, 1, 2, 7, 41),
+                    (21, 2, 1, 0, 4, 0), (22, 2, 1, 1, 6, 18)
+                """);
+            sql.execute("INSERT INTO crafting_products VALUES (1, 11), (2, 21)");
+            sql.execute("INSERT INTO crafting_providers VALUES (51, 1, 0, 'Preserved provider'), (52, 2, 0, 'Other')");
+            sql.execute("INSERT INTO crafting_provider_locations VALUES (51, 0, 'overworld', 1, 2, 3)");
+            sql.execute("INSERT INTO crafting_provider_intervals VALUES (51, 0, 1050, 1200), (52, 0, 3010, 3100)");
+            sql.execute("INSERT INTO crafting_resource_providers VALUES (1, 12, 51), (1, 13, 51), (2, 22, 52)");
+            sql.execute("""
+                INSERT INTO crafting_resource_intervals VALUES
+                    (12, 0, 1050, 1070), (13, 0, 1100, 1141), (22, 0, 3010, 3028)
+                """);
+            if (mixed) {
+                // Job 3 has no product link. Its other work must survive.
+                sql.execute("INSERT INTO crafting_jobs VALUES (3, 1, 5000, 6000, 0)");
+                sql.execute("INSERT INTO crafting_resources VALUES (31, 3, 1, 1, 9, 15)");
+                sql.execute("UPDATE crafting_resources SET resource_id = NULL WHERE id IN (12, 21)");
+                sql.execute("""
+                    INSERT INTO crafting_resource_descriptions
+                        (crafting_resource_id, components, damage, display_name, resource_type)
+                    VALUES (12, 0, 0, 'Input', 'OTHER'), (21, 0, 0, 'Product', 'OTHER')
+                    """);
+                if (version == 13) sql.execute(
+                    "UPDATE crafting_resource_descriptions SET addon_type = 'essentia', addon_label = 'Essentia'");
+            }
+        }
+        return file;
+    }
+
+    private static List<String> craftingData(Connection db) throws SQLException {
+        List<String> data = new ArrayList<>();
+        for (String table : strings(
+            db,
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'crafting_*'")) {
+            try (Statement sql = db.createStatement(); ResultSet rows = sql.executeQuery("SELECT * FROM " + table)) {
+                ResultSetMetaData columns = rows.getMetaData();
+                while (rows.next()) {
+                    StringBuilder row = new StringBuilder(table);
+                    for (int column = 1; column <= columns.getColumnCount(); column++) row.append('|')
+                        .append(rows.getString(column));
+                    data.add(row.toString());
+                }
+            }
+        }
+        Collections.sort(data);
+        return data;
     }
 
     @Test
@@ -188,6 +329,40 @@ class WorldSchemaMigrationTest {
         }
         try (Connection migratedDb = connect(migrated); Connection freshDb = connect(fresh)) {
             assertEquals(describe(freshDb), describe(migratedDb));
+            for (Connection db : Arrays.asList(freshDb, migratedDb)) {
+                assertScalar(
+                    db,
+                    "SELECT count(*) FROM sqlite_master WHERE name = 'crafting_resource_descriptions'",
+                    "0");
+                assertScalar(db, """
+                    SELECT "notnull" FROM pragma_table_info('crafting_resources') WHERE name = 'resource_id'
+                    """, "1");
+                assertScalar(db, """
+                    SELECT "table" || '.' || "to" FROM pragma_foreign_key_list('crafting_resources')
+                    WHERE "from" = 'resource_id'
+                    """, "history_resources.id");
+                assertScalar(db, """
+                    SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN (
+                        'crafting_resources_resource', 'crafting_resource_providers_resource',
+                        'crafting_resource_providers_provider')
+                    """, "3");
+            }
+            try (Statement sql = migratedDb.createStatement()) {
+                sql.execute("PRAGMA foreign_keys = ON");
+                sql.execute("INSERT INTO crafting_resources VALUES (1, 1, 1, 0, 3, 10)");
+                for (String invalid : Arrays.asList(
+                    "resource_id = NULL",
+                    "resource_id = 999",
+                    "ordinal = -1",
+                    "quantity = -1",
+                    "time_spent = 'wrong'")) {
+                    assertThrows(SQLException.class, () -> sql.execute("UPDATE crafting_resources SET " + invalid));
+                }
+                assertThrows(SQLException.class, () -> sql.execute("INSERT INTO crafting_products VALUES (2, 1)"));
+                assertThrows(
+                    SQLException.class,
+                    () -> sql.execute("INSERT INTO crafting_resources VALUES (2, 1, 1, 0, 3, 10)"));
+            }
         }
     }
 
@@ -312,7 +487,7 @@ class WorldSchemaMigrationTest {
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
             database.read(db -> {
-                assertScalar(db, "SELECT version FROM world_schema", "13");
+                assertScalar(db, "SELECT version FROM world_schema", "14");
                 assertScalar(db, "SELECT extension FROM resource_pins", "Preserved extension");
                 assertScalar(db, "SELECT home_group_key IS NULL FROM resource_pins", "1");
                 return null;
@@ -337,7 +512,7 @@ class WorldSchemaMigrationTest {
             assertThrows(IOException.class, database::open);
         }
         try (Connection db = connect(file)) {
-            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "13");
+            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "14");
             assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'crafting_provider_intervals'", "0");
             if (upgrade) {
                 assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'home_pin_groups'", "0");

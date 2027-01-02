@@ -27,7 +27,8 @@ export type AvailableUpdate = {
     skipped: boolean;
 };
 export type AddonType = { id: string; label: string };
-export type ResourceMetadata = {
+export type ResourceDescription = {
+    itemKey: string;
     resourceType: 'ITEM' | 'FLUID' | 'OTHER';
     addonType: AddonType | null;
     icon: IconReference | null;
@@ -37,7 +38,6 @@ export type ResourceMetadata = {
     componentCount: number;
     damage: number;
 };
-export type ResourceDescription = ResourceMetadata & { itemKey: string };
 export type HistoricalResource = Omit<ResourceDescription, 'icon'> & {
     icon?: IconReference | null;
 };
@@ -259,19 +259,16 @@ export type Plan = {
     bytesTotal: number;
     plan: PlanItem[] | null;
 };
-/** Older crafting records can lack keys for the output and individual timings. */
-export type HistoricalStack = ResourceMetadata & { itemKey: string | null; quantity: number };
 export type HistoryEntry = {
     timeStarted: number;
     timeDone: number;
     wasCancelled: boolean;
     requesters: CraftingRequester[];
-    finalOutput: HistoricalStack;
+    finalOutput: ResourceStack;
     id: string;
 };
 export type Timing = { started: number; ended: number };
-export type ResourceTiming = ResourceMetadata & {
-    itemKey: string | null;
+export type ResourceTiming = ResourceDescription & {
     providers: string[];
     timeSpentOn: number;
     craftedTotal: number;
@@ -282,7 +279,7 @@ export type ResourceTiming = ResourceMetadata & {
 };
 export type ProviderTiming = { name: string; timings: Timing[]; timingsCombined: number; location: Position[] };
 export type CraftingHistory = {
-    finalOutput: HistoricalStack;
+    finalOutput: ResourceStack;
     timeStarted: number;
     timeDone: number;
     wasCancelled: boolean;

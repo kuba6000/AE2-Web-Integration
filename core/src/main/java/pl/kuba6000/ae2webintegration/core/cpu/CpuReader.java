@@ -128,7 +128,7 @@ public final class CpuReader {
             });
             if (finalOutput != null) {
                 StableKey outputKey = finalOutput.description()
-                    .requireItemKey();
+                    .itemKey();
                 if (AE2Controller.itemIdentities.isAmbiguous(outputKey)) {
                     listing.exclude(outputKey);
                     finalOutput = null;

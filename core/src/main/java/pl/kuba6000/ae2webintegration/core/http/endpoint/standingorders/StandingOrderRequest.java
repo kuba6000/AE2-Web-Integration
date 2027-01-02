@@ -136,7 +136,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
                             .size());
             for (ResourceSnapshot stack : snapshot.missing()) {
                 ResourceDescriptor descriptor = stack.description();
-                StableKey exact = descriptor.requireItemKey();
+                StableKey exact = descriptor.itemKey();
                 IconMappings.Reference icon = mappings == null ? null : mappings.resolve(exact, descriptor.baseKey());
                 missing.add(new MissingIngredient(exact, descriptor.displayName(), stack.quantity(), icon));
             }

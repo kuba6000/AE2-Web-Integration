@@ -129,7 +129,7 @@ const historyDetail = {
     items: [
         {
             displayName: 'Iron Ingot',
-            itemKey: null,
+            itemKey: iron.itemKey,
             icon: null,
             registryNamespace: 'minecraft',
             registryPath: 'iron_ingot',
