@@ -32,7 +32,6 @@ import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.ResourceCatalogue;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
-import pl.kuba6000.ae2webintegration.core.persistence.WorldSchemaFixture;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @Tag(SQLITE)
@@ -56,7 +55,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "14");
+                    assertScalar(db, "SELECT version FROM world_schema", "13");
                     assertScalar(db, "SELECT identities_imported FROM world_schema", "1");
                     assertScalar(
                         db,
@@ -95,7 +94,7 @@ class WorldSchemaMigrationTest {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "14");
+                    assertScalar(db, "SELECT version FROM world_schema", "13");
                     assertScalar(
                         db,
                         "SELECT name || ':' || stock_seconds || ':' || flow_seconds || ':' || standing_orders_enabled FROM grids",
@@ -120,29 +119,11 @@ class WorldSchemaMigrationTest {
     }
 
     @Test
-    void failedAddonUpgradeRollsBackAndOnlyReobservedKeysGainTypes() throws Exception {
+    void migratedAddonResourcesGainTypeMetadataOnlyWhenObservedAgain() throws Exception {
         Path file = directory.resolve("addons.sqlite");
         createReleasedDatabase(file, 10, false);
         try (Connection db = connect(file); Statement sql = db.createStatement()) {
             sql.execute("UPDATE history_resources SET resource_type = 'OTHER'");
-            sql.execute("INSERT INTO crafting_resources VALUES (1, 1, NULL, 0, 3, 10)");
-            sql.execute("INSERT INTO crafting_resource_descriptions VALUES (1, NULL, NULL, 0, 0, 'Aer', 'OTHER')");
-            sql.execute(
-                "CREATE TRIGGER reject_addons BEFORE UPDATE OF version ON world_schema "
-                    + "WHEN NEW.version = 13 BEGIN SELECT RAISE(ABORT, 'reject addon migration'); END");
-        }
-        try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
-            assertThrows(IOException.class, database::open);
-        }
-        try (Connection db = connect(file); Statement sql = db.createStatement()) {
-            assertScalar(db, "SELECT version FROM world_schema", "10");
-            for (String table : new String[] { "history_resources", "crafting_resource_descriptions" }) {
-                assertScalar(
-                    db,
-                    "SELECT count(*) FROM pragma_table_info('" + table + "') WHERE name LIKE 'addon_%'",
-                    "0");
-            }
-            sql.execute("DROP TRIGGER reject_addons");
         }
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
@@ -161,7 +142,6 @@ class WorldSchemaMigrationTest {
                     new AddonType("essentia", "Essentia"));
                 ResourceCatalogue.upsert(db, Collections.singletonMap(key, descriptor), Collections.singleton(key));
                 assertScalar(db, "SELECT addon_type FROM history_resources WHERE id = 1", "essentia");
-                assertScalar(db, "SELECT count(*) FROM crafting_resources", "0");
                 try (Statement sql = db.createStatement()) {
                     assertThrows(
                         SQLException.class,
@@ -175,15 +155,14 @@ class WorldSchemaMigrationTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = { 12, 13 })
-    void onlyJobsWithAnExplicitlyUnidentifiedProductAreRemoved(int version) throws Exception {
-        Path file = craftingFixture(version, true);
+    @Test
+    void onlyJobsWithAnExplicitlyUnidentifiedProductAreRemoved() throws Exception {
+        Path file = craftingFixture(true);
         for (int attempt = 0; attempt < 2; attempt++) {
             try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
                 database.open();
                 database.read(db -> {
-                    assertScalar(db, "SELECT version FROM world_schema", "14");
+                    assertScalar(db, "SELECT version FROM world_schema", "13");
                     assertScalar(db, "SELECT count(*) FROM pragma_foreign_key_check", "0");
                     assertScalar(db, "SELECT count(*) FROM crafting_jobs", "2");
                     assertScalar(db, "SELECT count(*) FROM crafting_requesters WHERE job_id = 1", "2");
@@ -202,7 +181,6 @@ class WorldSchemaMigrationTest {
                     assertScalar(db, "SELECT name FROM crafting_providers", "Preserved provider");
                     assertScalar(db, "SELECT dimension_id FROM crafting_provider_locations", "overworld");
                     assertScalar(db, "SELECT started || ':' || ended FROM crafting_provider_intervals", "1050:1200");
-                    if (version == 13) assertScalar(db, "SELECT addon_type FROM history_resources", "essentia");
                     return null;
                 });
             }
@@ -211,7 +189,7 @@ class WorldSchemaMigrationTest {
 
     @Test
     void allKeyedCraftingHistorySurvivesWithoutReassigningIdsOrTimings() throws Exception {
-        Path file = craftingFixture(13, false);
+        Path file = craftingFixture(false);
         List<String> before;
         try (Connection db = connect(file)) {
             before = craftingData(db);
@@ -227,14 +205,14 @@ class WorldSchemaMigrationTest {
     }
 
     @Test
-    void rejectedVersionFourteenRollsBackCleanupAndTableRebuildBeforeRetry() throws Exception {
-        Path file = craftingFixture(13, true);
+    void failedResourceUpgradeRollsBackMetadataAndCraftingCleanupBeforeRetry() throws Exception {
+        Path file = craftingFixture(true);
         List<String> data;
         List<String> schema;
         try (Connection db = connect(file); Statement sql = db.createStatement()) {
             sql.execute("""
                 CREATE TRIGGER reject_cleanup BEFORE UPDATE OF version ON world_schema
-                WHEN NEW.version = 14 BEGIN SELECT RAISE(ABORT, 'reject cleanup'); END
+                WHEN OLD.version = 12 AND NEW.version = 13 BEGIN SELECT RAISE(ABORT, 'reject upgrade'); END
                 """);
             schema = describe(db);
             data = craftingData(db);
@@ -243,7 +221,7 @@ class WorldSchemaMigrationTest {
             assertThrows(IOException.class, database::open);
         }
         try (Connection db = connect(file); Statement sql = db.createStatement()) {
-            assertScalar(db, "SELECT version FROM world_schema", "13");
+            assertScalar(db, "SELECT version FROM world_schema", "10");
             assertEquals(schema, describe(db));
             assertEquals(data, craftingData(db));
             sql.execute("DROP TRIGGER reject_cleanup");
@@ -251,21 +229,19 @@ class WorldSchemaMigrationTest {
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
             database.read(db -> {
-                assertScalar(db, "SELECT version FROM world_schema", "14");
+                assertScalar(db, "SELECT version FROM world_schema", "13");
                 assertScalar(db, "SELECT count(*) FROM crafting_jobs", "2");
+                assertScalar(db, "SELECT count(*) FROM history_resources WHERE addon_type IS NULL", "1");
                 return null;
             });
         }
     }
 
-    private Path craftingFixture(int version, boolean mixed) throws Exception {
+    private Path craftingFixture(boolean mixed) throws Exception {
         Path file = directory.resolve("crafting.sqlite");
         createReleasedDatabase(file, 10, false);
         try (Connection db = connect(file); Statement sql = db.createStatement()) {
             sql.execute("PRAGMA foreign_keys = ON");
-            WorldSchemaFixture.upgradeFromTen(db, version);
-            if (version == 13) sql.execute(
-                "UPDATE history_resources SET resource_type = 'OTHER', addon_type = 'essentia', addon_label = 'Essentia'");
             sql.execute("""
                 INSERT INTO crafting_resources VALUES
                     (11, 1, 1, 0, 3, 0), (12, 1, 1, 1, 5, 20), (13, 1, 1, 2, 7, 41),
@@ -290,8 +266,6 @@ class WorldSchemaMigrationTest {
                         (crafting_resource_id, components, damage, display_name, resource_type)
                     VALUES (12, 0, 0, 'Input', 'OTHER'), (21, 0, 0, 'Product', 'OTHER')
                     """);
-                if (version == 13) sql.execute(
-                    "UPDATE crafting_resource_descriptions SET addon_type = 'essentia', addon_label = 'Essentia'");
             }
         }
         return file;
@@ -302,7 +276,11 @@ class WorldSchemaMigrationTest {
         for (String table : strings(
             db,
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'crafting_*'")) {
-            try (Statement sql = db.createStatement(); ResultSet rows = sql.executeQuery("SELECT * FROM " + table)) {
+            // Compare the original requester fields across the standing orders upgrade from v10.
+            String fields = table.equals("crafting_requesters") ? "job_id, ordinal, source, player_uuid, player_name"
+                : "*";
+            try (Statement sql = db.createStatement();
+                ResultSet rows = sql.executeQuery("SELECT " + fields + " FROM " + table)) {
                 ResultSetMetaData columns = rows.getMetaData();
                 while (rows.next()) {
                     StringBuilder row = new StringBuilder(table);
@@ -487,7 +465,7 @@ class WorldSchemaMigrationTest {
         try (WorldDatabase database = new WorldDatabase(file, new ConfigSettings.ResourceHistory())) {
             database.open();
             database.read(db -> {
-                assertScalar(db, "SELECT version FROM world_schema", "14");
+                assertScalar(db, "SELECT version FROM world_schema", "13");
                 assertScalar(db, "SELECT extension FROM resource_pins", "Preserved extension");
                 assertScalar(db, "SELECT home_group_key IS NULL FROM resource_pins", "1");
                 return null;
@@ -512,7 +490,7 @@ class WorldSchemaMigrationTest {
             assertThrows(IOException.class, database::open);
         }
         try (Connection db = connect(file)) {
-            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "14");
+            assertScalar(db, "SELECT version FROM world_schema", upgrade ? "9" : "13");
             assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'crafting_provider_intervals'", "0");
             if (upgrade) {
                 assertScalar(db, "SELECT count(*) FROM sqlite_master WHERE name = 'home_pin_groups'", "0");
@@ -577,7 +555,7 @@ class WorldSchemaMigrationTest {
                         + "FROM pragma_foreign_key_list('"
                         + table
                         + "') ORDER BY id, seq"));
-            // ALTER TABLE appends to the stored text, so only the column definitions identify the altered table.
+            // For grids, we compare the column definitions above instead of the original CREATE statement.
             if (!table.equals("grids")) lines
                 .addAll(strings(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '" + table + "'"));
         }
@@ -598,6 +576,8 @@ class WorldSchemaMigrationTest {
             while (rows.next()) values.add(
                 rows.getString(1)
                     .replaceAll("\\s+", " ")
+                    // SQLite appends new columns after the whitespace before the closing parenthesis.
+                    .replaceAll(" ([,)])", "$1")
                     .trim());
         }
         return values;

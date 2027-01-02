@@ -18,8 +18,7 @@ final class DatabaseMigrations {
         new HomePinGroupsMigration(),
         new StandingOrdersMigration(),
         new FlowDevicesMigration(),
-        new AddonTypesMigration(),
-        new KeyedCraftingMigration());
+        new ResourceIdentityMigration());
 
     private DatabaseMigrations() {}
 

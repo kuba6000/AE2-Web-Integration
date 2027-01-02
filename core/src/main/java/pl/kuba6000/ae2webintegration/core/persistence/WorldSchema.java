@@ -15,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 /** Current schema creation and required tables; historical upgrades belong to registered migrations. */
 final class WorldSchema {
 
-    static final int VERSION = 14;
+    static final int VERSION = 13;
     private static final Set<String> TABLES = new HashSet<>(
         Arrays.asList(
             "world_schema",
@@ -103,7 +103,9 @@ final class WorldSchema {
                         damage INTEGER NOT NULL CHECK (typeof(damage) = 'integer' AND damage BETWEEN -2147483648 AND 2147483647),
                         display_name TEXT NOT NULL CHECK (typeof(display_name) = 'text' AND length(display_name) <= 1048576),
                         resource_type TEXT NOT NULL CHECK (typeof(resource_type) = 'text' AND length(resource_type) <= 16),
-                        base_key TEXT CHECK (base_key IS NULL OR (typeof(base_key) = 'text' AND length(base_key) <= 22))
+                        base_key TEXT CHECK (base_key IS NULL OR (typeof(base_key) = 'text' AND length(base_key) <= 22)),
+                        addon_type TEXT CHECK (addon_type IS NULL OR (resource_type = 'OTHER' AND typeof(addon_type) = 'text' AND length(addon_type) BETWEEN 1 AND 512)),
+                        addon_label TEXT CHECK (addon_label IS NULL OR (addon_type IS NOT NULL AND typeof(addon_label) = 'text' AND length(addon_label) BETWEEN 1 AND 512))
                     )
                     """);
             sql.execute(
@@ -288,6 +290,27 @@ final class WorldSchema {
                 "CREATE UNIQUE INDEX crafting_requester_sources ON crafting_requesters(job_id, source) WHERE source <> 'PLAYER'");
             sql.execute(
                 """
+                    CREATE TABLE crafting_resources (
+                        id INTEGER PRIMARY KEY,
+                        job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer') REFERENCES crafting_jobs(id) ON DELETE CASCADE,
+                        resource_id INTEGER NOT NULL CHECK (typeof(resource_id) = 'integer') REFERENCES history_resources(id),
+                        ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647),
+                        quantity INTEGER NOT NULL CHECK (typeof(quantity) = 'integer' AND quantity >= 0),
+                        time_spent INTEGER NOT NULL CHECK (typeof(time_spent) = 'integer'),
+                        UNIQUE (job_id, ordinal),
+                        UNIQUE (job_id, id)
+                    )
+                    """);
+            sql.execute(
+                """
+                    CREATE TABLE crafting_products (
+                        job_id INTEGER PRIMARY KEY,
+                        crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer'),
+                        FOREIGN KEY (job_id, crafting_resource_id) REFERENCES crafting_resources(job_id, id) ON DELETE CASCADE
+                    )
+                    """);
+            sql.execute(
+                """
                     CREATE TABLE crafting_providers (
                         id INTEGER PRIMARY KEY,
                         job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer') REFERENCES crafting_jobs(id) ON DELETE CASCADE,
@@ -308,13 +331,31 @@ final class WorldSchema {
                     """);
             sql.execute(
                 """
+                    CREATE TABLE crafting_resource_providers (
+                        job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer'),
+                        crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer'),
+                        provider_id INTEGER NOT NULL CHECK (typeof(provider_id) = 'integer'),
+                        PRIMARY KEY (crafting_resource_id, provider_id),
+                        FOREIGN KEY (job_id, crafting_resource_id) REFERENCES crafting_resources(job_id, id) ON DELETE CASCADE,
+                        FOREIGN KEY (job_id, provider_id) REFERENCES crafting_providers(job_id, id) ON DELETE CASCADE
+                    )
+                    """);
+            sql.execute(
+                """
+                    CREATE TABLE crafting_resource_intervals (
+                        crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer') REFERENCES crafting_resources(id) ON DELETE CASCADE,
+                        ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647), started INTEGER NOT NULL CHECK (typeof(started) = 'integer'), ended INTEGER NOT NULL CHECK (typeof(ended) = 'integer'),
+                        PRIMARY KEY (crafting_resource_id, ordinal)
+                    )
+                    """);
+            sql.execute(
+                """
                     CREATE TABLE crafting_provider_intervals (
                         provider_id INTEGER NOT NULL CHECK (typeof(provider_id) = 'integer') REFERENCES crafting_providers(id) ON DELETE CASCADE,
                         ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647), started INTEGER NOT NULL CHECK (typeof(started) = 'integer'), ended INTEGER NOT NULL CHECK (typeof(ended) = 'integer'),
                         PRIMARY KEY (provider_id, ordinal)
                     )
                     """);
-            AddonTypesMigration.addHistoryColumns(sql);
             sql.execute("CREATE INDEX grid_controllers_grid ON grid_controllers(grid_id)");
             sql.execute("CREATE INDEX history_stock_resource ON history_stock(resource_id, measurement_id, id)");
             sql.execute("CREATE INDEX history_flow_resource ON history_flow(resource_id, measurement_id, id)");
@@ -323,57 +364,11 @@ final class WorldSchema {
             sql.execute("CREATE INDEX resource_pins_home_group ON resource_pins(home_group_key)");
             sql.execute("CREATE INDEX standing_orders_grid ON standing_orders(grid_id, ordinal)");
             sql.execute("CREATE INDEX standing_order_resources_resource ON standing_order_resources(resource_id)");
-            createCraftingResources(sql);
-            indexCraftingResources(sql);
+            sql.execute("CREATE INDEX crafting_resources_resource ON crafting_resources(resource_id)");
+            sql.execute(
+                "CREATE INDEX crafting_resource_providers_resource ON crafting_resource_providers(job_id, crafting_resource_id)");
+            sql.execute(
+                "CREATE INDEX crafting_resource_providers_provider ON crafting_resource_providers(job_id, provider_id)");
         }
-    }
-
-    static void createCraftingResources(@NotNull Statement sql) throws SQLException {
-        sql.execute(
-            """
-                CREATE TABLE crafting_resources (
-                    id INTEGER PRIMARY KEY,
-                    job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer') REFERENCES crafting_jobs(id) ON DELETE CASCADE,
-                    resource_id INTEGER NOT NULL CHECK (typeof(resource_id) = 'integer') REFERENCES history_resources(id),
-                    ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647),
-                    quantity INTEGER NOT NULL CHECK (typeof(quantity) = 'integer' AND quantity >= 0),
-                    time_spent INTEGER NOT NULL CHECK (typeof(time_spent) = 'integer'),
-                    UNIQUE (job_id, ordinal),
-                    UNIQUE (job_id, id)
-                )
-                """);
-        sql.execute("""
-            CREATE TABLE crafting_products (
-                job_id INTEGER PRIMARY KEY,
-                crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer'),
-                FOREIGN KEY (job_id, crafting_resource_id) REFERENCES crafting_resources(job_id, id) ON DELETE CASCADE
-            )
-            """);
-        sql.execute("""
-            CREATE TABLE crafting_resource_providers (
-                job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer'),
-                crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer'),
-                provider_id INTEGER NOT NULL CHECK (typeof(provider_id) = 'integer'),
-                PRIMARY KEY (crafting_resource_id, provider_id),
-                FOREIGN KEY (job_id, crafting_resource_id) REFERENCES crafting_resources(job_id, id) ON DELETE CASCADE,
-                FOREIGN KEY (job_id, provider_id) REFERENCES crafting_providers(job_id, id) ON DELETE CASCADE
-            )
-            """);
-        sql.execute(
-            """
-                CREATE TABLE crafting_resource_intervals (
-                    crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer') REFERENCES crafting_resources(id) ON DELETE CASCADE,
-                    ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647), started INTEGER NOT NULL CHECK (typeof(started) = 'integer'), ended INTEGER NOT NULL CHECK (typeof(ended) = 'integer'),
-                    PRIMARY KEY (crafting_resource_id, ordinal)
-                )
-                """);
-    }
-
-    static void indexCraftingResources(@NotNull Statement sql) throws SQLException {
-        sql.execute("CREATE INDEX crafting_resources_resource ON crafting_resources(resource_id)");
-        sql.execute(
-            "CREATE INDEX crafting_resource_providers_resource ON crafting_resource_providers(job_id, crafting_resource_id)");
-        sql.execute(
-            "CREATE INDEX crafting_resource_providers_provider ON crafting_resource_providers(job_id, provider_id)");
     }
 }
