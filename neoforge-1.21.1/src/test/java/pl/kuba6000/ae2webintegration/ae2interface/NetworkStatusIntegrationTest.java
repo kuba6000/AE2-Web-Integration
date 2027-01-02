@@ -3,9 +3,11 @@ package pl.kuba6000.ae2webintegration.ae2interface;
 import static appeng.menu.me.networktool.NetworkStatus.fromGrid;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,9 +16,14 @@ import static org.mockito.Mockito.withSettings;
 import java.util.Collections;
 import java.util.List;
 
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.energy.IEnergyService;
@@ -51,7 +58,17 @@ class NetworkStatusIntegrationTest {
         when(grid.getMachineNodes(Object.class)).thenReturn(nodes);
 
         appeng.menu.me.networktool.NetworkStatus tool = fromGrid(grid);
-        NetworkStatus status = web.web$getNetworkStatus();
+        MinecraftServer server = mock(MinecraftServer.class);
+        when(server.registryAccess()).thenReturn(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+        NetworkStatus status;
+        NetworkStatus unlimited;
+        try (MockedStatic<ServerLifecycleHooks> lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer)
+                .thenReturn(server);
+            status = web.web$getNetworkStatus();
+            when(pathing.getChannelMode()).thenReturn(ChannelMode.INFINITE);
+            unlimited = web.web$getNetworkStatus();
+        }
         assertEquals(4, status.nodeCount());
         assertEquals(tool.getStoredPower(), status.storedEnergy());
         assertEquals(tool.getMaxStoredPower(), status.maxEnergy());
@@ -73,12 +90,13 @@ class NetworkStatusIntegrationTest {
                 "hopper",
                 actual.resource()
                     .registryPath());
+            assertNotNull(
+                actual.resource()
+                    .itemKey());
             assertEquals(group.getCount(), actual.count());
             assertEquals(group.getIdlePowerUsage(), actual.idlePower());
         }
 
-        when(pathing.getChannelMode()).thenReturn(ChannelMode.INFINITE);
-        NetworkStatus unlimited = web.web$getNetworkStatus();
         assertFalse(unlimited.channelsEnabled());
         assertNull(unlimited.channelsUsed());
         assertEquals(
