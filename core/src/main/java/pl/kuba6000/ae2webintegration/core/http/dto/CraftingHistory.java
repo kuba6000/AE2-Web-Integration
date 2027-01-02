@@ -54,9 +54,17 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
     /** Saved output. A legacy crafting record can lack a stable key. */
     public static final class HistoricalStack extends ResourceMetadata {
 
-        /** Stable resource key, or null in older history. */
+        /**
+         * Stable resource key, or null in older history.
+         *
+         * @example AAAAAAAAAAAAAAAAAAAAAA
+         */
         public final @Nullable StableKey itemKey;
-        /** Number of resource units. */
+        /**
+         * Number of resource units.
+         *
+         * @example 64
+         */
         public final long quantity;
 
         public HistoricalStack(@NotNull ResourceSnapshot snapshot, @Nullable IconMappings mappings) {
@@ -71,7 +79,11 @@ public record CraftingHistory(@NotNull HistoricalStack finalOutput, long timeSta
     @SuppressWarnings("unused") // Gson reads the fields reflectively.
     public static final class ResourceTiming extends ResourceMetadata {
 
-        /** Stable resource key, or null in older history. */
+        /**
+         * Stable resource key, or null in older history.
+         *
+         * @example AAAAAAAAAAAAAAAAAAAAAA
+         */
         public final @Nullable StableKey itemKey;
 
         /**

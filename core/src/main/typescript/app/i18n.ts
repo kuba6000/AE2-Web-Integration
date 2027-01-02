@@ -537,7 +537,7 @@ const translations: Dictionaries = {
         treeError: 'Could not load dependencies',
         treePreparing: 'Preparing dependencies…',
         treeTooLarge: 'This dependency tree is too large to display. The resource plan remains available.',
-        treePartial: 'This capture is partial. Some dependencies were omitted by server limits.',
+        treePartial: 'This tree is incomplete. Server limits or missing resource identifiers can hide dependencies.',
         treeSimulation: 'This is a simulated plan with missing resources.',
         treeOrderedApproximation:
             'Storage is allocated to branches in demand order for this visualization; this does not imply execution order.',
@@ -1202,7 +1202,8 @@ const translations: Dictionaries = {
         treeError: 'Nie udało się pobrać zależności',
         treePreparing: 'Przygotowywanie zależności…',
         treeTooLarge: 'To drzewo zależności jest zbyt duże do wyświetlenia. Plan zasobów pozostaje dostępny.',
-        treePartial: 'To niepełny zapis. Limity serwera pominęły część zależności.',
+        treePartial:
+            'Drzewo jest niepełne. Niektóre zależności mogą być niewidoczne z powodu limitów serwera lub braku identyfikatorów zasobów.',
         treeSimulation: 'To symulowany plan z brakującymi zasobami.',
         treeOrderedApproximation:
             'Zapas przypisano kolejno do gałęzi na potrzeby wizualizacji planu; nie oznacza to kolejności wykonania.',

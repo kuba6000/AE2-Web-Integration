@@ -52,7 +52,7 @@ final class CaptureBudget {
     }
 
     /** Invokes the native description supplier only after entry admission; rejection returns -1. */
-    int addResource(@NotNull Supplier<ResourceDescriptor> descriptor) {
+    int addResource(@NotNull Supplier<@Nullable ResourceDescriptor> descriptor) {
         if (!admit()) return -1;
         ResourceDescriptor value = descriptor.get();
         if (value == null || value.itemKey() == null) {

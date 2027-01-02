@@ -115,10 +115,10 @@ test('the list shows every order with its target, a readable status and why it h
     assert.equal(await row('Busy order').getByRole('checkbox').isChecked(), true);
 });
 
-test('a missing ingredient has its own atlas icon even without a catalogue key', async (t) => {
+test('a missing ingredient has its own atlas icon even when absent from the catalogue', async (t) => {
     const { page, options, base } = await fixture(t, '', {}, { mockClock: false });
     await atlasFixture(page, options);
-    const missing = { resource: null, displayName: 'Redstone', amount: 12, icon: { page: 0, x: 64, y: 0 } };
+    const missing = { resource: 'redstone', displayName: 'Redstone', amount: 12, icon: { page: 0, x: 64, y: 0 } };
     options.standingOrders.resources = { iron: { ...iron, icon: { page: 0, x: 0, y: 0 } } };
     options.standingOrders.orders = [
         listed('a', {}, runtime('BLOCKED_MISSING', { reason: 'MISSING_INGREDIENTS', missing: [missing] }))
@@ -553,7 +553,9 @@ test('the phone layout keeps the list and the editor inside the screen width', a
                 { name: 'A very long standing order name that has to wrap instead of overflowing the screen' },
                 runtime('BLOCKED_MISSING', {
                     reason: 'MISSING_INGREDIENTS',
-                    missing: [{ resource: null, displayName: 'A rather long ingredient name', amount: 123456789 }]
+                    missing: [
+                        { resource: 'ingredient', displayName: 'A rather long ingredient name', amount: 123456789 }
+                    ]
                 })
             )
         ],

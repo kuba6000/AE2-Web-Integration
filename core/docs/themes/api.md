@@ -134,7 +134,8 @@ stock sampling interval, which is how often orders are checked. Status values ar
 `StandingOrderStatusName`. `status.reason` is a `StandingOrderReason` code explaining the status where the
 status alone does not, with its parameters in `status.resource` and `status.path`; `status.submitError` is
 the crafting system's own message, which is not translated, and `status.missing` lists up to five missing
-ingredients by display name. The common translation key `standingOrderStatusReason_<reason>` describes
+ingredients. Each ingredient carries its exact key in `resource`, plus `displayName`, `amount` and an
+optional `icon`, even when absent from the catalogue. The common translation key `standingOrderStatusReason_<reason>` describes
 each known code, with the values `resource` (a display name) and `option` (a crafting option name). Status is refreshed with the other views, so it follows the automatic updates preference.
 
 While an editor is open, `state.standingOrders.editor` holds the draft, its field `errors` (message

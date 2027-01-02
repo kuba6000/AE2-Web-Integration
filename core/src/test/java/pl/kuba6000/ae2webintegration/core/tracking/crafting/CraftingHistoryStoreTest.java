@@ -29,6 +29,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import com.google.gson.JsonObject;
+
 import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
@@ -37,6 +39,7 @@ import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.config.ConfigSettings;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.grid.GridSettingsData;
+import pl.kuba6000.ae2webintegration.core.http.dto.CraftingHistory;
 import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.persistence.WorldDatabase;
@@ -46,6 +49,7 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.SqliteStorageHistoryStore;
 import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageHistoryPoint;
+import pl.kuba6000.ae2webintegration.core.utils.GSONUtils;
 
 @Tag(SQLITE)
 class CraftingHistoryStoreTest {
@@ -54,20 +58,20 @@ class CraftingHistoryStoreTest {
     Path directory;
 
     @Test
-    void legacyProductRemainsReadableButCannotBeAppendedAgain() throws Exception {
+    void legacyProductAndTimingRemainReadableButCannotBeAppendedAgain() throws Exception {
         StableKey grid = StableKey.random();
         long job;
         try (WorldDatabase database = database()) {
             register(database, grid);
-            job = new SqliteCraftingHistoryStore(database).append(grid, simpleJob(System.currentTimeMillis(), 1));
+            job = new SqliteCraftingHistoryStore(database).append(grid, timedJob());
             database.write(db -> {
                 try (Statement sql = db.createStatement()) {
-                    sql.executeUpdate(
-                        "UPDATE crafting_resources SET resource_id = NULL WHERE id IN (SELECT crafting_resource_id FROM crafting_products)");
+                    sql.executeUpdate("UPDATE crafting_resources SET resource_id = NULL");
                     sql.executeUpdate("""
                         INSERT INTO crafting_resource_descriptions
                             (crafting_resource_id, components, damage, display_name, resource_type)
-                        SELECT crafting_resource_id, 0, 0, 'Legacy product', 'OTHER' FROM crafting_products
+                        SELECT id, 0, 0, CASE ordinal WHEN 0 THEN 'Legacy product' ELSE 'Legacy input' END, 'OTHER'
+                        FROM crafting_resources
                         """);
                 }
                 return null;
@@ -81,12 +85,52 @@ class CraftingHistoryStoreTest {
                 .description();
             assertNull(product.itemKey());
             assertEquals("Legacy product", product.displayName());
+            CompletedCrafting.Resource timing = legacy.resources()
+                .get(0);
+            assertNull(
+                timing.snapshot()
+                    .description()
+                    .itemKey());
+            assertEquals(10, timing.timeSpentOn());
             assertThrows(RejectedCraftingException.class, () -> store.append(grid, legacy));
+
+            List<SqliteCraftingHistoryStore.Summary> entries = store.list(grid, null, 100)
+                .entries();
+            assertEquals(1, entries.size());
             assertEquals(
-                1,
-                store.list(grid, null, 100)
-                    .entries()
-                    .size());
+                job,
+                entries.get(0)
+                    .id());
+            ResourceSnapshot listed = entries.get(0)
+                .finalOutput();
+            assertEquals(legacy.finalOutput(), listed);
+            JsonObject summary = GSONUtils.GSON.toJsonTree(new CraftingHistory.HistoricalStack(listed, null))
+                .getAsJsonObject();
+            assertTrue(
+                summary.get("itemKey")
+                    .isJsonNull());
+            assertEquals(
+                "Legacy product",
+                summary.get("displayName")
+                    .getAsString());
+
+            JsonObject detail = GSONUtils.GSON.toJsonTree(CraftingHistory.capture(legacy, null))
+                .getAsJsonObject();
+            assertEquals(summary, detail.getAsJsonObject("finalOutput"));
+            JsonObject measured = detail.getAsJsonArray("items")
+                .get(0)
+                .getAsJsonObject();
+            assertTrue(
+                measured.get("itemKey")
+                    .isJsonNull());
+            assertEquals(
+                "Legacy input",
+                measured.get("displayName")
+                    .getAsString());
+            assertEquals(
+                10,
+                measured.get("timeSpentOn")
+                    .getAsLong());
         }
     }
 
@@ -388,21 +432,7 @@ class CraftingHistoryStoreTest {
     @Test
     void persistedOrderingPositionsAndResourceQuantitiesCannotBeNegative() throws Exception {
         StableKey grid = StableKey.random();
-        long now = System.currentTimeMillis();
-        CompletedCrafting base = simpleJob(now, 1);
-        CompletedCrafting job = new CompletedCrafting(
-            base.finalOutput(),
-            base.timeStarted(),
-            base.timeDone(),
-            false,
-            Collections.singletonList(
-                new CompletedCrafting.Resource(
-                    base.finalOutput(),
-                    10,
-                    Collections.singletonList(new CompletedCrafting.Interval(now - 10, now)),
-                    Collections.singletonList("Machines"))),
-            base.providers(),
-            Collections.emptyList());
+        CompletedCrafting job = timedJob();
         try (WorldDatabase database = database()) {
             register(database, grid);
             SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
@@ -1121,6 +1151,24 @@ class CraftingHistoryStoreTest {
                     .size());
             service.close();
         }
+    }
+
+    private CompletedCrafting timedJob() {
+        long now = System.currentTimeMillis();
+        CompletedCrafting base = simpleJob(now, 1);
+        return new CompletedCrafting(
+            base.finalOutput(),
+            base.timeStarted(),
+            base.timeDone(),
+            false,
+            Collections.singletonList(
+                new CompletedCrafting.Resource(
+                    base.finalOutput(),
+                    10,
+                    Collections.singletonList(new CompletedCrafting.Interval(now - 10, now)),
+                    Collections.singletonList("Machines"))),
+            base.providers(),
+            Collections.emptyList());
     }
 
     private CompletedCrafting simpleJob(long now, int x) {

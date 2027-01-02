@@ -406,9 +406,9 @@ export type StandingOrderReason =
     | 'NO_IDLE_PLAYER_CPU'
     | 'SELECTED_CPU_UNAVAILABLE'
     | 'CALCULATION_SLOTS_FULL';
-/** An ingredient a blocked calculation lacked; `resource` is null when the server cannot name it. */
+/** A blocked calculation's missing ingredient, identified by its exact resource key. */
 export type StandingOrderMissingIngredient = {
-    resource: string | null;
+    resource: string;
     displayName: string;
     amount: number;
     icon?: IconReference | null;

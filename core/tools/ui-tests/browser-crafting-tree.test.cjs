@@ -120,6 +120,16 @@ async function openRecipe(page) {
     await card(page, 'Plate').first().waitFor();
 }
 
+test('a partial tree explains that a resource may lack an identifier', async (t) => {
+    const page = await openTree(t, undefined, (url) => {
+        const result = tree(url);
+        result.data.partial = true;
+        return result;
+    });
+    await card(page, 'Machine').first().waitFor();
+    assert.match(await page.locator('.tree-message').innerText(), /server limits.*resource identifiers/i);
+});
+
 test('tree cards show resource icons, recipe craft counts and ingredient children without duplicate outputs', async (t) => {
     const page = await openTree(t);
     await openRecipe(page);

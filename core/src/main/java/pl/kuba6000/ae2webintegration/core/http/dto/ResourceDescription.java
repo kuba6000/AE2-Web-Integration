@@ -24,7 +24,7 @@ public class ResourceDescription extends ResourceMetadata {
         @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
         @Nullable AddonType addonType, @NotNull StableKey itemKey, @Nullable IconMappings.Reference icon) {
         super(registryNamespace, registryPath, displayName, componentCount, damage, resourceType, addonType, icon);
-        this.itemKey = java.util.Objects.requireNonNull(itemKey);
+        this.itemKey = itemKey;
     }
 
     public ResourceDescription(@NotNull ResourceDescriptor descriptor, @Nullable IconMappings mappings) {

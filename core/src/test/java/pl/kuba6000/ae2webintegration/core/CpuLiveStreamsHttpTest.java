@@ -649,9 +649,13 @@ class CpuLiveStreamsHttpTest extends GridTestScope {
         cpu.set(iron, 4, 0, 0)
             .set(exotic, 7, 0, 0);
         try (Connection stream = open(view(cpu), cpu)) {
-            cpu.set(exotic, 8, 0, 0);
-            coordinator.dirty(cpu, exotic);
-            tick(100);
+            int reads = cpu.bulkReads;
+            for (int tick = 0; tick < 10; tick++) {
+                cpu.set(exotic, 8 + tick, 0, 0);
+                coordinator.dirty(cpu, exotic);
+                tick(100);
+                assertEquals(reads, cpu.bulkReads, "Unsupported changes must not enumerate CPU resources");
+            }
             cpu.set(iron, 3, 0, 0);
             coordinator.dirty(cpu, iron);
             tick(100);
