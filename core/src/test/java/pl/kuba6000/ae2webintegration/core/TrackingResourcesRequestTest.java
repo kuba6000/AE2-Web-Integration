@@ -190,7 +190,8 @@ class TrackingResourcesRequestTest extends GridTestScope {
     @Test
     void explorerSortsAndEmptyDeviceTotalsRespectResourceUnits() {
         try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
-            StableKey grid = GRID_IDENTITIES.getKey(TestGridFixtures.grid(41, 42));
+            TestGridFixtures.TestGrid liveGrid = TestGridFixtures.grid(41, 42);
+            StableKey grid = GRID_IDENTITIES.getKey(liveGrid);
             WebPrincipal user = TestGridFixtures.principal(42);
             assertNotNull(grid);
             JsonObject all = devices(user, grid, "").getAsJsonObject("unattributed");
@@ -234,6 +235,8 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "OK",
                 request(user, grid, "&sort=OPERATIONS").get("status")
                     .getAsString());
+            // The registry holds only weak references. Keep the fixture online through the last request.
+            assertSame(liveGrid, GRID_IDENTITIES.getGrid(grid));
         }
     }
 
