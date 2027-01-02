@@ -204,7 +204,7 @@ public final class GetItems extends LiveSnapshotRequest {
             int previousSize = visible.size();
             ResourceDescriptor description = listing.describe(key);
             if (description == null) return;
-            StableKey item = description.itemKey();
+            StableKey item = description.requireItemKey();
             boolean craftable = crafting.web$isCurrentlyCraftable(key);
             if (amount == 0 && !craftable) {
                 // A duplicate empty stack must not hide a row already included in the response.

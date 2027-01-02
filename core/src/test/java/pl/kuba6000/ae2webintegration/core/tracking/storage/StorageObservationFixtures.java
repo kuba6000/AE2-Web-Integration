@@ -35,10 +35,10 @@ public final class StorageObservationFixtures {
         for (Row row : resources) {
             ResourceDescriptor description = row.resource()
                 .description();
-            descriptions.put(description.itemKey(), description);
+            descriptions.put(description.requireItemKey(), description);
             rows.add(
                 new StorageObservation.Row(
-                    description.itemKey(),
+                    description.requireItemKey(),
                     row.resource()
                         .quantity(),
                     row.craftable()));
@@ -46,10 +46,10 @@ public final class StorageObservationFixtures {
         for (Flow flow : transfers) {
             ResourceDescriptor description = flow.resource()
                 .description();
-            descriptions.put(description.itemKey(), description);
+            descriptions.put(description.requireItemKey(), description);
             flows.add(
                 new StorageObservation.Flow(
-                    description.itemKey(),
+                    description.requireItemKey(),
                     flow.input(),
                     flow.output(),
                     flow.input() > 0 ? 1 : 0,

@@ -29,6 +29,6 @@ public class ResourceDescription extends ResourceMetadata {
 
     public ResourceDescription(@NotNull ResourceDescriptor descriptor, @Nullable IconMappings mappings) {
         super(descriptor, mappings);
-        itemKey = java.util.Objects.requireNonNull(descriptor.itemKey());
+        itemKey = descriptor.requireItemKey();
     }
 }

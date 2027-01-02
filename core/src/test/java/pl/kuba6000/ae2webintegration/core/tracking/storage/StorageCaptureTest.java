@@ -1218,9 +1218,19 @@ class StorageCaptureTest {
             new Class<?>[] { IAECraftingGrid.class },
             (proxy, method, args) -> {
                 if (method.getName()
-                    .equals("web$isCurrentlyCraftable")) return craftables.contains(args[0]);
-                craftableReads.incrementAndGet();
-                return new HashSet<>(craftables);
+                    .equals("web$isCurrentlyCraftable")) return craftables.contains((IAEKey) args[0]);
+                if (method.getName()
+                    .equals("web$getCraftables")) {
+                    craftableReads.incrementAndGet();
+                    return new HashSet<>(craftables);
+                }
+                if (method.getName()
+                    .equals("hashCode")) return System.identityHashCode(proxy);
+                if (method.getName()
+                    .equals("equals")) return proxy == args[0];
+                if (method.getName()
+                    .equals("toString")) return "Test crafting grid";
+                throw new AssertionError(method);
             });
         return (IAEGrid) Proxy.newProxyInstance(
             IAEGrid.class.getClassLoader(),

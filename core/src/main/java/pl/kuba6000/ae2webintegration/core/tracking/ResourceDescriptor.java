@@ -31,6 +31,11 @@ public record ResourceDescriptor(@Nullable String registryNamespace, @Nullable S
             null);
     }
 
+    /** Live consumers and new writes require an exact identity. Historical readers use itemKey(). */
+    public @NotNull StableKey requireItemKey() {
+        return java.util.Objects.requireNonNull(itemKey, "Missing resource identity");
+    }
+
     /** Read only on the native server thread. Only historical descriptions may lack an exact key. */
     public static @NotNull ResourceDescriptor capture(@NotNull IAEKey key, @NotNull StableKey itemKey,
         @Nullable StableKey baseKey) {

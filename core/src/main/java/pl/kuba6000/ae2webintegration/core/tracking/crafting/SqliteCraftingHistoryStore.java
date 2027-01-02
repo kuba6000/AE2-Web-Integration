@@ -201,7 +201,7 @@ public final class SqliteCraftingHistoryStore {
 
     private static void describe(Map<StableKey, ResourceDescriptor> descriptions, ResourceSnapshot resource) {
         ResourceDescriptor description = resource.description();
-        descriptions.put(description.itemKey(), description);
+        descriptions.put(description.requireItemKey(), description);
     }
 
     private static long generatedId(PreparedStatement insert) throws SQLException {
@@ -222,7 +222,7 @@ public final class SqliteCraftingHistoryStore {
             insert.setLong(1, job);
             insert.setString(
                 2,
-                description.itemKey()
+                description.requireItemKey()
                     .toString());
             insert.setInt(3, ordinal);
             insert.setLong(4, snapshot.quantity());

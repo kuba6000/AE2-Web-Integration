@@ -126,13 +126,13 @@ public final class CpuReader {
                 listing.exclude(row.itemKey());
                 return true;
             });
-            if (finalOutput != null && AE2Controller.itemIdentities.isAmbiguous(
-                finalOutput.description()
-                    .itemKey())) {
-                listing.exclude(
-                    finalOutput.description()
-                        .itemKey());
-                finalOutput = null;
+            if (finalOutput != null) {
+                StableKey outputKey = finalOutput.description()
+                    .requireItemKey();
+                if (AE2Controller.itemIdentities.isAmbiguous(outputKey)) {
+                    listing.exclude(outputKey);
+                    finalOutput = null;
+                }
             }
         }
         CpuObservation.Header header = header(cpu, busy, finalOutput, tracking);
