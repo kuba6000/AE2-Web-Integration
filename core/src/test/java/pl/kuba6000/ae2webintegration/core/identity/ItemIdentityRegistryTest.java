@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
@@ -22,6 +25,52 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 @SuppressWarnings({ "UnstableApiUsage", "PMD.AvoidMagicNumbers" })
 class ItemIdentityRegistryTest {
+
+    @Test
+    void unsupportedWarningsAreBoundedAndResetWithTheWorld() {
+        AtomicLong clock = new AtomicLong();
+        List<String> warnings = new ArrayList<>();
+        ItemIdentityRegistry registry = new ItemIdentityRegistry(clock::get, warnings::add);
+        Resource unsupported = new Resource("unsupported", false) {
+
+            @Override
+            public boolean web$supportsStableIdentity() {
+                return false;
+            }
+        };
+        assertNull(registry.describe(unsupported));
+        assertEquals(1, warnings.size());
+        assertEquals(
+            unsupported.getClass()
+                .getName(),
+            warnings.get(0));
+        clock.set(SECONDS.toNanos(60) - 1);
+        assertNull(registry.describe(unsupported));
+        assertEquals(1, warnings.size());
+        clock.incrementAndGet();
+        assertNull(registry.describe(unsupported));
+        assertEquals(2, warnings.size());
+        registry.clear();
+        assertNull(registry.describe(unsupported));
+        assertEquals(3, warnings.size());
+    }
+
+    @Test
+    void invalidWriterArgumentsDoNotConsumeUnsupportedWarnings() {
+        ItemIdentityRegistry registry = new ItemIdentityRegistry(() -> 0L, type -> fail(type));
+        Resource broken = new Resource("broken", false) {
+
+            @Override
+            public @NotNull IAEKey web$copyIdentity() {
+                throw new IllegalArgumentException("Invalid writer argument");
+            }
+        };
+        assertThrows(IllegalArgumentException.class, () -> registry.describe(broken));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> registry.beginListing(grid())
+                .describe(broken));
+    }
 
     @Test
     void equalVariantsAcrossGridsEncodeOnlyTheNormalizedCopyOnce() {

@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -25,15 +27,30 @@ public final class ItemIdentityRegistry {
 
     private static final Logger LOG = LogManager.getLogger("ae2webintegration");
     private static final long WARNING_INTERVAL = TimeUnit.MINUTES.toNanos(1);
-    private long nextWarning = System.nanoTime();
+    private final LongSupplier clock;
+    private final Consumer<String> warning;
+    private long nextWarning;
+
+    public ItemIdentityRegistry() {
+        this(
+            System::nanoTime,
+            type -> LOG.warn(
+                "Skipping resource without a safe stable identity ({}). Further warnings suppressed for one minute.",
+                type));
+    }
+
+    ItemIdentityRegistry(LongSupplier clock, Consumer<String> warning) {
+        this.clock = clock;
+        this.warning = warning;
+        nextWarning = clock.getAsLong();
+    }
 
     /** One warning per registry per minute, without retaining native data or formatting arbitrary addon payloads. */
     public void reportUnsupported(@NotNull IAEKey resource) {
-        long now = System.nanoTime();
+        long now = clock.getAsLong();
         if (now - nextWarning < 0) return;
         nextWarning = now + WARNING_INTERVAL;
-        LOG.warn(
-            "Skipping resource without a safe stable identity ({}). Further warnings suppressed for one minute.",
+        warning.accept(
             resource.getClass()
                 .getName());
     }
@@ -79,7 +96,7 @@ public final class ItemIdentityRegistry {
 
     /** Resolve the optional base variant once per retained identity, including absence or normalization failure. */
     public @Nullable StableKey resolveBaseKey(@NotNull StableKey key) {
-        if (ambiguous.contains(key)) throw new Ambiguous();
+        if (ambiguous.contains(key)) throw new Ambiguous(key);
         Entry entry = entries.getIfPresent(key);
         if (entry == null) return null;
         return resolveBaseKey(entry);
@@ -110,7 +127,7 @@ public final class ItemIdentityRegistry {
 
     /** Detached metadata shared by retained consumers, including the optional base variant. */
     public @Nullable ResourceDescriptor describe(@NotNull StableKey key) {
-        if (ambiguous.contains(key)) throw new Ambiguous();
+        if (ambiguous.contains(key)) throw new Ambiguous(key);
         Entry entry = entries.getIfPresent(key);
         if (entry == null) return null;
         return describe(entry, entry.identity);
@@ -121,9 +138,8 @@ public final class ItemIdentityRegistry {
         Entry entry;
         try {
             entry = findOrCreate(resource);
-        } catch (RuntimeException unavailable) {
-            reportUnsupported(resource);
-            entry = null;
+        } catch (Ambiguous | UnsupportedOperationException unavailable) {
+            return null;
         }
         return entry == null ? null : describe(entry, entry.identity);
     }
@@ -140,13 +156,18 @@ public final class ItemIdentityRegistry {
         return !ambiguous.isEmpty();
     }
 
+    /** Monotonic for one world, so captures can avoid repeat sweeps at capacity. */
+    public int ambiguityCount() {
+        return ambiguous.size();
+    }
+
     /** True when different native identities have collided on this key. */
     public boolean isAmbiguous(@NotNull StableKey key) {
         return ambiguous.contains(key);
     }
 
     public @Nullable IAEKey resolve(@NotNull StableKey key) {
-        if (ambiguous.contains(key)) throw new Ambiguous();
+        if (ambiguous.contains(key)) throw new Ambiguous(key);
         Entry entry = entries.getIfPresent(key);
         return entry == null ? null : entry.identity;
     }
@@ -156,7 +177,7 @@ public final class ItemIdentityRegistry {
         entries.invalidateAll();
         reverse.invalidateAll();
         ambiguous.clear();
-        nextWarning = System.nanoTime();
+        nextWarning = clock.getAsLong();
     }
 
     /** Probe the reverse cache without copying or retaining new entries at the storage capacity limit. */
@@ -169,7 +190,7 @@ public final class ItemIdentityRegistry {
         Entry entry;
         try {
             entry = identify(resource);
-        } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+        } catch (UnsupportedOperationException invalid) {
             reportUnsupported(resource);
             throw invalid;
         }
@@ -180,7 +201,7 @@ public final class ItemIdentityRegistry {
     private @Nullable Entry identify(@NotNull IAEKey resource) {
         Entry remembered = reverse.getIfPresent(resource);
         if (remembered != null) {
-            if (ambiguous.contains(remembered.key)) throw new Ambiguous();
+            if (ambiguous.contains(remembered.key)) throw new Ambiguous(remembered.key);
             return remembered;
         }
         if (!resource.web$supportsStableIdentity()) return null;
@@ -188,14 +209,14 @@ public final class ItemIdentityRegistry {
         if (copy == null) return null;
         StableKey key = copy.web$getCopiedKey();
         if (key == null) return null;
-        if (ambiguous.contains(key)) throw new Ambiguous();
+        if (ambiguous.contains(key)) throw new Ambiguous(key);
         Entry existing = entries.getIfPresent(key);
         if (existing != null) {
             if (!existing.identity.equals(copy)) {
                 entries.invalidate(key);
                 reverse.invalidate(existing.identity);
                 ambiguous.add(key);
-                throw new Ambiguous();
+                throw new Ambiguous(key);
             }
             return existing;
         }
@@ -237,7 +258,7 @@ public final class ItemIdentityRegistry {
             Entry entry;
             try {
                 entry = findOrCreate(resource);
-            } catch (IllegalArgumentException | UnsupportedOperationException unavailable) {
+            } catch (Ambiguous | UnsupportedOperationException unavailable) {
                 entry = null;
             }
             if (entry == null) return null;
@@ -282,8 +303,15 @@ public final class ItemIdentityRegistry {
         @SuppressWarnings("MissingSerialAnnotation") // @Serial is unavailable on Java 8.
         private static final long serialVersionUID = 1L;
 
-        private Ambiguous() {
+        private final transient StableKey key;
+
+        public Ambiguous(@NotNull StableKey key) {
             super("Ambiguous resource identity");
+            this.key = key;
+        }
+
+        public @NotNull StableKey key() {
+            return key;
         }
     }
 

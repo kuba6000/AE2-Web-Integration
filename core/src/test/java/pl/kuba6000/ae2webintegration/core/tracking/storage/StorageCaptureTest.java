@@ -678,6 +678,100 @@ class StorageCaptureTest {
                 .itemKey());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 3 })
+    void collisionInOneListingDropsBothVariantsAndDoesNotTriggerRepeatedScans(int capacity) {
+        StableKey key = StableKey.random();
+        IAEKey first = resource(new AtomicInteger(), key);
+        IAEKey second = resource(new AtomicInteger(), key);
+        IAEKey healthy = resource(new AtomicInteger());
+        AtomicInteger stockReads = new AtomicInteger();
+        List<IAEGenericStack> stacks = Arrays.asList(stored(first), stored(second), stored(healthy));
+        IAEGrid grid = grid(Collections.emptyList(), stacks, stockReads, new AtomicInteger());
+        try (StorageCapture capture = new StorageCapture(grid, capacity)) {
+            StorageObservation initial = capture.observe(grid, 1, true);
+            assertFalse(initial.flowComplete());
+            assertEquals(
+                Collections.singleton(healthy.web$getKey()),
+                initial.descriptions()
+                    .keySet());
+            assertEquals(
+                1,
+                initial.rows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                initial.rows()
+                    .get(0)
+                    .itemKey());
+            assertFalse(capture.requiresReconciliation());
+
+            // Both variants are now known conflicts, even when the healthy entry fills the grid.
+            StorageObservation repeated = capture.observe(grid, 2, true);
+            assertEquals(initial.rows(), repeated.rows());
+            assertFalse(repeated.flowComplete());
+            int reads = stockReads.get();
+            capture.recordFlow(first, 9, 0);
+            capture.recordFlow(healthy, 4, 0);
+            StorageObservation update = capture.observe(grid, 3, false);
+            assertFalse(update.full());
+            assertFalse(update.flowComplete());
+            assertEquals(
+                1,
+                update.flows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                update.flows()
+                    .get(0)
+                    .itemKey());
+            assertTrue(
+                capture.observe(grid, 4, false)
+                    .flowComplete());
+            assertEquals(reads, stockReads.get());
+        }
+    }
+
+    private static IAEGenericStack stored(IAEKey key) {
+        return new IAEGenericStack() {
+
+            public @NotNull IAEKey web$what() {
+                return key;
+            }
+
+            public long web$amount() {
+                return 42;
+            }
+        };
+    }
+
+    @Test
+    void collisionInAnotherOwnerDoesNotBlockAHealthyTransferAtCapacity() {
+        StableKey key = StableKey.random();
+        IAEKey first = resource(new AtomicInteger(), key);
+        IAEKey second = resource(new AtomicInteger(), key);
+        IAEKey healthy = resource(new AtomicInteger());
+        IAEGrid grid = grid();
+        try (StorageCapture capture = new StorageCapture(grid, 1)) {
+            capture.recordFlow(first, 1, 0);
+            assertThrows(
+                ItemIdentityRegistry.Ambiguous.class,
+                () -> AE2Controller.itemIdentities.remember(grid, second));
+            capture.recordFlow(healthy, 2, 0);
+            StorageObservation observed = capture.flushFlow(1);
+            assertFalse(observed.flowComplete());
+            assertEquals(
+                1,
+                observed.flows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                observed.flows()
+                    .get(0)
+                    .itemKey());
+        }
+    }
+
     @ParameterizedTest(name = "inventory retention {0}")
     @ValueSource(booleans = { false, true })
     void ambiguousResourcesAreDiscardedWithoutFailingFlowOrTheListing(boolean retainFirst) {

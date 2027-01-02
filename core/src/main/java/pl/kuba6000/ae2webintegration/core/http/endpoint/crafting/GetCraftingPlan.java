@@ -260,8 +260,11 @@ public final class GetCraftingPlan extends ISyncedRequest {
                             itemKey,
                             icon));
                 }
-                if (AE2Controller.itemIdentities.hasAmbiguities())
-                    jobData.plan.removeIf(row -> AE2Controller.itemIdentities.isAmbiguous(row.itemKey));
+                if (AE2Controller.itemIdentities.hasAmbiguities()) jobData.plan.removeIf(row -> {
+                    if (!AE2Controller.itemIdentities.isAmbiguous(row.itemKey)) return false;
+                    identities.exclude(row.itemKey);
+                    return true;
+                });
                 identities.commit();
                 jobData.plan.sort((i1, i2) -> {
                     if (i1.missing > 0 && i2.missing > 0) return Long.compare(i2.missing, i1.missing);
