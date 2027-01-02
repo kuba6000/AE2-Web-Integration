@@ -233,7 +233,7 @@ export function createHeader(
             (state.route.view === 'cpus' && (state.cpus.reading || state.cpus.status === 'loading')) ||
             (craftingVisible && ['loading', 'calculating'].includes(state.crafting.status)) ||
             (state.route.view === 'history' && (state.history.reading || state.history.status === 'loading')) ||
-            (state.route.view === 'settings' && state.settings.status === 'loading') ||
+            (state.route.view === 'settings' && (state.settings.status === 'loading' || state.networkStatus.loading)) ||
             (state.route.view === 'standing-orders' && state.standingOrders.status === 'loading') ||
             (state.route.view === 'server-settings' && state.serverSettings.status === 'loading');
         const active =

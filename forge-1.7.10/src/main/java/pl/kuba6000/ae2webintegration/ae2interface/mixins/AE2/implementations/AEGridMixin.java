@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
@@ -22,23 +23,32 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.mojang.authlib.GameProfile;
 
+import appeng.api.config.PowerMultiplier;
+import appeng.api.networking.IGridBlock;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.IMachineSet;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.ISecurityProvider;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.networking.storage.IStorageGrid;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.util.IReadOnlyCollection;
+import appeng.core.AEConfig;
+import appeng.core.features.AEFeature;
 import appeng.me.Grid;
 import appeng.me.GridNode;
 import appeng.parts.reporting.AbstractPartTerminal;
 import appeng.util.Platform;
+import appeng.util.item.AEItemStack;
 import cpw.mods.fml.common.FMLCommonHandler;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPermissions;
 import pl.kuba6000.ae2webintegration.ae2interface.accessors.IGridPlayerSource;
+import pl.kuba6000.ae2webintegration.ae2interface.accessors.IPathingChannels;
 import pl.kuba6000.ae2webintegration.ae2interface.implementations.GridDiscovery;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.ChatCapturingFakePlayer;
 import pl.kuba6000.ae2webintegration.ae2interface.legacy.ChatCapturingPlayerSource;
@@ -47,7 +57,9 @@ import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.grid.GridAccessSource;
+import pl.kuba6000.ae2webintegration.core.grid.NetworkStatus;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
+import pl.kuba6000.ae2webintegration.core.interfaces.IAEKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
@@ -190,6 +202,40 @@ public abstract class AEGridMixin implements IAEGrid, IGridPermissions, IGridPla
     @Override
     public IAEPathingGrid web$getPathingGrid() {
         return ((Grid) (Object) this).getCache(IPathingGrid.class);
+    }
+
+    @Override
+    public @NotNull NetworkStatus web$getNetworkStatus() {
+        Grid grid = (Grid) (Object) this;
+        IReadOnlyCollection<IGridNode> nodes = grid.getNodes();
+        // Legacy size() sums machine-set sizes. Its iterator cannot advance on an empty machine map.
+        int nodeCount = nodes.size();
+        boolean channels = AEConfig.instance.isFeatureEnabled(AEFeature.Channels);
+        NetworkStatus.Builder builder = new NetworkStatus.Builder(nodeCount, channels);
+        if (nodeCount > 0) {
+            for (IGridNode node : nodes) {
+                if (!builder.visitNode()) break;
+                IGridBlock block = node.getGridBlock();
+                ItemStack stack = block.getMachineRepresentation();
+                if (stack == null || stack.getItem() == null) continue;
+                IAEItemStack machine = AEItemStack.create(stack);
+                builder.add(
+                    (IAEKey) machine,
+                    PowerMultiplier.CONFIG.multiply(block.getIdlePowerUsage()),
+                    channels ? !node.meetsChannelRequirements() : null);
+            }
+        }
+        IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
+        // The GTNH Network Tool hides finite store readings when an infinite provider is connected.
+        boolean infinite = energy.getHasInfiniteStore();
+        if (infinite) builder.infiniteEnergy();
+        // getStoredPower can walk every power provider, independently of the machine scan.
+        return builder.build(
+            !infinite && nodeCount <= NetworkStatus.MAX_NODES ? energy.getStoredPower() : null,
+            infinite ? null : energy.getMaxStoredPower(),
+            energy.getAvgPowerInjection(),
+            energy.getAvgPowerUsage(),
+            channels ? ((IPathingChannels) web$getPathingGrid()).web$getChannelsInUse() : null);
     }
 
     @Override

@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
 import pl.kuba6000.ae2webintegration.core.grid.GridAccessSource;
+import pl.kuba6000.ae2webintegration.core.grid.NetworkStatus;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEPathingGrid;
 import pl.kuba6000.ae2webintegration.core.interfaces.service.IAEStorageGrid;
@@ -36,5 +37,9 @@ public interface IAEGrid extends IIdentityHolder {
     IAEPathingGrid web$getPathingGrid();
 
     IAEStorageGrid web$getStorageGrid();
+
+    /** Server thread only, on demand for an authorized, online network. */
+    @NotNull
+    NetworkStatus web$getNetworkStatus();
 
 }

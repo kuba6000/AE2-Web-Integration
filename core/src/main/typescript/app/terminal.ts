@@ -29,6 +29,7 @@ import { createHistory } from './history.js';
 import { createResourceHistory, type ResourceHistoryState } from './resource-history.js';
 import { createLiveStream, type LiveStreamState } from './live-stream.js';
 import { createGridSettings } from './settings.js';
+import { createNetworkStatus, type NetworkStatusState } from './network-status.js';
 import { createNotifications } from './notifications.js';
 
 export type TerminalStreamState = LiveStreamState;
@@ -67,6 +68,7 @@ export type TerminalState = TerminalData & {
     resourceHistory: ResourceHistoryState;
     recent: RecentTracking | null;
     settings: SettingsState;
+    networkStatus: NetworkStatusState;
     serverSettings: ServerSettingsState;
     pins: PinsState;
     standingOrders: StandingOrdersState;
@@ -174,9 +176,13 @@ export function createTerminal(
         notifications.publish,
         capabilities.cpuSelectionMode === true
     );
+    const networkStatus = createNetworkStatus(api, notify);
+    let statusRequested = false;
     const settings = createGridSettings(
         api,
         () => {
+            if (settings.state.error === 'NO_PERMISSIONS' || settings.state.error === 'GRID_NOT_FOUND')
+                networkStatus.clear();
             notify();
             schedule();
         },
@@ -224,6 +230,7 @@ export function createTerminal(
         pins: pins.state,
         standingOrders: standingOrders.state,
         settings: settings.state,
+        networkStatus: networkStatus.state,
         serverSettings: serverSettings.state
     };
 
@@ -399,6 +406,7 @@ export function createTerminal(
                 (pack.available && (iconPackId !== pack.packId || staleMappings));
             state.iconPack = { available: pack.available, hasAnimations: pack.hasAnimations, status: 'ready' };
             iconPackId = pack.packId;
+            networkStatus.setIconPack(pack.available ? pack.packId : null);
             icons.enabled(iconsEnabled && pack.available);
             if (changed) {
                 if (reloadItemsForPack) state.itemIcons = null;
@@ -540,8 +548,17 @@ export function createTerminal(
         }
         if (state.gridStatus !== 'ready') return;
         const grid = state.grids.find((grid) => grid.key === state.route.gridKey);
-        if (!grid) settings.block('GRID_NOT_FOUND');
-        else return settings.refresh(grid.accessSources);
+        if (!grid) {
+            statusRequested = false;
+            settings.block('GRID_NOT_FOUND');
+        } else {
+            // Discovery polls refresh settings, but only navigation and explicit refresh request a scan.
+            if (statusRequested) {
+                statusRequested = false;
+                void networkStatus.load(grid.key, iconsEnabled && state.iconPack.available !== false);
+            }
+            return settings.refresh(grid.accessSources);
+        }
     }
     async function refresh({ reloadDetail = false, automatic = false } = {}): Promise<void> {
         if (disposed) return;
@@ -571,7 +588,10 @@ export function createTerminal(
                 await Promise.all([homeRefresh, refreshingGrids]);
                 return;
             }
-            if (!automatic && (['items', 'cpus', 'tracking'].includes(state.route.view) || editingOrder())) {
+            if (
+                !automatic &&
+                (['items', 'cpus', 'tracking', 'settings'].includes(state.route.view) || editingOrder())
+            ) {
                 if (!refreshingAutomatically) return refreshingGrids;
                 const route = state.route;
                 return refreshingGrids.then(() => {
@@ -580,6 +600,7 @@ export function createTerminal(
             }
             return reloadDetail ? refreshingGrids.then(() => loadHistory(true)) : refreshingGrids;
         }
+        if (state.route.view === 'settings' && reloadDetail && !automatic) statusRequested = true;
         if (!automatic && state.stream) {
             live.stop();
             state.stream = { status: 'connecting', lastEventAt: null };
@@ -640,6 +661,8 @@ export function createTerminal(
                 history.block(state.gridError);
                 trackingCatalog.clear(state.gridError);
                 trackingRelated.clear(state.gridError);
+                statusRequested = false;
+                networkStatus.clear();
                 settings.block(state.gridError);
                 standingOrders.block(state.gridError);
                 if (state.route.view !== 'home' || status === 'UNAUTHORIZED') pins.block(state.gridError);
@@ -769,6 +792,8 @@ export function createTerminal(
             crafting.route(route);
             cpus.route(route);
             history.route(route);
+            networkStatus.clear();
+            statusRequested = route.view === 'settings';
             settings.route(route);
             standingOrders.route(route);
             serverSettings.route(route);
@@ -827,6 +852,7 @@ export function createTerminal(
             database.clear();
             resourceHistory.dispose();
             settings.dispose();
+            networkStatus.clear();
             serverSettings.dispose();
             pins.dispose();
             standingOrders.dispose();

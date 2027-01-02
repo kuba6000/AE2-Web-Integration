@@ -2759,6 +2759,71 @@ code {
         margin-bottom: 8px;
     }
 }
+.network-status dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+.network-status {
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.network-status dt {
+    color: var(--muted);
+}
+.network-status dd {
+    margin: 4px 0 0;
+    font-weight: bold;
+}
+.network-machines {
+    overflow: auto;
+    max-height: min(36dvh, 360px);
+}
+.network-machines table {
+    width: 100%;
+    table-layout: fixed;
+    border-spacing: 0;
+    text-align: right;
+}
+.network-machines th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+}
+.network-machines :is(th, td) {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--slot-edge-dark);
+}
+.network-machines :is(th, td):first-child {
+    width: 50%;
+    text-align: left;
+}
+.network-machines :is(th, td):nth-child(2) {
+    width: 18%;
+}
+.network-machines small {
+    display: block;
+    font-size: 11px;
+}
+@media (max-width: 640px) {
+    .network-status dl {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .network-machines :is(th, td) {
+        padding: 6px 4px;
+        font-size: 11px;
+    }
+    .network-machines :is(th, td):first-child {
+        width: 43%;
+    }
+    .network-machines :is(th, td):nth-child(2) {
+        width: 23%;
+    }
+}
 .network-access {
     background: color-mix(in srgb, var(--panel) 65%, var(--slot));
 }

@@ -44,6 +44,7 @@ import pl.kuba6000.ae2webintegration.core.api.ServerCapability;
 import pl.kuba6000.ae2webintegration.core.config.Config;
 import pl.kuba6000.ae2webintegration.core.grid.GridAccessSource;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
+import pl.kuba6000.ae2webintegration.core.grid.NetworkStatus;
 import pl.kuba6000.ae2webintegration.core.identity.GridIdentityRegistry;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.interfaces.IAE;
@@ -314,6 +315,11 @@ final class TestGridFixtures {
         }
 
         // --- IAEGrid ---
+        @Override
+        public @NotNull NetworkStatus web$getNetworkStatus() {
+            throw new UnsupportedOperationException("Unexpected network scan");
+        }
+
         @Override
         public IAECraftingGrid web$getCraftingGrid() {
             return null;

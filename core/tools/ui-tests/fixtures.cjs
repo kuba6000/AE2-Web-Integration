@@ -790,6 +790,25 @@ async function fixture(t, mount = '', contextOptions = {}, { mockClock = true, a
                         icons: url.searchParams.get('icons') === 'true' ? (options.historyIcons ?? options.icons) : null
                     })
                 );
+            } else if (resource.endsWith('/network-status')) {
+                response.end(
+                    JSON.stringify({
+                        status: 'OK',
+                        data: options.networkStatus ?? {
+                            nodeCount: 0,
+                            infiniteEnergy: false,
+                            truncated: false,
+                            channelsEnabled: true,
+                            storedEnergy: 0,
+                            maxEnergy: 0,
+                            averageInput: 0,
+                            averageUsage: 0,
+                            channelsUsed: 0,
+                            machines: []
+                        },
+                        icons: url.searchParams.get('icons') === 'true' ? options.icons : null
+                    })
+                );
             } else if (resource.endsWith('/settings')) {
                 const key = resource.includes(gridA) ? gridA : gridB;
                 if (request.method === 'PATCH' && !options.settingsError)

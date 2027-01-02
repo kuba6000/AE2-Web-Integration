@@ -16,6 +16,7 @@ import type {
     TrackingDevice,
     CraftingHistory,
     GridSettings,
+    NetworkStatus,
     GridSettingsResponse,
     ResourceHistory,
     ResourcePin,
@@ -222,6 +223,7 @@ export type Api = {
         archive?: boolean
     ) => Promise<ResourceResponse<ResourceHistory>>;
     settings: (gridKey: string, signal?: AbortSignal) => Promise<GridSettingsResponse>;
+    networkStatus(gridKey: string, signal: AbortSignal, icons: boolean): Promise<ResourceResponse<NetworkStatus>>;
     saveSettings: (gridKey: string, body: Partial<GridSettings>) => Promise<GridSettingsResponse>;
     submitPlan: (gridKey: string, planId: string | number, cpuKey?: string) => Promise<null>;
     deletePlan: (gridKey: string, planId: string | number) => Promise<null>;
@@ -593,6 +595,8 @@ export function createApi(base: URL, onUnauthorized: () => void): Api {
         serverSettings: (signal) => request('api/server/settings', { signal }),
         saveServerSettings: (body) => request('api/server/settings', { method: 'POST', body }),
         settings: (gridKey, signal) => request(`api/grids/${encodeURIComponent(gridKey)}/settings`, { signal }),
+        networkStatus: (gridKey, signal, icons) =>
+            read(`api/grids/${encodeURIComponent(gridKey)}/network-status?icons=${icons}`, { signal }),
         saveSettings: (gridKey, body) =>
             request(`api/grids/${encodeURIComponent(gridKey)}/settings`, { method: 'PATCH', body }),
         submitPlan: (gridKey, planId, cpuKey) =>

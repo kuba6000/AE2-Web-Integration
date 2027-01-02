@@ -4,6 +4,7 @@ import type { Translator as Locale } from '../../app/i18n.js';
 import { historySettingFields, historySettingRange, networkNameError, settingRangeError } from '../../app/settings.js';
 import { networkIcon } from './icons/hackernoon/chart-network.js';
 import { networkLabel } from './network.js';
+import { createNetworkStatusView } from './network-status.js';
 
 function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = ''): HTMLElementTagNameMap[Tag] {
     const node = document.createElement(tag);
@@ -211,7 +212,8 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
         event.preventDefault();
         void application.settings.save();
     });
-    scroll.append(status, information, access, form);
+    const network = createNetworkStatusView(application);
+    scroll.append(status, information, network.panel, access, form);
     view.append(heading, body);
     root.append(view);
     type Person = ReturnType<typeof createPerson>;
@@ -264,9 +266,11 @@ export function createSettingsView(root: HTMLElement, application: Terminal) {
         return person;
     }
     return {
+        dispose: network.dispose,
         render(applicationState: TerminalState, nextLocale: Locale) {
             const { route, settings: state } = applicationState;
             view.hidden = route.view !== 'settings';
+            network.render(applicationState.networkStatus, nextLocale, state.status === 'ready');
             if (route.view !== 'settings') return;
             const localeChanged = locale !== nextLocale;
             locale = nextLocale;
