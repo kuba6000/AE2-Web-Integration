@@ -38,7 +38,8 @@ class NetworkStatusTest extends GridTestScope {
                 NetworkStatus.Builder builder = new NetworkStatus.Builder(4, true);
                 for (int i = 0; i < 4; i++) {
                     assertTrue(builder.visitNode());
-                    if (i != 0) builder.add(new CpuFixtures.Resource("Drive"), 0.5, i == 3);
+                    if (i == 0) builder.add(new CpuFixtures.Resource("Unsupported", false), 1.0, false);
+                    else builder.add(new CpuFixtures.Resource("Drive"), 0.5, i == 3);
                 }
                 return builder.build(12.5, 80.0, 3.25, 2.0, 2);
             }
@@ -94,6 +95,12 @@ class NetworkStatusTest extends GridTestScope {
             .get(0)
             .getAsJsonObject();
         assertEquals(
+            new CpuFixtures.Resource("Drive").key()
+                .toString(),
+            drives.getAsJsonObject("resource")
+                .get("itemKey")
+                .getAsString());
+        assertEquals(
             "Display Drive",
             drives.getAsJsonObject("resource")
                 .get("displayName")
@@ -115,10 +122,39 @@ class NetworkStatusTest extends GridTestScope {
     }
 
     @Test
+    void aLaterIdentityConflictAlsoExcludesTheFirstMachine() {
+        NetworkStatus.Builder builder = new NetworkStatus.Builder(3, true);
+        // Two distinct native variants encode the same stable key.
+        CpuFixtures.Resource first = new CpuFixtures.Resource("Conflicting machine");
+        ItemIdentityRequestTest.Resource other = new ItemIdentityRequestTest.Resource("Conflicting machine", 1, false);
+        assertEquals(first.key(), other.web$getKey());
+        TestGridFixtures.TestGrid owner = new TestGridFixtures.TestGrid(1, false, CONTROLLER_ONLINE, 42);
+        AE2Controller.itemIdentities.remember(owner, first);
+        try {
+            builder.add(first, 1.0, false);
+            builder.add(new CpuFixtures.Resource("Drive"), 0.5, false);
+            builder.add(other, 2.0, true);
+            NetworkStatus status = builder.build(null, null, null, null, null);
+            assertEquals(
+                1,
+                status.machines()
+                    .size());
+            assertEquals(
+                "Display Drive",
+                status.machines()
+                    .get(0)
+                    .resource()
+                    .displayName());
+        } finally {
+            AE2Controller.itemIdentities.clear();
+        }
+    }
+
+    @Test
     void disabledChannelsAndUnknownPowerAreNotZero() {
         NetworkStatus.Builder builder = new NetworkStatus.Builder(1, false);
         assertTrue(builder.visitNode());
-        builder.add(new CpuFixtures.Resource("Drive", false), null, true);
+        builder.add(new CpuFixtures.Resource("Drive"), null, true);
         NetworkStatus status = builder.build(null, Double.NaN, 0.0, null, 0);
         assertFalse(status.infiniteEnergy());
         assertNull(status.channelsUsed());
@@ -143,10 +179,10 @@ class NetworkStatusTest extends GridTestScope {
         assertFalse(empty.truncated());
         NetworkStatus.Builder builder = new NetworkStatus.Builder(2001, true);
         for (int i = 0; i < 2000 && builder.visitNode(); i++) {
-            builder.add(new CpuFixtures.Resource("Variant" + i, false), 0.0, false);
+            builder.add(new CpuFixtures.Resource("Variant" + i), 0.0, false);
         }
         assertTrue(builder.visitNode());
-        builder.add(new CpuFixtures.Resource("Variant0", false), 1.5, false);
+        builder.add(new CpuFixtures.Resource("Variant0"), 1.5, false);
         builder.infiniteEnergy();
         NetworkStatus result = builder.build(null, null, null, null, null);
         assertTrue(result.infiniteEnergy());

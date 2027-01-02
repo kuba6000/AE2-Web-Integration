@@ -27,13 +27,13 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
     public record Machine(@NotNull ResourceDescriptor resource, int count, @Nullable Double idlePower,
         @Nullable Boolean missingChannel) {}
 
-    /** Short-lived native identities distinguish variants even when no stable resource key is available. */
+    /** Group before resolving display metadata so repeated nodes share one lookup. */
     @Desugar
     private record Group(@NotNull IAEKey identity, @Nullable Boolean missingChannel) {}
 
     private static final class Totals {
 
-        final ResourceDescriptor resource;
+        final @Nullable ResourceDescriptor resource;
         int count;
         double idlePower;
 
@@ -89,9 +89,13 @@ public record NetworkStatus(int nodeCount, boolean channelsEnabled, boolean trun
         public @NotNull NetworkStatus build(@Nullable Double storedEnergy, @Nullable Double maxEnergy,
             @Nullable Double averageInput, @Nullable Double averageUsage, @Nullable Integer channelsUsed) {
             List<Machine> machines = new ArrayList<>(groups.size());
-            groups.forEach(
-                (group, totals) -> machines
-                    .add(new Machine(totals.resource, totals.count, finite(totals.idlePower), group.missingChannel())));
+            groups.forEach((group, totals) -> {
+                ResourceDescriptor resource = totals.resource;
+                // A later group can invalidate a previously resolved key.
+                if (resource == null || resource.itemKey() == null
+                    || AE2Controller.itemIdentities.isAmbiguous(resource.itemKey())) return;
+                machines.add(new Machine(resource, totals.count, finite(totals.idlePower), group.missingChannel()));
+            });
             return new NetworkStatus(
                 nodeCount,
                 channelsEnabled,

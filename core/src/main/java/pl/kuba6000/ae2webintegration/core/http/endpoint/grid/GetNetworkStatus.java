@@ -46,7 +46,7 @@ import pl.kuba6000.ae2webintegration.core.interfaces.IAEGrid;
  *                  "infiniteEnergy":false,"storedEnergy":1250,"maxEnergy":2000,"averageInput":3.5,
  *                  "averageUsage":3.25,"channelsUsed":2,"machines":[{"resource":{"resourceType":"ITEM","addonType":null,
  *                  "registryNamespace":"ae2","registryPath":"drive","componentCount":0,"damage":0,
- *                  "displayName":"ME Drive","itemKey":null,"icon":null},"count":2,"idlePower":1,
+ *                  "displayName":"ME Drive","itemKey":"AAAAAAAAAAAAAAAAAAAAAA","icon":null},"count":2,"idlePower":1,
  *                  "missingChannel":false}]},"icons":null}
  * @responseExample 400 {"status":"BAD_PARAM","data":null}
  * @responseExample 401 {"status":"UNAUTHORIZED","data":null}
@@ -86,7 +86,7 @@ public final class GetNetworkStatus extends ISyncedRequest {
      * @param averageInput    average energy received in AE/t, null if unavailable
      * @param averageUsage    average energy consumed in AE/t, null if unavailable
      * @param channelsUsed    allocated channels, null when disabled or unavailable; capacity depends on topology
-     * @param machines        visible machines grouped by native item variant and channel status
+     * @param machines        machines with a stable display item key, grouped by variant and channel status
      */
     @Desugar
     public record Snapshot(int nodeCount, boolean channelsEnabled, boolean truncated, boolean infiniteEnergy,
