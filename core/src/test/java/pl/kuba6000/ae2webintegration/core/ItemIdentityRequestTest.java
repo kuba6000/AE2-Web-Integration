@@ -44,64 +44,35 @@ import pl.kuba6000.ae2webintegration.core.tracking.storage.StorageCapture;
 @Tag(GSON)
 class ItemIdentityRequestTest extends GridTestScope {
 
+    static IAEKey unsupportedResource(boolean canCopy) {
+        Resource metadata = new Resource("unsupported", 21, true);
+        return (IAEKey) Proxy
+            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
+                return switch (method.getName()) {
+                    case "web$getResourceType" -> ResourceType.OTHER;
+                    case "web$copyIdentity" -> canCopy ? proxy : null;
+                    case "web$getKey" -> null;
+                    case "web$getCopiedKey" -> {
+                        assertTrue(canCopy, "Rejected copies must never reach the encoder");
+                        yield null;
+                    }
+                    default -> method.invoke(metadata, args);
+                };
+            });
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
-    void missingNativeIdentityStillDisplaysTerminalAndCapturedResources(boolean supportsType) {
-        Resource metadata = new Resource("unkeyed", 21, true);
-        IAEKey resource = (IAEKey) Proxy
-            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
-                if (method.getName()
-                    .equals("web$supportsStableIdentity")) return supportsType;
-                if (method.getName()
-                    .equals("web$getKey")) return null;
-                if (method.getName()
-                    .equals("web$copyIdentity")) {
-                    assertTrue(supportsType, "Unsupported types must remain displayable without copying");
-                    return proxy;
-                }
-                return method.invoke(metadata, args);
-            });
+    void missingNativeIdentitySkipsTerminalAndCapturedResources(boolean canCopy) {
+        IAEKey resource = unsupportedResource(canCopy);
         Grid grid = new Grid(910015);
-        grid.rows.add(new IAEGenericStack() {
-
-            public @NotNull IAEKey web$what() {
-                return resource;
-            }
-
-            public long web$amount() {
-                return 21;
-            }
-        });
-        JsonObject row = run(new GetItems(), grid, "").getAsJsonArray("data")
-            .get(0)
-            .getAsJsonObject();
+        grid.rows.add(new CpuFixtures.Stack(resource, 21));
         assertEquals(
-            "unkeyed",
-            row.get("displayName")
-                .getAsString());
-        assertEquals(
-            21,
-            row.get("quantity")
-                .getAsLong());
-        assertTrue(
-            row.get("itemKey")
-                .isJsonNull());
-        assertTrue(
-            row.get("icon")
-                .isJsonNull());
-        assertEquals(0, grid.craftabilityChecks, "An unkeyed row gets craftability from the stack");
-        ResourceSnapshot captured = ResourceSnapshot.capture(resource, 21);
-        assertNull(
-            captured.description()
-                .itemKey());
-        assertNull(
-            captured.description()
-                .baseKey());
-        assertEquals(
-            "unkeyed",
-            captured.description()
-                .displayName());
-        assertEquals(21, captured.quantity());
+            0,
+            run(new GetItems(), grid, "").getAsJsonArray("data")
+                .size());
+        assertEquals(0, grid.craftabilityChecks);
+        assertNull(ResourceSnapshot.capture(resource, 21));
     }
 
     @Test
@@ -224,11 +195,6 @@ class ItemIdentityRequestTest extends GridTestScope {
             }
 
             @Override
-            public @NotNull StableKey web$getKey() {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
             public @NotNull IAEKey web$copyIdentity() {
                 return this;
             }
@@ -275,7 +241,7 @@ class ItemIdentityRequestTest extends GridTestScope {
             otherRow.get("resourceType")
                 .getAsString());
         assertFalse(otherRow.has("identityStatus"));
-        assertTrue(
+        assertFalse(
             otherRow.get("itemKey")
                 .isJsonNull());
         assertEquals(
@@ -461,7 +427,35 @@ class ItemIdentityRequestTest extends GridTestScope {
     }
 
     @Test
-    void identityIsIndependentOfCraftabilityAndUnavailableRowsKeepTheirDisplay() {
+    void laterCollisionRemovesBothVariantsFromTheInventory() {
+        Resource first = new Resource("first", 1, false);
+        Resource second = new Resource("second", 2, false) {
+
+            @Override
+            public @NotNull StableKey web$getKey() {
+                return first.web$getKey();
+            }
+
+            @Override
+            public @NotNull IAEKey web$copyIdentity() {
+                return this;
+            }
+        };
+        Resource healthy = new Resource("iron", 3, false);
+        Grid grid = new Grid(910016, first, second, healthy);
+        JsonArray rows = run(new GetItems(), grid, "").getAsJsonArray("data");
+        assertEquals(1, rows.size());
+        assertEquals(
+            healthy.web$getKey()
+                .toString(),
+            rows.get(0)
+                .getAsJsonObject()
+                .get("itemKey")
+                .getAsString());
+    }
+
+    @Test
+    void identityIsIndependentOfCraftabilityAndUnavailableRowsAreSkipped() {
         Grid grid = new Grid(910003, new Resource("iron", 20, false), new Resource("unsupported", 3, true) {
 
             @Override
@@ -507,21 +501,7 @@ class ItemIdentityRequestTest extends GridTestScope {
         assertFalse(
             normal.get("craftable")
                 .getAsBoolean());
-        JsonObject unsupported = rows.get(1)
-            .getAsJsonObject();
-        assertTrue(
-            unsupported.get("itemKey")
-                .isJsonNull());
-        assertFalse(unsupported.has("hashcode"));
-        assertFalse(unsupported.has("identityStatus"));
-        assertEquals(
-            3,
-            unsupported.get("quantity")
-                .getAsLong());
-        assertEquals(
-            "unsupported",
-            unsupported.get("displayName")
-                .getAsString());
+        assertEquals(1, rows.size());
     }
 
     @Test

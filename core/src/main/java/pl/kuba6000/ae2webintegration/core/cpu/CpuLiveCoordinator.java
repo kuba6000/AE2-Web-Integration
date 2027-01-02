@@ -3,7 +3,6 @@ package pl.kuba6000.ae2webintegration.core.cpu;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 import java.lang.ref.WeakReference;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -151,13 +150,7 @@ public final class CpuLiveCoordinator {
                     binding.gridKey,
                     binding.cpuKey,
                     binding.generation,
-                    new CpuObservation(
-                        false,
-                        CpuReader.readHeader(binding, binding.cpu),
-                        Collections.emptyList(),
-                        Collections.emptySet(),
-                        Collections.emptyMap(),
-                        Collections.emptyList()));
+                    CpuReader.readHeader(binding, binding.cpu));
                 binding.metadataDirty = false;
             }
         } catch (RuntimeException failure) {

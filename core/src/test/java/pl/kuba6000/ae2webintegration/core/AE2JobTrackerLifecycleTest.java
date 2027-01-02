@@ -1,6 +1,7 @@
 package pl.kuba6000.ae2webintegration.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -541,6 +542,13 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
         flushHistory();
         CraftingHistoryService history = CoreEngine.getCraftingHistory();
         assertNotNull(history);
+        if (unsupportedIdentity) {
+            assertTrue(
+                history.list(gridKey, null, 100)
+                    .entries()
+                    .isEmpty());
+            return;
+        }
         long id = history.list(gridKey, null, 100)
             .entries()
             .get(0)
@@ -570,8 +578,7 @@ class AE2JobTrackerLifecycleTest extends GridTestScope {
             "Resource",
             product.get("displayName")
                 .getAsString());
-        assertEquals(
-            unsupportedIdentity,
+        assertFalse(
             product.get("itemKey")
                 .isJsonNull());
 

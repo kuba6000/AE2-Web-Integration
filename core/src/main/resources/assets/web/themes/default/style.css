@@ -212,13 +212,27 @@ header {
     margin-left: -2px;
     padding-inline: 10px;
 }
-.plan-recalculate-menu {
+.plan-recalculate-menu,
+.addon-types {
     margin: 0;
     inset: auto;
     max-width: calc(100vw - 16px);
 }
-#workspace > .plan-recalculate-menu:not(:popover-open) {
+#workspace > .plan-recalculate-menu:not(:popover-open),
+.addon-types:not(:popover-open) {
     display: none;
+}
+.addon-types {
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+}
+.addon-types label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
 }
 .crafting-dialog input[type='text'] {
     min-width: 0;

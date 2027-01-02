@@ -2,6 +2,7 @@ package pl.kuba6000.ae2webintegration.core.crafting;
 
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.crafting.CraftingTraceCapture.ContributionKind;
+import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 
 /**
@@ -121,6 +122,6 @@ public final class TraceFixtures {
     }
 
     public static ResourceDescriptor descriptor(String name) {
-        return new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, null, null);
+        return new ResourceDescriptor(null, null, 0, 0, name, ResourceType.ITEM, StableKey.random(), null);
     }
 }

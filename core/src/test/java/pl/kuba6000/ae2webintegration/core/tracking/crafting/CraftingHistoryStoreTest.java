@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
@@ -51,6 +52,23 @@ class CraftingHistoryStoreTest {
 
     @TempDir
     Path directory;
+
+    @Test
+    @SuppressWarnings("DataFlowIssue") // Exercise the runtime invariant at the constructor boundary.
+    void descriptorRejectsMissingIdentityEvenWithBaseKey() {
+        assertThrows(
+            NullPointerException.class,
+            () -> new ResourceDescriptor(
+                null,
+                null,
+                0,
+                0,
+                "Variant",
+                ResourceType.OTHER,
+                null,
+                StableKey.random(),
+                null));
+    }
 
     @Test
     void requestersRemainOrderedJobSnapshotsAcrossReopenAndHistoryPages() throws Exception {
@@ -207,6 +225,39 @@ class CraftingHistoryStoreTest {
                     CraftingRequester.standingOrder(StableKey.random(), "Keep circuits"))));
     }
 
+    @Test
+    void invalidAddonDescriptionsAreRejectedBeforeTheDatabaseWrite() throws Exception {
+        StableKey grid = StableKey.random();
+        CompletedCrafting base = simpleJob(System.currentTimeMillis(), 1);
+        try (WorldDatabase database = database()) {
+            register(database, grid);
+            SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
+            for (ResourceType category : Arrays.asList(ResourceType.ITEM, ResourceType.OTHER)) {
+                AddonType type = new AddonType("aspect", category == ResourceType.ITEM ? "Aspect" : "");
+                ResourceDescriptor descriptor = new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Aer",
+                    category,
+                    StableKey.random(),
+                    null,
+                    type);
+                CompletedCrafting invalid = new CompletedCrafting(
+                    new ResourceSnapshot(descriptor, 1),
+                    base.timeStarted(),
+                    base.timeDone(),
+                    false,
+                    base.resources(),
+                    base.providers(),
+                    base.requesters());
+                assertThrows(RejectedCraftingException.class, () -> store.append(grid, invalid));
+            }
+            store.append(grid, base);
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("rejectedRequesterLists")
     void invalidRequesterListsAreRejectedWithoutPublishingPartialJobs(String description,
@@ -317,21 +368,7 @@ class CraftingHistoryStoreTest {
     @Test
     void persistedOrderingPositionsAndResourceQuantitiesCannotBeNegative() throws Exception {
         StableKey grid = StableKey.random();
-        long now = System.currentTimeMillis();
-        CompletedCrafting base = simpleJob(now, 1);
-        CompletedCrafting job = new CompletedCrafting(
-            base.finalOutput(),
-            base.timeStarted(),
-            base.timeDone(),
-            false,
-            Collections.singletonList(
-                new CompletedCrafting.Resource(
-                    base.finalOutput(),
-                    10,
-                    Collections.singletonList(new CompletedCrafting.Interval(now - 10, now)),
-                    Collections.singletonList("Machines"))),
-            base.providers(),
-            Collections.emptyList());
+        CompletedCrafting job = timedJob();
         try (WorldDatabase database = database()) {
             register(database, grid);
             SqliteCraftingHistoryStore store = new SqliteCraftingHistoryStore(database);
@@ -516,7 +553,7 @@ class CraftingHistoryStoreTest {
     }
 
     @Test
-    void completedJobWithUnkeyedResourcesAndProviderLocationsSurvivesReopen() throws Exception {
+    void completedJobWithAddonResourcesAndProviderLocationsSurvivesReopen() throws Exception {
         StableKey grid = StableKey.random();
         StableKey output = StableKey.random();
         long now = System.currentTimeMillis();
@@ -530,7 +567,16 @@ class CraftingHistoryStoreTest {
             Collections.singletonList(
                 new CompletedCrafting.Resource(
                     new ResourceSnapshot(
-                        new ResourceDescriptor(null, null, 0, 0, "Essentia Łódź 🧪", ResourceType.OTHER, null, null),
+                        new ResourceDescriptor(
+                            null,
+                            null,
+                            0,
+                            0,
+                            "Essentia Łódź 🧪",
+                            ResourceType.OTHER,
+                            StableKey.random(),
+                            null,
+                            new AddonType("essentia", "Essentia")),
                         80),
                     500,
                     Collections.singletonList(new CompletedCrafting.Interval(now - 900, now - 400)),
@@ -614,21 +660,20 @@ class CraftingHistoryStoreTest {
         StableKey grid = StableKey.random();
         CompletedCrafting good = simpleJob(System.currentTimeMillis(), 1);
         List<CompletedCrafting> rejected = new ArrayList<>();
-        for (StableKey key : Arrays.asList(null, StableKey.random())) {
-            for (ResourceDescriptor description : Arrays.asList(
-                new ResourceDescriptor(text(4097), "item", 0, 0, "Product", ResourceType.ITEM, key, null),
-                new ResourceDescriptor("test", text(16385), 0, 0, "Product", ResourceType.ITEM, key, null),
-                new ResourceDescriptor("test", "item", 0, 0, text(1048577), ResourceType.ITEM, key, null))) {
-                rejected.add(
-                    new CompletedCrafting(
-                        new ResourceSnapshot(description, 1),
-                        good.timeStarted(),
-                        good.timeDone(),
-                        false,
-                        good.resources(),
-                        good.providers(),
-                        Collections.emptyList()));
-            }
+        StableKey key = StableKey.random();
+        for (ResourceDescriptor description : Arrays.asList(
+            new ResourceDescriptor(text(4097), "item", 0, 0, "Product", ResourceType.ITEM, key, null),
+            new ResourceDescriptor("test", text(16385), 0, 0, "Product", ResourceType.ITEM, key, null),
+            new ResourceDescriptor("test", "item", 0, 0, text(1048577), ResourceType.ITEM, key, null))) {
+            rejected.add(
+                new CompletedCrafting(
+                    new ResourceSnapshot(description, 1),
+                    good.timeStarted(),
+                    good.timeDone(),
+                    false,
+                    good.resources(),
+                    good.providers(),
+                    Collections.emptyList()));
         }
         for (List<String> links : Arrays
             .asList(Collections.singletonList("Missing"), Arrays.asList("Machines", "Machines"))) {
@@ -817,7 +862,15 @@ class CraftingHistoryStoreTest {
         long now = System.currentTimeMillis();
         CompletedCrafting job = new CompletedCrafting(
             new ResourceSnapshot(
-                new ResourceDescriptor(null, null, 0, 0, "Unknown product", ResourceType.OTHER, null, null),
+                new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Product",
+                    ResourceType.OTHER,
+                    StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ"),
+                    null),
                 1),
             now - 10,
             now,
@@ -1035,10 +1088,36 @@ class CraftingHistoryStoreTest {
         }
     }
 
+    private CompletedCrafting timedJob() {
+        long now = System.currentTimeMillis();
+        CompletedCrafting base = simpleJob(now, 1);
+        return new CompletedCrafting(
+            base.finalOutput(),
+            base.timeStarted(),
+            base.timeDone(),
+            false,
+            Collections.singletonList(
+                new CompletedCrafting.Resource(
+                    base.finalOutput(),
+                    10,
+                    Collections.singletonList(new CompletedCrafting.Interval(now - 10, now)),
+                    Collections.singletonList("Machines"))),
+            base.providers(),
+            Collections.emptyList());
+    }
+
     private CompletedCrafting simpleJob(long now, int x) {
         return new CompletedCrafting(
             new ResourceSnapshot(
-                new ResourceDescriptor(null, null, 0, 0, "Unknown product", ResourceType.OTHER, null, null),
+                new ResourceDescriptor(
+                    null,
+                    null,
+                    0,
+                    0,
+                    "Product",
+                    ResourceType.OTHER,
+                    StableKey.parse("AQEBAQEBAQEBAQEBAQEBAQ"),
+                    null),
                 1),
             now - 100,
             now,

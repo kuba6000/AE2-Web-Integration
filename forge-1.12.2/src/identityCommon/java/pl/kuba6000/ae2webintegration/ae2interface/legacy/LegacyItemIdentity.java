@@ -120,9 +120,47 @@ public final class LegacyItemIdentity {
         return null;
     }
 
-    public static @NotNull IAEStack<?> copy(@NotNull IAEStack<?> stack) {
+    /** Only for private, reset copies. The native channel must be able to restore the same variant. */
+    public static @Nullable StableKey encodeChannel(@NotNull IAEStack<?> copy, @NotNull String channelId) {
+        NBTTagCompound tag = new NBTTagCompound();
+        try {
+            copy.writeToNBT(tag);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        if (tag.isEmpty()) return null;
+        StableKey key = encode("ae-channel", channelId, 0, tag);
+        if (key == null) return null;
+        try {
+            IAEStack<?> restored = copy.getChannel()
+                .createFromNBT(tag);
+            return restored != null && sameVariant(copy, restored) ? key : null;
+        } catch (RuntimeException unavailable) {
+            // Third-party codecs may fail to read a reset stack.
+            return null;
+        }
+    }
+
+    private static boolean sameVariant(IAEStack<?> stack, IAEStack<?> copy) {
+        return stack.getChannel() == copy.getChannel() && stack.equals(copy)
+            && copy.equals(stack)
+            && stack.hashCode() == copy.hashCode();
+    }
+
+    public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack) {
         if (!(stack instanceof AEItemStack) && !(stack instanceof AEFluidStack)) {
-            throw new UnsupportedOperationException("Unsupported legacy resource identity");
+            try {
+                IAEStack<?> copy = stack.copy();
+                if (copy != stack && copy != null) {
+                    copy.reset();
+                    if (sameVariant(stack, copy) && copy.getStackSize() == 0
+                        && copy.getCountRequestable() == 0
+                        && !copy.isCraftable()) return copy;
+                }
+            } catch (RuntimeException unavailable) {
+                return null;
+            }
+            return null;
         }
         // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
         IAEStack<?> result = stack.copy();

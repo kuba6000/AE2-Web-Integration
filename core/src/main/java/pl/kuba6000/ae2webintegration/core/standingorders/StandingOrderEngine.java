@@ -53,7 +53,6 @@ import pl.kuba6000.ae2webintegration.core.interfaces.service.IAECraftingGrid;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderState.ActiveCraft;
 import pl.kuba6000.ae2webintegration.core.standingorders.StandingOrderState.Cause;
 import pl.kuba6000.ae2webintegration.core.tracking.CraftingRequesterContext;
-import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.StockObservationListener;
 import pl.kuba6000.ae2webintegration.core.tracking.StorageTrackingCoordinator;
@@ -556,8 +555,8 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
     private static List<ResourceSnapshot> missingIngredients(IAECraftingJob job, GridState grid) {
         IAEGrid live = grid.activeGrid();
         if (live == null) return Collections.emptyList();
-        // Keep only five native entries, ordered by shortfall. Equal quantities retain summary order.
-        List<ICraftingPlanSummaryEntry> largest = new ArrayList<>(MAX_MISSING);
+        // Keep only five identified snapshots, ordered by shortfall. Equal quantities retain summary order.
+        List<ResourceSnapshot> largest = new ArrayList<>(MAX_MISSING);
         try {
             for (ICraftingPlanSummaryEntry entry : job.web$generateSummary(live)
                 .web$getEntries()) {
@@ -565,31 +564,17 @@ public final class StandingOrderEngine implements StockObservationListener, Auto
                 if (amount <= 0) continue;
                 int index = 0;
                 while (index < largest.size() && largest.get(index)
-                    .web$getMissingAmount() >= amount) index++;
+                    .quantity() >= amount) index++;
                 if (index == MAX_MISSING) continue;
+                ResourceSnapshot snapshot = ResourceSnapshot.capture(entry.web$getWhat(), amount);
+                if (snapshot == null) continue;
                 if (largest.size() == MAX_MISSING) largest.remove(MAX_MISSING - 1);
-                largest.add(index, entry);
+                largest.add(index, snapshot);
             }
-            List<ResourceSnapshot> missing = new ArrayList<>(largest.size());
-            for (ICraftingPlanSummaryEntry entry : largest) {
-                IAEKey resource = entry.web$getWhat();
-                StableKey exact = resource.web$getKey();
-                // A native variant can lack an exact identity but still have a displayable base variant.
-                ResourceDescriptor description = ResourceDescriptor.capture(resource, exact, missingBaseKey(resource));
-                missing.add(new ResourceSnapshot(description, entry.web$getMissingAmount()));
-            }
-            return Collections.unmodifiableList(missing);
+            return Collections.unmodifiableList(largest);
         } catch (RuntimeException unreadable) {
             LOG.warn("The missing ingredients of a standing order calculation could not be read", unreadable);
             return Collections.emptyList();
-        }
-    }
-
-    private static @Nullable StableKey missingBaseKey(IAEKey resource) {
-        try {
-            return resource.web$getBaseKey();
-        } catch (RuntimeException unavailable) {
-            return null;
         }
     }
 

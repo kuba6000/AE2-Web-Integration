@@ -2,13 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture, gridA, iron, quartz } = require('./fixtures.cjs');
 
-test('resource details and tracking expose the exact key without retaining it for unkeyed resources', async (t) => {
+test('resource details and tracking expose the exact key after switching resources', async (t) => {
     const { page, options, base } = await fixture(t);
     const key = 'abcdefghijklmnopqrstuv';
-    options.itemsA = [
-        { ...iron, itemKey: key },
-        { ...quartz, itemKey: null }
-    ];
+    options.itemsA = [{ ...iron, itemKey: key }, quartz];
     await page.goto(`${base}#/grids/${gridA}/items`);
     await page.getByRole('button', { name: /Iron Ingot/ }).click();
     await page.locator('#details').getByRole('heading', { name: 'Iron Ingot', exact: true }).waitFor();
@@ -28,5 +25,6 @@ test('resource details and tracking expose the exact key without retaining it fo
         .locator('#details')
         .getByRole('heading', { name: /Certus Quartz/ })
         .waitFor();
+    assert.equal(await page.locator('#details').getByText(quartz.itemKey, { exact: true }).count(), 1);
     assert.equal(await page.locator('#details').getByText(key, { exact: true }).count(), 0);
 });

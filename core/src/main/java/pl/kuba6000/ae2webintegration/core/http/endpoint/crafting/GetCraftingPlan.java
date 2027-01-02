@@ -16,6 +16,7 @@ import com.github.bsideup.jabel.Desugar;
 import pl.kuba6000.ae2webintegration.core.AE2Controller;
 import pl.kuba6000.ae2webintegration.core.CoreEngine;
 import pl.kuba6000.ae2webintegration.core.ae2request.sync.ISyncedRequest;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingOptions;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.CraftingPlanRegistry;
@@ -112,7 +113,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
          * @example 4096
          */
         public long bytesTotal;
-        /** Calculated resource rows; null while calculation is pending. */
+        /** Identifiable resource rows only; null while calculation is pending. */
         public @Nullable ArrayList<JobItem> plan;
 
         /** One resource required by the calculated crafting plan. */
@@ -153,8 +154,8 @@ public final class GetCraftingPlan extends ISyncedRequest {
 
             public JobItem(@Nullable String registryNamespace, @Nullable String registryPath,
                 @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-                long stored, long requested, long missing, long steps, double usedPercent, @Nullable StableKey itemKey,
-                @Nullable IconMappings.Reference icon) {
+                @Nullable AddonType addonType, long stored, long requested, long missing, long steps,
+                double usedPercent, @NotNull StableKey itemKey, @Nullable IconMappings.Reference icon) {
                 super(
                     registryNamespace,
                     registryPath,
@@ -162,6 +163,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
                     componentCount,
                     damage,
                     resourceType,
+                    addonType,
                     itemKey,
                     icon);
                 this.stored = stored;
@@ -215,6 +217,13 @@ public final class GetCraftingPlan extends ISyncedRequest {
                 ItemIdentityRegistry.Listing identities = AE2Controller.itemIdentities.beginListing(craftingJob);
                 for (ICraftingPlanSummaryEntry summaryEntry : summary.web$getEntries()) {
                     IAEKey key = summaryEntry.web$getWhat();
+                    StableKey itemKey;
+                    try {
+                        itemKey = identities.remember(key);
+                    } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+                        continue;
+                    }
+                    if (itemKey == null) continue;
                     String registryPath = key.web$getRegistryPath();
                     String displayName = key.web$getDisplayName();
                     long requested = summaryEntry.web$getCraftAmount();
@@ -222,14 +231,11 @@ public final class GetCraftingPlan extends ISyncedRequest {
                     long stored = summaryEntry.web$getStoredAmount();
                     long missing = summaryEntry.web$getMissingAmount();
                     double usedPercent = 0d;
-                    StableKey itemKey = null;
                     IconMappings.Reference icon = null;
                     try {
-                        itemKey = identities.remember(key);
-                        if (itemKey != null && mappings != null)
-                            icon = mappings.resolve(itemKey, AE2Controller.itemIdentities);
+                        if (mappings != null) icon = mappings.resolve(itemKey, AE2Controller.itemIdentities);
                     } catch (RuntimeException unavailable) {
-                        // Optional identity or icon failures must not hide the calculated resource counts.
+                        // Optional icon failures must not hide the calculated resource counts.
                     }
                     if (missing == 0 && requested == 0 && stored > 0) {
                         long available = inventory.web$getAvailable(key, grid);
@@ -245,6 +251,7 @@ public final class GetCraftingPlan extends ISyncedRequest {
                             key.web$getComponentCount(),
                             key.web$getDamage(),
                             key.web$getResourceType(),
+                            key.web$getAddonType(),
                             stored,
                             requested,
                             missing,
@@ -253,6 +260,11 @@ public final class GetCraftingPlan extends ISyncedRequest {
                             itemKey,
                             icon));
                 }
+                if (AE2Controller.itemIdentities.hasAmbiguities()) jobData.plan.removeIf(row -> {
+                    if (!AE2Controller.itemIdentities.isAmbiguous(row.itemKey)) return false;
+                    identities.exclude(row.itemKey);
+                    return true;
+                });
                 identities.commit();
                 jobData.plan.sort((i1, i2) -> {
                     if (i1.missing > 0 && i2.missing > 0) return Long.compare(i2.missing, i1.missing);

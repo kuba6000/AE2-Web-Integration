@@ -545,8 +545,7 @@ class IconDeliveryHttpTest {
                 Collections.emptyList(),
                 Collections.singletonMap(
                     item,
-                    new ResourceDescriptor("test", "gold", 0, 0, "Gold", ResourceType.ITEM, item, item)),
-                Collections.emptyList()));
+                    new ResourceDescriptor("test", "gold", 0, 0, "Gold", ResourceType.ITEM, item, item))));
         AtomicReference<WebPrincipal> principal = new AtomicReference<>(TestGridFixtures.principal(OWNER_ID));
         ApiRouter router = new ApiRouter(
             exchange -> new AE2Controller.RequestContext(exchange, principal.get()),
@@ -783,8 +782,7 @@ class IconDeliveryHttpTest {
                 Collections.emptyList(),
                 Collections.singletonMap(
                     item,
-                    new ResourceDescriptor("test", "iron", 0, 0, "Iron", ResourceType.ITEM, item, item)),
-                Collections.emptyList()));
+                    new ResourceDescriptor("test", "iron", 0, 0, "Iron", ResourceType.ITEM, item, item))));
         String body = "{\"itemKey\":\"" + item + "\",\"placement\":\"terminal\"}";
         String path = "/api/grids/" + gridKey + "/resource-pins";
         assertEquals(403, pinRequest("POST", path, body, false).code());
@@ -912,8 +910,7 @@ class IconDeliveryHttpTest {
                     Collections.emptyList(),
                     Collections.singletonMap(
                         item,
-                        new ResourceDescriptor("test", "item", 0, 0, "Item", ResourceType.ITEM, item, null)),
-                    Collections.emptyList()),
+                        new ResourceDescriptor("test", "item", 0, 0, "Item", ResourceType.ITEM, item, null))),
                 true,
                 false,
                 observedAt));
@@ -1009,8 +1006,7 @@ class IconDeliveryHttpTest {
                         new StorageObservation.Row(missing, 7, false)),
                     Collections
                         .singletonList(new StorageObservation.Flow(exact, Long.MAX_VALUE, 6, Long.MAX_VALUE - 1, 2)),
-                    descriptions,
-                    Collections.emptyList()),
+                    descriptions),
                 true,
                 true,
                 observedAt - 60000));
@@ -2100,23 +2096,20 @@ class IconDeliveryHttpTest {
         output.set(new ItemIdentityRequestTest.Resource("unidentified-product", 23, false) {
 
             public @NotNull IAEKey web$copyIdentity() {
-                throw new IllegalStateException("Unsupported identity");
+                throw new UnsupportedOperationException("Unsupported identity");
             }
         });
         JsonObject unidentified = syncedJson(path + "?icons=true").getAsJsonObject("data");
         assertTrue(
-            unidentified.getAsJsonObject("finalOutput")
-                .get("icon")
-                .isJsonNull());
-        assertTrue(
-            unidentified.getAsJsonObject("finalOutput")
-                .get("itemKey")
+            unidentified.get("finalOutput")
                 .isJsonNull());
         assertEquals(
-            23,
-            unidentified.getAsJsonObject("finalOutput")
-                .get("quantity")
-                .getAsLong());
+            exactKey.toString(),
+            unidentified.getAsJsonArray("items")
+                .get(0)
+                .getAsJsonObject()
+                .get("itemKey")
+                .getAsString());
 
         CoreEngine.onServerStopped();
         Files.delete(directory.resolve("ae2webintegration/icons.ae2wi-icons"));
@@ -2208,8 +2201,9 @@ class IconDeliveryHttpTest {
                     assertFalse(unavailable.get(), "Native identity accessed after history publication");
                     assertSame(serverThread, Thread.currentThread(), "Native identity accessed from HTTP worker");
                     return switch (method.getName()) {
-                        case "web$supportsStableIdentity" -> true;
-                        case "web$getKey" -> variant == 0 ? exact : TestGridFixtures.key(104 + variant);
+                        case "web$getAddonType" -> null;
+                        case "web$getKey", "web$getCopiedKey" -> variant == 0 ? exact
+                            : TestGridFixtures.key(104 + variant);
                         case "web$copyIdentity" -> proxy;
                         case "web$getResourceType" -> ResourceType.ITEM;
                         case "web$getRegistryNamespace" -> "example";

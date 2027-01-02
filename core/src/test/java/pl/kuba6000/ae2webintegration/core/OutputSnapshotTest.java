@@ -13,12 +13,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,9 +22,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -247,47 +241,18 @@ class OutputSnapshotTest extends GridTestScope {
         }
     }
 
-    private static Stream<Arguments> nativeIdentityFailures() {
-        return Stream.of(
-            Arguments
-                .of("codec throws IllegalStateException", (Consumer<Resource>) key -> key.brokenIdentity = true, 9L),
-            Arguments.of(
-                "identity throws UnsupportedOperationException",
-                (Consumer<Resource>) key -> key.unsupportedIdentity = true,
-                4L));
+    @Test
+    void failedEncoderPropagatesFromSnapshotCapture() {
+        Resource key = new Resource();
+        key.brokenIdentity = true;
+        assertThrows(IllegalStateException.class, () -> ResourceSnapshot.capture(new Stack(key, 9)));
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("nativeIdentityFailures")
-    void failedNativeIdentityCannotEscapeSnapshotCaptureAndPreservesDisplayWithNullableJsonFields(String description,
-        Consumer<Resource> failure, long quantity) {
+    @Test
+    void unsupportedIdentityCannotPublishAnOutput() {
         Resource key = new Resource();
-        failure.accept(key);
-        ResourceSnapshot snapshot = assertDoesNotThrow(() -> ResourceSnapshot.capture(new Stack(key, quantity)));
-        assertNotNull(snapshot);
-        Map<String, ResourceStack> response = new LinkedHashMap<>();
-        response.put("output", new ResourceStack(snapshot, null));
-        response.put("unrelated", null);
-        JsonObject json = new JsonParser().parse(
-            GSON_BUILDER.create()
-                .toJson(response))
-            .getAsJsonObject();
-        JsonObject output = json.getAsJsonObject("output");
-        assertEquals(
-            "Resource",
-            output.get("displayName")
-                .getAsString());
-        assertEquals(
-            quantity,
-            output.get("quantity")
-                .getAsLong());
-        assertTrue(
-            output.get("itemKey")
-                .isJsonNull());
-        assertTrue(json.has("unrelated"));
-        assertTrue(
-            json.get("unrelated")
-                .isJsonNull());
+        key.unsupportedIdentity = true;
+        assertNull(ResourceSnapshot.capture(new Stack(key, 4)));
     }
 
     @Test

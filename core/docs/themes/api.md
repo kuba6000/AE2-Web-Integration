@@ -134,7 +134,8 @@ stock sampling interval, which is how often orders are checked. Status values ar
 `StandingOrderStatusName`. `status.reason` is a `StandingOrderReason` code explaining the status where the
 status alone does not, with its parameters in `status.resource` and `status.path`; `status.submitError` is
 the crafting system's own message, which is not translated, and `status.missing` lists up to five missing
-ingredients by display name. The common translation key `standingOrderStatusReason_<reason>` describes
+ingredients. Each ingredient carries its exact key in `resource`, plus `displayName`, `amount` and an
+optional `icon`, even when absent from the catalogue. The common translation key `standingOrderStatusReason_<reason>` describes
 each known code, with the values `resource` (a display name) and `option` (a crafting option name). Status is refreshed with the other views, so it follows the automatic updates preference.
 
 While an editor is open, `state.standingOrders.editor` holds the draft, its field `errors` (message
@@ -148,6 +149,23 @@ whether the draft has unsaved edits. A refresh updates a pristine editor and pre
 If a changed member was also edited elsewhere, saving reports `STANDING_ORDER_CHANGED`. Reopen the
 order to start from its latest definition. Field errors and
 `formError` are common translation keys: translate them with `context.i18n.forLanguage(language).common(key)`.
+
+### Resource identity
+
+Each inventory row in `state.items` and each row in `state.cpus.detail.items` has a nonempty
+`itemKey`. Use that opaque key to preserve selection, focus and row order across snapshots
+and live updates. The application applies definitions, absolute updates and removals by key.
+Names and registry metadata may change or overlap. A CPU output, when present, also has
+a key, as do plan entries, tracking catalogue resources and standing order resource descriptions.
+Crafting history uses the same `ResourceStack` for the output. Each `ResourceTiming` has an
+exact `itemKey`, so themes can match the final product even when variants share a display name.
+
+The terminal and CPU event streams no longer send the `unkeyed` replacement array.
+Clients consuming raw events should remove that handler, refresh their initial snapshot
+after an upgrade and apply subsequent changes by exact key. The server omits variants
+it cannot identify safely. A CPU with such an output can still report progress and
+other resources, with `finalOutput` set to null. Such products do not create new
+crafting history entries. A missing `baseKey` or `addonType` is independent of identity.
 
 ### Account pins
 
@@ -209,6 +227,16 @@ The route selects resources or devices, search text, resource type, sort order, 
 optional device or resource scope, end time (`until`) and page cursor (`after`). Keep `until` when
 paging or selecting another result. When a cursor expires, the application returns to the first
 page with the same filters and displays a warning.
+
+Resource descriptions keep the categories `ITEM`, `FLUID` and `OTHER`. An `OTHER` resource may
+carry an `addonType` with a case-sensitive `id` and a display `label`. Labels can change or overlap.
+Keep quantities in native units. Older history can have a null `addonType` and remains available
+under `OTHER`.
+
+Use `state.trackingCatalog.addonTypes` for the type selector. Each resource page lists the types
+retained for the selected network or device before search, type filtering and pagination. To select
+one type, pass `type: 'OTHER'` and its `addonType` ID to the catalog route. Clear the cursor when
+changing filters. The same rules apply to archived networks.
 
 A non-null `itemKey` opens `state.resourceHistory` for the whole network. Use `state.trackingRelated`
 for the resource's known initiators or the parent device list when browsing a single device.

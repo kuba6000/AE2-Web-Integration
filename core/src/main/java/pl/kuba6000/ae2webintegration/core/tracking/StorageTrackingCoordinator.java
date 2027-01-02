@@ -399,8 +399,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     false,
                     Collections.emptyList(),
                     observation.flows(),
-                    flowDescriptions,
-                    Collections.emptyList());
+                    flowDescriptions);
             }
             if (active) terminals.observed(binding.key, binding.generation, observation);
             binding.history.observed(observation, stock, active, terminals, binding.capture);
@@ -487,8 +486,7 @@ public final class StorageTrackingCoordinator implements AutoCloseable {
                     false,
                     Collections.emptyList(),
                     Collections.emptyList(),
-                    Collections.emptyMap(),
-                    Collections.emptyList());
+                    Collections.emptyMap());
             }
             binding.history.flushOnDetach(observation, binding.capture);
         }

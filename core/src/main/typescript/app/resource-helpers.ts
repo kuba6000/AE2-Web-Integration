@@ -12,7 +12,7 @@ export {
 type ResourceIdentity = Readonly<Pick<ResourceDescription, 'registryNamespace' | 'registryPath'>>;
 type SearchableResource = ResourceIdentity & Readonly<Pick<ResourceDescription, 'displayName'>>;
 type FilterableResource = SearchableResource &
-    Readonly<Pick<StoredResource, 'resourceType' | 'quantity' | 'craftable'>>;
+    Readonly<Pick<StoredResource, 'resourceType' | 'addonType' | 'quantity' | 'craftable'>>;
 type SortableResource = SearchableResource & Readonly<Pick<StoredResource, 'quantity' | 'itemKey'>>;
 type SelectableResource = FilterableResource & SortableResource;
 
@@ -22,6 +22,7 @@ export type ResourceFilterOptions = Readonly<{
     filter: 'all' | 'stored' | 'craftable';
     showItems: boolean;
     showFluids: boolean;
+    hiddenAddonTypes?: readonly string[];
 }>;
 export type ResourceSortOptions = Readonly<{
     language: string;
@@ -69,10 +70,12 @@ function filterNamed<T extends FilterableResource>(
     options: ResourceFilterOptions
 ): NamedResource<T>[] {
     const terms = searchTerms(options.search, options.language);
+    const hidden = options.hiddenAddonTypes?.length ? new Set(options.hiddenAddonTypes) : null;
     return resources.filter(({ item, name }) => {
         if (!matchesSearch(item, name, terms, options.language)) return false;
         if (item.resourceType === 'ITEM' && !options.showItems) return false;
         if (item.resourceType === 'FLUID' && !options.showFluids) return false;
+        if (item.addonType && hidden?.has(item.addonType.id)) return false;
         if (options.filter === 'stored') return item.quantity > 0;
         if (options.filter === 'craftable') return item.craftable;
         return true;
@@ -90,7 +93,7 @@ function sortNamed<T extends SortableResource>(resources: NamedResource<T>[], op
             primary * (options.sortOrder === 'ascending' ? 1 : -1) ||
             a.name.localeCompare(b.name, options.language) ||
             registryId(a.item).localeCompare(registryId(b.item), options.language) ||
-            (a.item.itemKey || '').localeCompare(b.item.itemKey || '')
+            a.item.itemKey.localeCompare(b.item.itemKey)
         );
     });
 }
@@ -98,7 +101,7 @@ function sortNamed<T extends SortableResource>(resources: NamedResource<T>[], op
 /** Prepare an alphabetical catalogue once for all pickers in an editor. */
 export function resourceSearch<T extends SelectableResource>(items: readonly T[], language: string) {
     const collator = new Intl.Collator(language);
-    const rows = prepare(items.filter((item) => item.itemKey))
+    const rows = prepare(items)
         .map(({ item, name }) => {
             const id = registryId(item);
             return {
@@ -113,7 +116,7 @@ export function resourceSearch<T extends SelectableResource>(items: readonly T[]
             (a, b) =>
                 collator.compare(a.name, b.name) ||
                 collator.compare(a.id, b.id) ||
-                collator.compare(a.item.itemKey!, b.item.itemKey!)
+                collator.compare(a.item.itemKey, b.item.itemKey)
         );
     return (query: string, limit: number, craftableOnly: boolean) => {
         const terms = searchTerms(query, language);
@@ -127,7 +130,7 @@ export function resourceSearch<T extends SelectableResource>(items: readonly T[]
     };
 }
 
-/** Match all whitespace-separated terms; @terms search the registry namespace. OTHER remains visible. */
+/** Match all whitespace-separated terms; @terms search the registry namespace. Unknown types remain visible. */
 export function filterResources<T extends FilterableResource>(
     resources: readonly T[],
     options: ResourceFilterOptions

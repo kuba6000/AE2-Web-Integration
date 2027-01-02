@@ -117,10 +117,7 @@ const theme: ThemeDefinition = {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.textContent = `${resource.displayName} — ${locale.number(resource.quantity)}`;
-                button.setAttribute(
-                    'aria-pressed',
-                    String(state.selected?.itemKey === resource.itemKey && resource.itemKey !== null)
-                );
+                button.setAttribute('aria-pressed', String(state.selected?.itemKey === resource.itemKey));
                 button.addEventListener('click', () => application.select(resource));
                 li.append(button);
                 return li;

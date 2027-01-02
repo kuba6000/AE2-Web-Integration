@@ -13,9 +13,7 @@ import com.github.bsideup.jabel.Desugar;
 
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
-import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
-import pl.kuba6000.ae2webintegration.core.identity.StableKey;
 import pl.kuba6000.ae2webintegration.core.tracking.ResourceSnapshot;
 import pl.kuba6000.ae2webintegration.core.tracking.crafting.CompletedCrafting;
 
@@ -93,14 +91,12 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
          */
         public final @NotNull List<String> providers;
 
-        public ResourceTiming(@Nullable String registryNamespace, @Nullable String registryPath,
-            @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-            long timeSpentOn, long craftedTotal, double shareInCraftingTime, double shareInCraftingTimeCombined,
-            double craftsPerSec, @NotNull ArrayList<Timing> timings, @Nullable IconMappings.Reference icon,
-            @Nullable StableKey itemKey, @NotNull List<String> providers) {
-            super(registryNamespace, registryPath, displayName, componentCount, damage, resourceType, itemKey, icon);
+        private ResourceTiming(@NotNull ResourceSnapshot snapshot, @Nullable IconMappings mappings, long timeSpentOn,
+            double shareInCraftingTime, double shareInCraftingTimeCombined, double craftsPerSec,
+            @NotNull ArrayList<Timing> timings, @NotNull List<String> providers) {
+            super(snapshot.description(), mappings);
             this.timeSpentOn = timeSpentOn;
-            this.craftedTotal = craftedTotal;
+            this.craftedTotal = snapshot.quantity();
             this.shareInCraftingTime = shareInCraftingTime;
             this.shareInCraftingTimeCombined = shareInCraftingTimeCombined;
             this.craftsPerSec = craftsPerSec;
@@ -140,27 +136,13 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
                 timings.add(new Timing(interval.started(), interval.ended()));
             items.add(
                 new ResourceTiming(
-                    resource.description()
-                        .registryNamespace(),
-                    resource.description()
-                        .registryPath(),
-                    resource.description()
-                        .displayName(),
-                    resource.description()
-                        .componentCount(),
-                    resource.description()
-                        .damage(),
-                    resource.description()
-                        .resourceType(),
+                    resource,
+                    mappings,
                     spent,
-                    craftedTotal,
                     share,
                     combinedShare,
                     rate,
                     timings,
-                    resolveIcon(resource, mappings),
-                    resource.description()
-                        .itemKey(),
                     measured.providers()));
         }
         items.sort((first, second) -> Double.compare(second.shareInCraftingTime, first.shareInCraftingTime));
@@ -184,16 +166,5 @@ public record CraftingHistory(@NotNull ResourceStack finalOutput, long timeStart
             items,
             interfaceShare,
             info.requesters());
-    }
-
-    private static @Nullable IconMappings.Reference resolveIcon(@NotNull ResourceSnapshot resource,
-        @Nullable IconMappings mappings) {
-        return mappings == null || resource.description()
-            .itemKey() == null ? null
-                : mappings.resolve(
-                    resource.description()
-                        .itemKey(),
-                    resource.description()
-                        .baseKey());
     }
 }

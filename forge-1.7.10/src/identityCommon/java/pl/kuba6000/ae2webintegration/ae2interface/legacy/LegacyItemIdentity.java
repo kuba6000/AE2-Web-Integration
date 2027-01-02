@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -38,7 +39,9 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.hash.Funnels;
 import com.google.common.hash.PrimitiveSink;
 
+import appeng.api.storage.data.AEStackTypeRegistry;
 import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
 import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import cpw.mods.fml.common.registry.GameData;
@@ -96,7 +99,27 @@ public final class LegacyItemIdentity {
             null);
     }
 
-    public static @Nullable StableKey encode(@NotNull IAEStack<?> stack) {
+    public static @Nullable StableKey encode(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
+        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) return encodeCopy(stack, validId);
+        IAEStack<?> normalized = copy(stack, validId);
+        return normalized == null ? null : encodeCopy(normalized, validId);
+    }
+
+    /** A registered ID is the disk discriminator. Network IDs depend on the installed types. */
+    public static @Nullable IAEStackType<?> addonType(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
+        try {
+            IAEStackType<?> type = stack.getStackType();
+            if (type == null) return null;
+            String id = type.getId();
+            if (!validId.test(id) || IAEStack.ST_ITEM.equals(id) || IAEStack.ST_FLUID.equals(id)) return null;
+            return AEStackTypeRegistry.getType(id) == type ? type : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    /** Addon stacks must be detached and reset by copy before entering this path. */
+    public static @Nullable StableKey encodeCopy(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
         if (stack instanceof AEItemStack item) {
             return encode(
                 "item",
@@ -113,17 +136,56 @@ public final class LegacyItemIdentity {
                 0,
                 (NBTTagCompound) fluid.getTagCompound());
         }
-        return null;
+        IAEStackType<?> type = addonType(stack, validId);
+        if (type == null) return null;
+        String id;
+        NBTTagCompound tag;
+        try {
+            id = type.getId();
+            tag = stack.toNBTGeneric();
+            if (!id.equals(tag.getString("StackType"))) return null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        // Enforce canonical writer limits before a native reader can consume or modify the payload.
+        StableKey key = encode("ae-stack", id, 0, tag);
+        if (key == null) return null;
+        try {
+            IAEStack<?> decoded = type.loadStackFromNBT(tag);
+            return decoded != null && decoded.getStackType() == type && sameIdentity(stack, decoded) ? key : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
-    public static @NotNull IAEStack<?> copy(@NotNull IAEStack<?> stack) {
-        if (!(stack instanceof AEItemStack) && !(stack instanceof AEFluidStack)) {
-            throw new UnsupportedOperationException("Unsupported legacy resource identity");
+    private static boolean sameIdentity(@NotNull IAEStack<?> stack, @NotNull IAEStack<?> other) {
+        return stack.equals(other) && other.equals(stack) && stack.hashCode() == other.hashCode();
+    }
+
+    public static @Nullable IAEStack<?> copy(@NotNull IAEStack<?> stack, @NotNull Predicate<String> validId) {
+        if (stack instanceof AEItemStack || stack instanceof AEFluidStack) {
+            // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
+            IAEStack<?> result = stack.copy();
+            result.reset();
+            return result;
         }
-        // Follow AE2's native identity-sharing contract; only amount/crafting state is reset.
-        IAEStack<?> result = stack.copy();
-        result.reset();
-        return result;
+        if (addonType(stack, validId) == null) return null;
+        try {
+            IAEStack<?> result = stack.copy();
+            if (result == null || result == stack || result.getStackType() != stack.getStackType()) return null;
+            result.reset();
+            // The reverse cache probes a retained copy with live stacks from any grid.
+            if (!sameIdentity(stack, result) || result.getStackSize() != 0
+                || result.isCraftable()
+                || result.getCountRequestable() != 0
+                || result.getCountRequestableCrafts() != 0
+                || result.getUsedPercent() != 0) {
+                return null;
+            }
+            return result;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
     private static @Nullable StableKey encode(String kind, @Nullable String registry, int metadata,

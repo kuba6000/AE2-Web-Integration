@@ -77,8 +77,8 @@ public final class CpuReader {
         if (busy) {
             IAEGenericStack output = cpu.web$getFinalOutput();
             if (output != null) {
-                Draft outputDraft = draft(output.web$what(), listing, true);
-                finalOutput = new ResourceSnapshot(outputDraft.description, output.web$amount());
+                ResourceDescriptor description = listing.describe(output.web$what());
+                if (description != null) finalOutput = new ResourceSnapshot(description, output.web$amount());
             }
             tracking = AE2JobTracker.findActiveJob(cpu);
             IStackList active = AE2Controller.AE2Interface.web$createStackList();
@@ -86,43 +86,61 @@ public final class CpuReader {
             IStackList stored = AE2Controller.AE2Interface.web$createStackList();
             cpu.web$getItemLists(active, pending, stored);
             for (IAEGenericStack stack : active.web$stacks())
-                drafts.computeIfAbsent(stack.web$what(), resource -> draft(resource, listing, baseKeys)).active += stack
-                    .web$amount();
-            for (IAEGenericStack stack : pending.web$stacks()) drafts
-                .computeIfAbsent(stack.web$what(), resource -> draft(resource, listing, baseKeys)).pending += stack
-                    .web$amount();
+                drafts.computeIfAbsent(stack.web$what(), ignored -> new Draft()).active += stack.web$amount();
+            for (IAEGenericStack stack : pending.web$stacks())
+                drafts.computeIfAbsent(stack.web$what(), ignored -> new Draft()).pending += stack.web$amount();
             for (IAEGenericStack stack : stored.web$stacks())
-                drafts.computeIfAbsent(stack.web$what(), resource -> draft(resource, listing, baseKeys)).stored += stack
-                    .web$amount();
+                drafts.computeIfAbsent(stack.web$what(), ignored -> new Draft()).stored += stack.web$amount();
             if (tracking != null) {
                 for (IAEKey key : tracking.timeSpentOn.keySet()) {
-                    drafts.computeIfAbsent(key, resource -> draft(resource, listing, baseKeys)).tracking = tracking(
-                        tracking,
-                        key);
+                    drafts.computeIfAbsent(key, ignored -> new Draft()).tracking = tracking(tracking, key);
+                }
+            }
+        }
+        List<CpuObservation.Row> rows = new ArrayList<>();
+        Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
+        for (Map.Entry<IAEKey, Draft> entry : drafts.entrySet()) {
+            IAEKey resource = entry.getKey();
+            StableKey itemKey;
+            try {
+                itemKey = listing.remember(resource);
+            } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+                continue;
+            }
+            if (itemKey == null) continue;
+            rows.add(
+                new CpuObservation.Row(
+                    itemKey,
+                    entry.getValue()
+                        .amounts()));
+            descriptions.put(
+                itemKey,
+                baseKeys ? ResourceSnapshot.describe(resource, itemKey)
+                    : ResourceDescriptor.capture(resource, itemKey, null));
+        }
+        // A later resource can invalidate a previously admitted row or the job output.
+        if (AE2Controller.itemIdentities.hasAmbiguities()) {
+            rows.removeIf(row -> {
+                if (!AE2Controller.itemIdentities.isAmbiguous(row.itemKey())) return false;
+                descriptions.remove(row.itemKey());
+                listing.exclude(row.itemKey());
+                return true;
+            });
+            if (finalOutput != null) {
+                StableKey outputKey = finalOutput.description()
+                    .itemKey();
+                if (AE2Controller.itemIdentities.isAmbiguous(outputKey)) {
+                    listing.exclude(outputKey);
+                    finalOutput = null;
                 }
             }
         }
         CpuObservation.Header header = header(cpu, busy, finalOutput, tracking);
-        List<CpuObservation.Row> rows = new ArrayList<>();
-        Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
-        List<CpuObservation.UnkeyedRow> unkeyed = new ArrayList<>();
-        for (Draft draft : drafts.values()) {
-            CpuObservation.Amounts amounts = draft.amounts();
-            if (draft.itemKey == null) unkeyed.add(new CpuObservation.UnkeyedRow(draft.description, amounts));
-            else {
-                rows.add(new CpuObservation.Row(draft.itemKey, amounts));
-                descriptions.put(draft.itemKey, draft.description);
-            }
-        }
         listing.commit();
-        return new CpuObservation(true, header, rows, Collections.emptySet(), descriptions, unkeyed);
+        return new CpuObservation(true, header, rows, Collections.emptySet(), descriptions);
     }
 
-    /**
-     * Reads the header and the given resources from bulk native lists. A resource
-     * without a stable identity can only be replaced together with its siblings, and an idle CPU has no resources,
-     * so those cases return the full observation instead.
-     */
+    /** Reads only requested supported resources. Idle CPUs replace the previous view with an empty one. */
     public static @NotNull CpuObservation read(@NotNull IIdentityHolder owner, @NotNull ICraftingCPUCluster cpu,
         @NotNull Collection<IAEKey> keys) {
         if (!cpu.web$isBusy()) return read(owner, cpu, true);
@@ -131,12 +149,15 @@ public final class CpuReader {
             StableKey itemKey;
             try {
                 itemKey = AE2Controller.itemIdentities.remember(owner, key);
-            } catch (RuntimeException conflicted) {
+            } catch (ItemIdentityRegistry.Ambiguous conflicted) {
                 return read(owner, cpu, true);
+            } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+                continue;
             }
-            if (itemKey == null) return read(owner, cpu, true);
+            if (itemKey == null) continue;
             itemKeys.put(key, itemKey);
         }
+        if (itemKeys.isEmpty()) return readHeader(owner, cpu);
         AE2JobTracker.JobTrackingInfo tracking = AE2JobTracker.findActiveJob(cpu);
         IStackList active = AE2Controller.AE2Interface.web$createStackList();
         IStackList pending = AE2Controller.AE2Interface.web$createStackList();
@@ -149,6 +170,11 @@ public final class CpuReader {
         for (Map.Entry<IAEKey, StableKey> entry : itemKeys.entrySet()) {
             IAEKey key = entry.getKey();
             StableKey itemKey = entry.getValue();
+            if (AE2Controller.itemIdentities.isAmbiguous(itemKey)) {
+                missing.add(itemKey);
+                AE2Controller.itemIdentities.release(owner, itemKey);
+                continue;
+            }
             CpuObservation.Amounts amounts = new CpuObservation.Amounts(
                 active.web$getAmount(key),
                 pending.web$getAmount(key),
@@ -167,23 +193,23 @@ public final class CpuReader {
                 descriptions.put(itemKey, ResourceSnapshot.describe(key, itemKey));
             }
         }
-        return new CpuObservation(
-            false,
-            header(cpu, true, finalOutput, tracking),
-            rows,
-            missing,
-            descriptions,
-            Collections.emptyList());
+        return new CpuObservation(false, header(cpu, true, finalOutput, tracking), rows, missing, descriptions);
     }
 
     /** Reads only detached CPU metadata, without enumerating resource lists. Server thread only. */
-    static @NotNull CpuObservation.Header readHeader(@NotNull IIdentityHolder owner, @NotNull ICraftingCPUCluster cpu) {
+    static @NotNull CpuObservation readHeader(@NotNull IIdentityHolder owner, @NotNull ICraftingCPUCluster cpu) {
         boolean busy = cpu.web$isBusy();
-        return header(
+        CpuObservation.Header header = header(
             cpu,
             busy,
             busy ? readOutput(owner, cpu.web$getFinalOutput()) : null,
             busy ? AE2JobTracker.findActiveJob(cpu) : null);
+        return new CpuObservation(
+            false,
+            header,
+            Collections.emptyList(),
+            Collections.emptySet(),
+            Collections.emptyMap());
     }
 
     /** Retains the current output for subsequent actions under its job or live-view owner. */
@@ -194,10 +220,10 @@ public final class CpuReader {
         StableKey itemKey;
         try {
             itemKey = AE2Controller.itemIdentities.remember(owner, resource);
-        } catch (RuntimeException unavailable) {
-            itemKey = null;
+        } catch (IllegalArgumentException | UnsupportedOperationException invalid) {
+            return null;
         }
-        return ResourceSnapshot.capture(resource, output.web$amount(), itemKey);
+        return itemKey == null ? null : ResourceSnapshot.capture(resource, output.web$amount(), itemKey);
     }
 
     private static CpuObservation.Header header(ICraftingCPUCluster cpu, boolean busy,
@@ -232,32 +258,12 @@ public final class CpuReader {
             waitingSince == null ? 0 : waitingSince);
     }
 
-    private static Draft draft(IAEKey resource, ItemIdentityRegistry.Listing listing, boolean baseKeys) {
-        StableKey itemKey = null;
-        try {
-            itemKey = listing.remember(resource);
-        } catch (RuntimeException unavailable) {
-            // An optional identity failure must not hide the resource's work; it is listed without a key.
-        }
-        return new Draft(
-            itemKey,
-            baseKeys ? ResourceSnapshot.describe(resource, itemKey)
-                : ResourceDescriptor.capture(resource, itemKey, null));
-    }
-
     private static final class Draft {
 
-        private final @Nullable StableKey itemKey;
-        private final ResourceDescriptor description;
         private long active;
         private long pending;
         private long stored;
         private @Nullable CpuObservation.Tracking tracking;
-
-        private Draft(@Nullable StableKey itemKey, ResourceDescriptor description) {
-            this.itemKey = itemKey;
-            this.description = description;
-        }
 
         private CpuObservation.Amounts amounts() {
             return new CpuObservation.Amounts(active, pending, stored, tracking);

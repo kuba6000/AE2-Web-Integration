@@ -4,7 +4,9 @@ import { createPinActions } from './pin-actions.js';
 import { standingOrdersHref, trackingHref } from '../../app/router.js';
 import { recentTrackingLines } from './recent-tracking.js';
 import type { Translator } from '../../app/i18n.js';
-import { filterResources, registryId, selectResources, sortResources } from '../../app/resource-helpers.js';
+import { filterResources, registryId, selectResources } from '../../app/resource-helpers.js';
+import { addonLabels } from '../../app/addon-types.js';
+import type { AddonType } from '../../app/api-types.js';
 import { plainMinecraftText } from '../../app/minecraft-text.js';
 import { renderMinecraftText } from './minecraft-text.js';
 import { element } from './dom.js';
@@ -25,12 +27,16 @@ function iconButton(group: 'filter' | 'sort' | 'sortOrder' | 'showItems' | 'show
 }
 
 export function resourceMetadata(
-    item: Pick<ThemeState['items'][number], 'registryNamespace' | 'registryPath' | 'damage' | 'componentCount'>,
+    item: Pick<
+        ThemeState['items'][number],
+        'registryNamespace' | 'registryPath' | 'damage' | 'componentCount' | 'addonType'
+    >,
     tag: 'span' | 'p',
     locale: Translator
 ) {
     const id = registryId(item);
     const lines: HTMLElement[] = id ? [element('code', id)] : [];
+    if (item.addonType) lines.push(element(tag, item.addonType.label || item.addonType.id));
     if (item.damage !== 0) {
         lines.push(element(tag, `${locale.t('damage')}: ${locale.number(item.damage)}`));
     }
@@ -142,8 +148,8 @@ export function createResourceTerminal(
         const inventory =
             quantitiesKnown && pins.length ? new Map(state.items.map((item) => [item.itemKey, item])) : undefined;
         for (const [index, pin] of pins.entries()) {
-            const current = inventory?.get(pin.itemKey);
-            const item = current ?? { ...pin.resource!, quantity: 0, craftable: false };
+            const current = inventory?.get(pin.itemKey!);
+            const item = current ?? { ...pin.resource!, itemKey: pin.itemKey!, quantity: 0, craftable: false };
             const row = pinRows.get(pin.pinKey) ?? createItemRow(item);
             pinRows.set(pin.pinKey, row);
             if (row.item.displayName !== item.displayName || !row.language)
@@ -185,6 +191,63 @@ export function createResourceTerminal(
             };
         }
     > = root.querySelectorAll('.tool-button');
+    const addonButton = element('button', '…', 'tool-button');
+    addonButton.type = 'button';
+    addonButton.hidden = true;
+    const addonMenu = element('div', '', 'window-frame resource-menu addon-types');
+    addonMenu.popover = 'auto';
+    addonButton.popoverTargetElement = addonMenu;
+    controls.terminalTools.querySelector('[data-theme-label="resourceKinds"]')!.append(addonButton, addonMenu);
+    addonMenu.addEventListener('toggle', () => {
+        if (!addonMenu.matches(':popover-open')) return;
+        const bounds = addonButton.getBoundingClientRect();
+        addonMenu.style.left = `${Math.max(8, Math.min(bounds.right + 4, innerWidth - addonMenu.offsetWidth - 8))}px`;
+        addonMenu.style.top = `${Math.max(8, Math.min(bounds.top, innerHeight - addonMenu.offsetHeight - 8))}px`;
+        addonMenu.querySelector('input')?.focus();
+    });
+    const addonChecks = new Map<string, HTMLInputElement>();
+    function renderAddonTypes(types: Map<string, AddonType> | undefined) {
+        if (types) {
+            for (const [id, check] of addonChecks) {
+                if (!types.has(id)) {
+                    check.parentElement!.remove();
+                    addonChecks.delete(id);
+                }
+            }
+            for (const [id, name] of addonLabels(types.values())) {
+                let check = addonChecks.get(id);
+                if (!check) {
+                    const input = element('input');
+                    input.type = 'checkbox';
+                    input.onchange = () => {
+                        const hidden = state.preferences.hiddenAddonTypes;
+                        application.preference(
+                            'hiddenAddonTypes',
+                            input.checked ? hidden.filter((value) => value !== id) : [...hidden, id]
+                        );
+                    };
+                    const label = element('label');
+                    label.append(input, element('span'));
+                    addonMenu.append(label);
+                    addonChecks.set(id, input);
+                    check = input;
+                }
+                const caption = check.nextElementSibling!;
+                if (caption.textContent !== name) caption.textContent = name;
+            }
+            addonButton.hidden = !types.size;
+            if (!types.size) addonMenu.hidePopover();
+        }
+        addonButton.title = locale.t('addonTypes');
+        addonButton.setAttribute('aria-label', addonButton.title);
+        const hidden = state.preferences.hiddenAddonTypes;
+        let visible = 0;
+        for (const [id, check] of addonChecks) {
+            check.checked = !hidden.includes(id);
+            if (check.checked) visible++;
+        }
+        addonButton.textContent = visible === addonChecks.size ? '…' : `${visible}/${addonChecks.size}`;
+    }
     const itemIcons = application.icons.observe(controls.itemScroll, iconCanvas.paint);
     const slots = createSlotGrid(controls.items, controls.itemScroll, controls.terminal);
     lifetime.onCleanup(() => slots.dispose());
@@ -298,6 +361,7 @@ export function createResourceTerminal(
             state.preferences.sortOrder,
             state.preferences.showItems,
             state.preferences.showFluids,
+            JSON.stringify(state.preferences.hiddenAddonTypes),
             state.preferences.autoRefresh,
             language,
             state.route.gridKey,
@@ -316,9 +380,20 @@ export function createResourceTerminal(
         const changed = resetOrder || listInput?.items !== state.items;
         const pinnedKeys = new Set(terminalPins().map((pin) => pin.itemKey));
         const ordinaryItems = pinnedKeys.size
-            ? state.items.filter((item) => !item.itemKey || !pinnedKeys.has(item.itemKey))
+            ? state.items.filter((item) => !pinnedKeys.has(item.itemKey))
             : state.items;
         if (changed) {
+            type Item = ThemeState['items'][number];
+            const current = resetOrder ? null : new Map<string, Item>();
+            const types = listInput?.items === state.items ? undefined : new Map<string, AddonType>();
+            // Reuse the live update pass, including pinned and filtered-out rows.
+            if (types) {
+                for (const item of state.items) {
+                    if (item.addonType) types.set(item.addonType.id, item.addonType);
+                    current?.set(item.itemKey, item);
+                }
+            }
+            renderAddonTypes(types);
             if (listInput?.signature !== signature) {
                 page = 0;
                 controls.itemScroll.scrollTop = 0;
@@ -329,44 +404,29 @@ export function createResourceTerminal(
                 filter: state.preferences.filter,
                 showItems: state.preferences.showItems,
                 showFluids: state.preferences.showFluids,
+                hiddenAddonTypes: state.preferences.hiddenAddonTypes,
                 sort: state.preferences.sort,
                 sortOrder: state.preferences.sortOrder
             };
-            if (resetOrder) {
+            if (!current) {
                 allFiltered = selectResources(ordinaryItems, options);
                 scheduleOrdering();
             } else {
-                const current = new Map(state.items.map((item) => [item.itemKey ?? item, item]));
-                const existing = new Set(allFiltered.map((item) => item.itemKey ?? item));
+                const existing = new Set(allFiltered.map((item) => item.itemKey));
                 const added = filterResources(
-                    ordinaryItems.filter((item) => !existing.has(item.itemKey ?? item)),
+                    ordinaryItems.filter((item) => !existing.has(item.itemKey)),
                     options
                 );
-                const anonymous = sortResources(
-                    added.filter((item) => !item.itemKey),
-                    options
-                );
-                let anonymousSlot = 0;
-                allFiltered = allFiltered.flatMap((item) => {
-                    const latest = current.get(item.itemKey ?? item);
-                    if (item.itemKey && latest !== item) changedOrderKeys.add(item.itemKey);
-                    if (latest) return [latest];
-                    if (!item.itemKey) {
-                        // Refill anonymous positions without claiming that replacement resources share identity.
-                        const replacement = anonymous[anonymousSlot++];
-                        if (!replacement) return [];
-                        existing.add(replacement);
-                        return [replacement];
-                    }
-                    return [item.quantity === 0 && !item.craftable ? item : { ...item, quantity: 0, craftable: false }];
+                allFiltered = allFiltered.map((item) => {
+                    const latest = current.get(item.itemKey);
+                    if (latest !== item) changedOrderKeys.add(item.itemKey);
+                    return (
+                        latest ??
+                        (item.quantity === 0 && !item.craftable ? item : { ...item, quantity: 0, craftable: false })
+                    );
                 });
-                for (const item of added) if (item.itemKey) changedOrderKeys.add(item.itemKey);
-                if (added.length)
-                    allFiltered = [
-                        ...allFiltered,
-                        ...added.filter((item) => item.itemKey),
-                        ...anonymous.filter((item) => !existing.has(item))
-                    ];
+                for (const item of added) changedOrderKeys.add(item.itemKey);
+                if (added.length) allFiltered = allFiltered.concat(added);
             }
             listInput = { items: state.items, signature, snapshot: state.itemSnapshotRevision };
             renderPage();
@@ -378,7 +438,7 @@ export function createResourceTerminal(
         if (menuItem) {
             const current = currentResource(menuItem);
             if (current) menuItem = current;
-            menuCraft.disabled = !current?.craftable || !current.itemKey;
+            menuCraft.disabled = !current?.craftable;
             menuPins.render(state, locale, menuGrid, menuItem.itemKey);
         }
         let message = '';
@@ -406,7 +466,7 @@ export function createResourceTerminal(
     const menuPins = createPinActions(application, true, () => closeResourceMenu(true));
     resourceMenu.append(menuPins.element);
     menuTracking.addEventListener('click', () => {
-        if (!menuItem?.itemKey || !menuGrid) return;
+        if (!menuItem || !menuGrid) return;
         const href = trackingHref(menuGrid, menuItem.itemKey);
         closeResourceMenu(false);
         location.hash = href;
@@ -422,7 +482,7 @@ export function createResourceTerminal(
         menuItem = null;
     }
     function currentResource(item: ThemeState['items'][number]) {
-        return state.items.find((current) => (item.itemKey ? current.itemKey === item.itemKey : current === item));
+        return state.items.find((current) => current.itemKey === item.itemKey);
     }
     function showResourceMenu(item: ThemeState['items'][number], source: HTMLElement, x: number, y: number) {
         const current = currentResource(item);
@@ -435,9 +495,8 @@ export function createResourceTerminal(
         menuSource = source;
         menuGrid = state.route.gridKey;
         menuCraft.textContent = locale.common('craft');
-        menuCraft.disabled = !current?.craftable || !current.itemKey;
+        menuCraft.disabled = !current?.craftable;
         menuTracking.textContent = locale.t('viewTracking');
-        menuTracking.disabled = !item.itemKey;
         menuPins.render(state, locale, menuGrid, item.itemKey);
         resourceMenu.hidden = false;
         resourceMenu.style.left = `${Math.max(8, Math.min(x, innerWidth - resourceMenu.offsetWidth - 8))}px`;
@@ -448,7 +507,7 @@ export function createResourceTerminal(
         const item = menuItem && currentResource(menuItem);
         const source = menuSource;
         closeResourceMenu(false);
-        if (item?.craftable && item.itemKey && source) craftingView.open(item, source);
+        if (item?.craftable && source) craftingView.open(item, source);
     });
     resourceMenu.addEventListener('keydown', (event) => {
         const actions = [menuCraft, menuTracking, ...menuPins.buttons].filter(
@@ -494,7 +553,7 @@ export function createResourceTerminal(
         button.addEventListener('click', () => {
             const item = currentResource(row.item);
             if (!item) {
-                if (row.pinned && row.item.itemKey && state.route.gridKey)
+                if (row.pinned && state.route.gridKey)
                     location.hash = trackingHref(state.route.gridKey, row.item.itemKey);
                 return;
             }
@@ -503,11 +562,11 @@ export function createResourceTerminal(
             mobile.open(controls.resourcePanel, locale.common('details'), button);
         });
         button.addEventListener('mousedown', (event) => {
-            if (event.button === 1 && row.item.craftable && row.item.itemKey) event.preventDefault();
+            if (event.button === 1 && row.item.craftable) event.preventDefault();
         });
         button.addEventListener('auxclick', (event) => {
             const item = currentResource(row.item);
-            if (event.button !== 1 || !item?.craftable || !item.itemKey) return;
+            if (event.button !== 1 || !item?.craftable) return;
             event.preventDefault();
             application.select(item, 3600000);
             hideTooltip();
@@ -555,16 +614,15 @@ export function createResourceTerminal(
         const pageSize = configuredSize === 'all' ? Math.max(1, allFiltered.length) : configuredSize;
         const list = controls.items;
         const focused = rows.find((row) => row.button === document.activeElement);
-        const previous = new Map(rows.map((row) => [row.item.itemKey ?? row.item, row]));
+        const previous = new Map(rows.map((row) => [row.item.itemKey, row]));
         const changedRows = new Set<ReturnType<typeof createItemRow>>();
         page = Math.min(page, Math.max(0, Math.ceil(allFiltered.length / pageSize) - 1));
         // Reordering can blur a focused button; restoring focus must preserve tooltip dismissal.
         updatingRows = true;
         const next = allFiltered.slice(page * pageSize, (page + 1) * pageSize).map((item) => {
-            const row = previous.get(item.itemKey ?? item) || createItemRow(item);
+            const row = previous.get(item.itemKey) || createItemRow(item);
             const initial = !row.language;
-            if (initial || row.item !== item || (item.itemKey && changedOrderKeys.has(item.itemKey)))
-                changedRows.add(row);
+            if (initial || row.item !== item || changedOrderKeys.has(item.itemKey)) changedRows.add(row);
             const languageChanged = row.language !== language;
             const nameChanged = initial || row.item.displayName !== item.displayName;
             const quantityChanged = initial || row.item.quantity !== item.quantity;
@@ -626,9 +684,9 @@ export function createResourceTerminal(
         const item = state.selected;
         historyView.render(state, locale);
         pinDetails.render(state, locale, state.route.gridKey, item?.itemKey ?? null);
-        controls.order.hidden = !item?.craftable || !item.itemKey;
+        controls.order.hidden = !item?.craftable;
         keepStocked.hidden = controls.order.hidden;
-        if (item?.craftable && item.itemKey && state.route.gridKey) {
+        if (item?.craftable && state.route.gridKey) {
             keepStocked.href = standingOrdersHref(state.route.gridKey, { order: null, itemKey: item.itemKey });
             keepStocked.textContent = locale.common('keepStockedAction');
         }
@@ -648,13 +706,11 @@ export function createResourceTerminal(
                 element('p', locale.common(item.craftable ? 'craftableYes' : 'craftableNo')),
                 ...recentTrackingLines(state.recent, item.itemKey, locale)
             );
-            if (item.itemKey) {
-                const key = element('p');
-                key.append(element('span', `${locale.t('resourceKey')}:`), ' ', element('code', item.itemKey));
-                details.append(key);
-            } else details.append(element('p', locale.common('identityUnavailable'), 'hint'));
+            const key = element('p');
+            key.append(element('span', `${locale.t('resourceKey')}:`), ' ', element('code', item.itemKey));
+            details.append(key);
         }
-        if (item.craftable && item.itemKey) {
+        if (item.craftable) {
             const order = craftingView.order(item, state.crafting, locale);
             if (order.parentNode !== controls.order) controls.order.append(order);
         }
@@ -839,6 +895,7 @@ export function createResourceTerminal(
                 refreshItemTooltip();
             } else {
                 stopOrdering();
+                addonMenu.hidePopover();
                 changedOrderKeys.clear();
                 listInput = undefined;
                 if (itemTooltip || toolTooltip) hideTooltip();

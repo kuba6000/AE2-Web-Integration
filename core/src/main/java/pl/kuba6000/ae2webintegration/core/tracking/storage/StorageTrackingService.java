@@ -82,10 +82,8 @@ public final class StorageTrackingService implements AutoCloseable {
             throw new IllegalArgumentException("A stock sample requires observed stock");
         State state = states.get(gridKey);
         if (closed || state == null || state.generation != generation) return false;
-        long cost = 1L + observation.unkeyed()
+        long cost = 1L + observation.rows()
             .size()
-            + observation.rows()
-                .size()
             + observation.flows()
                 .size();
         if (queuedRows.addAndGet(cost) > maxQueuedRows) {

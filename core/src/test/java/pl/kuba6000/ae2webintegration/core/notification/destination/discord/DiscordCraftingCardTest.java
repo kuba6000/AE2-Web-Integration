@@ -61,7 +61,7 @@ class DiscordCraftingCardTest {
                 renderer.render(message(StableKey.random(), base, false, "Powered Rail"), pack));
             assertTrue(count(baseImage, baseColor) > 4000, "Missing variants must use their base icon");
             BufferedImage missingImage = decode(
-                renderer.render(message(null, null, false, "Unsupported resource"), pack));
+                renderer.render(message(StableKey.random(), null, false, "Missing icon"), pack));
             assertEquals(0, count(missingImage, exactColor));
             assertEquals(exactImage.getWidth(), missingImage.getWidth());
         }
@@ -72,11 +72,11 @@ class DiscordCraftingCardTest {
     @Test
     void cardsRemainBoundedWithoutIconsAndLongFormattedNamesDoNotChangeTheirSize() throws Exception {
         DiscordCraftingCard renderer = new DiscordCraftingCard();
-        BufferedImage normal = decode(renderer.render(message(null, null, false, "Powered Rail"), null));
+        BufferedImage normal = decode(renderer.render(message(StableKey.random(), null, false, "Powered Rail"), null));
         BufferedImage longName = decode(
             renderer.render(
                 message(
-                    null,
+                    StableKey.random(),
                     null,
                     true,
                     "§a" + String.join("", Collections.nCopies(5000, "Very long resource name "))),
@@ -91,7 +91,7 @@ class DiscordCraftingCardTest {
     @Test
     void requesterNamesAreVisibleInTheirOwnBoundedCardRow() throws Exception {
         DiscordCraftingCard renderer = new DiscordCraftingCard();
-        CraftingMessage unknown = message(null, null, false, "Powered Rail");
+        CraftingMessage unknown = message(StableKey.random(), null, false, "Powered Rail");
         CraftingMessage single = new CraftingMessage(
             unknown.gridName(),
             unknown.cpuName(),

@@ -60,7 +60,6 @@ export function createCpuResources(
     let updatingRows = false;
     let order: ReturnType<typeof createResourceRow>[] = [];
     let snapshotRevision = -1;
-    let unkeyedRevision = -1;
     let lastItems: readonly CpuResource[] | null = null;
     let lastIcons: ThemeState['cpus']['icons'];
     let tracked = false;
@@ -262,7 +261,7 @@ export function createCpuResources(
         }
         const ordering = effectiveSort();
         if (force || reorder) renderControls(tracked);
-        const changed = incoming !== lastItems || unkeyedRevision !== state.unkeyedRevision;
+        const changed = incoming !== lastItems;
         if (!changed && !force && !reorder && lastIcons === state.icons) {
             if (geometryChanged) slots.update(order.length);
             return;
@@ -278,29 +277,14 @@ export function createCpuResources(
                 terms.every((term) => (term.startsWith('@') ? mod.includes(term.slice(1)) : value.includes(term)))
             );
         };
-        const replaceAnonymous = unkeyedRevision !== state.unkeyedRevision;
-        const anonymousPositions = replaceAnonymous ? new Map(order.map((row, index) => [row, index])) : null;
         const current = new Set<string>();
-        let anonymous = 0;
         let iconsChanged = lastIcons !== state.icons;
         let membershipChanged = false;
         updatingRows = true;
         for (const item of incoming ?? []) {
-            // Anonymous keys name positions in this replacement list, never resource identities.
-            const key = item.itemKey ? `key:${item.itemKey}` : `anonymous:${anonymous++}`;
+            const key = item.itemKey;
             current.add(key);
             let row = itemRows.get(key);
-            if (row && !item.itemKey && replaceAnonymous) {
-                const replacement = createResourceRow(item);
-                const index = anonymousPositions?.get(row);
-                if (index !== undefined) {
-                    order[index] = replacement;
-                    row.li.replaceWith(replacement.li);
-                }
-                row = replacement;
-                itemRows.set(key, row);
-                iconsChanged = true;
-            }
             if (!row) {
                 row = createResourceRow(item);
                 itemRows.set(key, row);
@@ -370,7 +354,6 @@ export function createCpuResources(
                 focused.button.focus({ preventScroll: true });
         } else if (changed) queueOrder();
         lastItems = incoming;
-        unkeyedRevision = state.unkeyedRevision;
         lastIcons = state.icons;
         if (membershipChanged || geometryChanged) slots.update(order.length);
         if (iconsChanged || membershipChanged)
@@ -386,9 +369,8 @@ export function createCpuResources(
 
     function renderTiming() {
         if (!selectedRoute || !state.detail?.items || state.error) return;
-        let anonymous = 0;
         for (const item of state.detail.items) {
-            const row = itemRows.get(item.itemKey ? `key:${item.itemKey}` : `anonymous:${anonymous++}`);
+            const row = itemRows.get(item.itemKey);
             if (!row?.present) continue;
             row.item = item;
             if (row.li.parentNode) paintTiming(row);

@@ -45,7 +45,6 @@ public final class CpuTopic extends LiveTopic {
         null);
     private final Map<StableKey, CpuObservation.Row> rows = new HashMap<>();
     private final Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
-    private List<CpuObservation.UnkeyedRow> unkeyed = Collections.emptyList();
     private CpuObservation.Header header = IDLE;
 
     /**
@@ -80,32 +79,28 @@ public final class CpuTopic extends LiveTopic {
      * @param definitions full rows for new or changed resources, replacing rows with the same itemKey. Streamed time
      *                    ratios are not calculated; derive them from processing times and the job elapsed time
      * @param removed     resource keys to remove from the CPU resource list
-     * @param unkeyed     complete replacement of rows without keys; null keeps the previous list, empty clears it.
      *                    Derive time ratios as for definitions
      * @param cpu         updated CPU details; null keeps the previous details. Its items field is null and must not
      *                    clear the resource list. Extend timeElapsed from local receipt time while isBusy and
      *                    hasTrackingInfo are true
      * @param icons       atlas metadata for this event's icon references; null adds none. Resolve icon.page against
      *                    these pages, not the snapshot's pages. A changed packId requires a new snapshot
-     * @example unkeyed null
      * @example cpu null
      * @example icons null
      */
     @Desugar
     private record Delta(@NotNull LiveView view, @NotNull List<Value> updates, @NotNull List<CpuResource> definitions,
-        @NotNull List<StableKey> removed, @Nullable List<CpuResource> unkeyed, @Nullable GetCPUClusterData cpu,
-        @Nullable IconMappings icons) implements IResponseBody {}
+        @NotNull List<StableKey> removed, @Nullable GetCPUClusterData cpu, @Nullable IconMappings icons)
+        implements IResponseBody {}
 
     @Desugar
     private record Update(@NotNull LiveView view, long at, @NotNull List<Value> updates,
         @NotNull List<CpuObservation.Row> definitions, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
-        @NotNull List<StableKey> removed, @Nullable List<CpuObservation.UnkeyedRow> unkeyed,
-        @Nullable CpuObservation.Header header) implements LiveUpdate {
+        @NotNull List<StableKey> removed, @Nullable CpuObservation.Header header) implements LiveUpdate {
 
         @Override
         public boolean describes() {
-            return !definitions.isEmpty() || unkeyed != null && !unkeyed.isEmpty()
-                || header != null && header.finalOutput() != null;
+            return !definitions.isEmpty() || header != null && header.finalOutput() != null;
         }
 
         @Override
@@ -113,10 +108,8 @@ public final class CpuTopic extends LiveTopic {
             return new Delta(
                 view,
                 updates,
-                resources(definitions, descriptions, Collections.emptyList(), at, mappings),
+                resources(definitions, descriptions, at, mappings),
                 removed,
-                unkeyed == null ? null
-                    : resources(Collections.emptyList(), Collections.emptyMap(), unkeyed, at, mappings),
                 header == null ? null : new GetCPUClusterData(header, at, mappings),
                 mappings);
         }
@@ -131,32 +124,23 @@ public final class CpuTopic extends LiveTopic {
     }
 
     /**
-     * Resource rows with their measurements as of {@code at}, without derived ratios. Unkeyed rows follow keyed ones.
+     * Resource rows with their measurements as of {@code at}, without derived ratios.
      */
-    private static @NotNull List<CpuResource> resources(@NotNull List<CpuObservation.Row> rows,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull List<CpuObservation.UnkeyedRow> unkeyed,
-        long at, @Nullable IconMappings mappings) {
-        List<CpuResource> result = new ArrayList<>(rows.size() + unkeyed.size());
+    private static @NotNull ArrayList<CpuResource> resources(@NotNull List<CpuObservation.Row> rows,
+        @NotNull Map<StableKey, ResourceDescriptor> descriptions, long at, @Nullable IconMappings mappings) {
+        ArrayList<CpuResource> result = new ArrayList<>(rows.size());
         for (CpuObservation.Row row : rows) {
             result.add(new CpuResource(descriptions.get(row.itemKey()), row.amounts(), at, mappings));
-        }
-        for (CpuObservation.UnkeyedRow row : unkeyed) {
-            result.add(new CpuResource(row.description(), row.amounts(), at, mappings));
         }
         return result;
     }
 
     /** The detail response's resource list: with derived timing ratios while tracked, active resources first. */
     public static @NotNull ArrayList<CpuResource> items(@NotNull List<CpuObservation.Row> rows,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull List<CpuObservation.UnkeyedRow> unkeyed,
-        @NotNull CpuObservation.Header header, long at, @Nullable IconMappings mappings) {
-        ArrayList<CpuResource> items = new ArrayList<>(resources(rows, descriptions, unkeyed, at, mappings));
-        if (header.hasTrackingInfo()) {
-            List<CpuObservation.Amounts> amounts = new ArrayList<>(items.size());
-            for (CpuObservation.Row row : rows) amounts.add(row.amounts());
-            for (CpuObservation.UnkeyedRow row : unkeyed) amounts.add(row.amounts());
-            deriveRatios(items, amounts, at, header.timeElapsed(at));
-        }
+        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull CpuObservation.Header header, long at,
+        @Nullable IconMappings mappings) {
+        ArrayList<CpuResource> items = resources(rows, descriptions, at, mappings);
+        if (header.hasTrackingInfo()) deriveRatios(items, rows, at, header.timeElapsed(at));
         items.sort((i1, i2) -> {
             if (i1.active > 0 && i2.active > 0) return Long.compare(i2.active, i1.active);
             else if (i1.active > 0 && i2.active == 0) return -1;
@@ -169,12 +153,13 @@ public final class CpuTopic extends LiveTopic {
         return items;
     }
 
-    private static void deriveRatios(List<CpuResource> items, List<CpuObservation.Amounts> amounts, long at,
-        long elapsed) {
+    private static void deriveRatios(List<CpuResource> items, List<CpuObservation.Row> rows, long at, long elapsed) {
         long total = 0;
-        for (CpuObservation.Amounts row : amounts) total += row.timeSpent(at);
+        for (CpuObservation.Row row : rows) total += row.amounts()
+            .timeSpent(at);
         for (int index = 0; index < items.size(); index++) {
-            CpuObservation.Amounts row = amounts.get(index);
+            CpuObservation.Amounts row = rows.get(index)
+                .amounts();
             if (row.tracking() == null) continue;
             CpuResource item = items.get(index);
             long spent = row.timeSpent(at);
@@ -213,16 +198,13 @@ public final class CpuTopic extends LiveTopic {
             descriptions.remove(item);
             changed.add(item);
         }
-        boolean unkeyedChanged = observation.full() && !observation.unkeyed()
-            .equals(unkeyed);
-        if (observation.full()) unkeyed = observation.unkeyed();
         CpuObservation.Header observed = observation.header();
         boolean headerChanged = !observed.equals(header);
         header = observed;
-        boolean updated = !initialized() || !changed.isEmpty() || unkeyedChanged || headerChanged;
+        boolean updated = !initialized() || !changed.isEmpty() || headerChanged;
         markInitialized();
         if (!updated) return;
-        publish(changed, definitions, unkeyedChanged, Collections.emptySet(), headerChanged);
+        publish(changed, definitions, Collections.emptySet(), headerChanged);
     }
 
     /** Detached state and the subscription token, taken under the same lock that registers the subscription. */
@@ -233,7 +215,6 @@ public final class CpuTopic extends LiveTopic {
             header,
             new ArrayList<>(rows.values()),
             new HashMap<>(descriptions),
-            unkeyed,
             at);
     }
 
@@ -242,7 +223,6 @@ public final class CpuTopic extends LiveTopic {
         super.invalidate();
         rows.clear();
         descriptions.clear();
-        unkeyed = Collections.emptyList();
         header = IDLE;
     }
 
@@ -281,7 +261,6 @@ public final class CpuTopic extends LiveTopic {
             definitions,
             described,
             removed,
-            pending.unkeyedChanged() ? unkeyed : null,
             pending.summaryChanged() ? header : null);
     }
 }

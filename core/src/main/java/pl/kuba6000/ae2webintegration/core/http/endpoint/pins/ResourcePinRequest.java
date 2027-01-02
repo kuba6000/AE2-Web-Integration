@@ -75,6 +75,7 @@ public abstract class ResourcePinRequest extends IAsyncRequest {
                 resource.componentCount(),
                 resource.damage(),
                 resource.resourceType(),
+                resource.addonType(),
                 resource.itemKey(),
                 icon);
         }

@@ -251,6 +251,7 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
 
     @Test
     void calculatedResourceSerializesCamelCaseIdentityAndMeasurements() {
+        StableKey key = StableKey.random();
         PlanData.JobItem row = new PlanData.JobItem(
             "example",
             "resource",
@@ -258,12 +259,13 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
             2,
             7,
             ResourceType.ITEM,
+            null,
             8,
             12,
             3,
             4,
             0.5,
-            null,
+            key,
             null);
         JsonObject json = new JsonParser().parse(
             GSON_BUILDER.create()
@@ -309,6 +311,10 @@ class CraftingPlanRequestLifecycleTest extends GridTestScope {
             7,
             json.get("damage")
                 .getAsInt());
+        assertEquals(
+            key.toString(),
+            json.get("itemKey")
+                .getAsString());
         assertFalse(json.has("itemId"));
         assertFalse(json.has("itemName"));
         assertFalse(json.has("itemid"));

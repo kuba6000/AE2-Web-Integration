@@ -57,7 +57,7 @@ const readyPlan = {
             componentCount: 0,
             damage: 0,
             displayName: 'Iron Ingot',
-            itemKey: null,
+            itemKey: iron.itemKey,
             icon: null,
             stored: 4,
             requested: 12,
@@ -101,7 +101,7 @@ const cpuWork = {
             componentCount: 0,
             damage: 0,
             displayName: 'Iron Ingot',
-            itemKey: null,
+            itemKey: iron.itemKey,
             icon: null,
             active: 4,
             pending: 6,
@@ -129,7 +129,7 @@ const historyDetail = {
     items: [
         {
             displayName: 'Iron Ingot',
-            itemKey: null,
+            itemKey: iron.itemKey,
             icon: null,
             registryNamespace: 'minecraft',
             registryPath: 'iron_ingot',

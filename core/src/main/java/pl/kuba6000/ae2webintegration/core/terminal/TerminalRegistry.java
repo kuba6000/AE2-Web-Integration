@@ -47,7 +47,7 @@ public final class TerminalRegistry {
     @Desugar
     public record Bootstrap(@NotNull String subscription, @NotNull LiveView view,
         @NotNull List<StorageObservation.Row> rows, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
-        @NotNull List<StorageObservation.UnkeyedRow> unkeyed, @Nullable RecentResourceActivity.Summary recent) {}
+        @Nullable RecentResourceActivity.Summary recent) {}
 
     public TerminalRegistry(@NotNull LiveHub hub) {
         this.hub = hub;

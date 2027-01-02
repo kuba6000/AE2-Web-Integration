@@ -713,6 +713,7 @@ test('large history analysis paginates resources and exact intervals without dro
         ],
         items: Array.from({ length: 61 }, (_, index) => ({
             ...historyDetail.items[0],
+            itemKey: 'resource-' + index,
             displayName: `Resource ${String(index).padStart(2, '0')}`,
             craftedTotal: index + 1,
             timeSpentOn: (index + 1) * 1000,

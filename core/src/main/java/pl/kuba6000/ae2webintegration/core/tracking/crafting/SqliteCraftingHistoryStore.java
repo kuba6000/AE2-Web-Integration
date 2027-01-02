@@ -25,6 +25,7 @@ import org.sqlite.SQLiteException;
 
 import com.github.bsideup.jabel.Desugar;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.CraftingRequester;
 import pl.kuba6000.ae2webintegration.core.api.DimensionalCoords;
 import pl.kuba6000.ae2webintegration.core.api.PlayerIdentity;
@@ -63,7 +64,7 @@ public final class SqliteCraftingHistoryStore {
             Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
             describe(descriptions, job.finalOutput());
             for (CompletedCrafting.Resource resource : job.resources()) describe(descriptions, resource.snapshot());
-            if (!descriptions.isEmpty()) ResourceCatalogue.upsert(db, descriptions, descriptions.keySet());
+            ResourceCatalogue.upsert(db, descriptions, descriptions.keySet());
             long id;
             try (PreparedStatement insert = db.prepareStatement("""
                 INSERT INTO crafting_jobs(grid_id, time_started, time_done, cancelled) VALUES (?, ?, ?, ?)
@@ -182,6 +183,11 @@ public final class SqliteCraftingHistoryStore {
     private static void validate(ResourceSnapshot resource) throws RejectedCraftingException {
         if (resource.quantity() < 0) throw new RejectedCraftingException("Negative resource quantity");
         ResourceDescriptor description = resource.description();
+        AddonType type = description.addonType();
+        if (type != null && (description.resourceType() != ResourceType.OTHER || !AddonType.validId(type.id())
+            || !AddonType.validId(type.label()))) {
+            throw new RejectedCraftingException("Invalid addon resource type");
+        }
         validateLength(description.registryNamespace(), 4096, "registry namespace");
         validateLength(description.registryPath(), 16384, "registry path");
         validateLength(description.displayName(), 1048576, "resource display name");
@@ -194,7 +200,7 @@ public final class SqliteCraftingHistoryStore {
 
     private static void describe(Map<StableKey, ResourceDescriptor> descriptions, ResourceSnapshot resource) {
         ResourceDescriptor description = resource.description();
-        if (description.itemKey() != null) descriptions.put(description.itemKey(), description);
+        descriptions.put(description.itemKey(), description);
     }
 
     private static long generatedId(PreparedStatement insert) throws SQLException {
@@ -215,32 +221,13 @@ public final class SqliteCraftingHistoryStore {
             insert.setLong(1, job);
             insert.setString(
                 2,
-                description.itemKey() == null ? null
-                    : description.itemKey()
-                        .toString());
+                description.itemKey()
+                    .toString());
             insert.setInt(3, ordinal);
             insert.setLong(4, snapshot.quantity());
             insert.setLong(5, timeSpent);
             insert.executeUpdate();
             id = generatedId(insert);
-        }
-        if (description.itemKey() == null) {
-            try (PreparedStatement insert = db.prepareStatement("""
-                INSERT INTO crafting_resource_descriptions(crafting_resource_id, registry_namespace, registry_path,
-                    components, damage, display_name, resource_type) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """)) {
-                insert.setLong(1, id);
-                insert.setString(2, description.registryNamespace());
-                insert.setString(3, description.registryPath());
-                insert.setInt(4, description.componentCount());
-                insert.setInt(5, description.damage());
-                insert.setString(6, description.displayName());
-                insert.setString(
-                    7,
-                    description.resourceType()
-                        .name());
-                insert.executeUpdate();
-            }
         }
         return id;
     }
@@ -303,22 +290,16 @@ public final class SqliteCraftingHistoryStore {
             throw new IllegalArgumentException("Crafting history limit must be between 1 and 100");
         return database.read(db -> {
             List<Summary> entries = new ArrayList<>();
-            try (PreparedStatement query = db.prepareStatement(
-                """
-                    SELECT j.id job_id, j.time_started, j.time_done, j.cancelled, r.quantity, c.item_key, c.base_key,
-                        CASE WHEN r.resource_id IS NULL THEN d.registry_namespace ELSE c.registry_namespace END registry_namespace,
-                        CASE WHEN r.resource_id IS NULL THEN d.registry_path ELSE c.registry_path END registry_path,
-                        CASE WHEN r.resource_id IS NULL THEN d.components ELSE c.components END components,
-                        CASE WHEN r.resource_id IS NULL THEN d.damage ELSE c.damage END damage,
-                        CASE WHEN r.resource_id IS NULL THEN d.display_name ELSE c.display_name END display_name,
-                        CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type
-                    FROM crafting_jobs j JOIN grids g ON j.grid_id = g.id
-                    JOIN crafting_products p ON p.job_id = j.id
-                    JOIN crafting_resources r ON r.id = p.crafting_resource_id
-                    LEFT JOIN history_resources c ON c.id = r.resource_id
-                    LEFT JOIN crafting_resource_descriptions d ON d.crafting_resource_id = r.id
-                    WHERE g.grid_key = ? AND j.id < ? ORDER BY j.id DESC LIMIT ?
-                    """)) {
+            try (PreparedStatement query = db.prepareStatement("""
+                SELECT j.id job_id, j.time_started, j.time_done, j.cancelled, r.quantity, c.item_key, c.base_key,
+                    c.registry_namespace, c.registry_path, c.components, c.damage, c.display_name,
+                    c.resource_type, c.addon_type, c.addon_label
+                FROM crafting_jobs j JOIN grids g ON j.grid_id = g.id
+                JOIN crafting_products p ON p.job_id = j.id
+                JOIN crafting_resources r ON r.id = p.crafting_resource_id
+                JOIN history_resources c ON c.id = r.resource_id
+                WHERE g.grid_key = ? AND j.id < ? ORDER BY j.id DESC LIMIT ?
+                """)) {
                 query.setString(1, grid.toString());
                 query.setLong(2, before == null ? Long.MAX_VALUE : before);
                 query.setInt(3, limit + 1);
@@ -405,14 +386,9 @@ public final class SqliteCraftingHistoryStore {
     private static String descriptionsSql() {
         return """
             SELECT r.id, r.ordinal, r.quantity, r.time_spent, c.item_key, c.base_key,
-                CASE WHEN r.resource_id IS NULL THEN d.registry_namespace ELSE c.registry_namespace END registry_namespace,
-                CASE WHEN r.resource_id IS NULL THEN d.registry_path ELSE c.registry_path END registry_path,
-                CASE WHEN r.resource_id IS NULL THEN d.components ELSE c.components END components,
-                CASE WHEN r.resource_id IS NULL THEN d.damage ELSE c.damage END damage,
-                CASE WHEN r.resource_id IS NULL THEN d.display_name ELSE c.display_name END display_name,
-                CASE WHEN r.resource_id IS NULL THEN d.resource_type ELSE c.resource_type END resource_type
-            FROM crafting_resources r LEFT JOIN history_resources c ON c.id = r.resource_id
-            LEFT JOIN crafting_resource_descriptions d ON d.crafting_resource_id = r.id
+                c.registry_namespace, c.registry_path, c.components, c.damage, c.display_name,
+                c.resource_type, c.addon_type, c.addon_label
+            FROM crafting_resources r JOIN history_resources c ON c.id = r.resource_id
             WHERE r.job_id = ?
             """;
     }
@@ -427,8 +403,9 @@ public final class SqliteCraftingHistoryStore {
                 rows.getInt("damage"),
                 rows.getString("display_name"),
                 ResourceType.valueOf(rows.getString("resource_type")),
-                item == null ? null : StableKey.parse(item),
-                base == null ? null : StableKey.parse(base)),
+                StableKey.parse(item),
+                base == null ? null : StableKey.parse(base),
+                ResourceCatalogue.readAddonType(rows)),
             rows.getLong("quantity"));
     }
 
@@ -577,8 +554,8 @@ public final class SqliteCraftingHistoryStore {
         }
         Set<Long> resources = new HashSet<>();
         try (
-            PreparedStatement query = db.prepareStatement(
-                "SELECT resource_id FROM crafting_resources WHERE job_id = ? AND resource_id IS NOT NULL");
+            PreparedStatement query = db
+                .prepareStatement("SELECT resource_id FROM crafting_resources WHERE job_id = ?");
             PreparedStatement delete = db.prepareStatement("DELETE FROM crafting_jobs WHERE id = ?")) {
             for (Long job : removed) {
                 query.setLong(1, job);

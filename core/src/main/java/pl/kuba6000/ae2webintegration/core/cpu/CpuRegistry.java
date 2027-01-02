@@ -28,8 +28,7 @@ public final class CpuRegistry {
     /** Detached state at {@code at}, the server clock time its running measurements are evaluated for. */
     @Desugar
     public record Bootstrap(@NotNull String subscription, @NotNull LiveView view, @NotNull CpuObservation.Header header,
-        @NotNull List<CpuObservation.Row> rows, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
-        @NotNull List<CpuObservation.UnkeyedRow> unkeyed, long at) {}
+        @NotNull List<CpuObservation.Row> rows, @NotNull Map<StableKey, ResourceDescriptor> descriptions, long at) {}
 
     public CpuRegistry(@NotNull LiveHub hub) {
         this.hub = hub;

@@ -142,7 +142,7 @@ public final class GetItems extends LiveSnapshotRequest {
                 HTTP_OK,
                 new Response(
                     ApiStatus.OK,
-                    StorageTopic.resources(bootstrap.rows(), bootstrap.descriptions(), bootstrap.unkeyed(), mappings),
+                    StorageTopic.resources(bootstrap.rows(), bootstrap.descriptions(), mappings),
                     mappings,
                     bootstrap.view(),
                     subscription,
@@ -159,7 +159,7 @@ public final class GetItems extends LiveSnapshotRequest {
         ItemIdentityRegistry.Listing listing = AE2Controller.itemIdentities.beginListing(grid);
         List<StoredResource> items;
         if (active != null) {
-            items = StorageTopic.resources(active.rows(), active.descriptions(), active.unkeyed(), mappings);
+            items = StorageTopic.resources(active.rows(), active.descriptions(), mappings);
             for (StableKey key : active.descriptions()
                 .keySet()) listing.retain(key);
         } else {
@@ -174,11 +174,22 @@ public final class GetItems extends LiveSnapshotRequest {
                 return;
             }
         }
+        excludeConflicts(items, listing);
         RecentResourceActivity.Summary recent = CoreEngine.recentActivity(gridKey);
         if (recent != null) recent = StorageTopic.visibleRecent(recent, listing.keys());
         listing.commit();
         if (terminals != null) terminals.readSucceeded(grid);
         respondDetached(HTTP_OK, new Response(ApiStatus.OK, items, mappings, null, null, recent));
+    }
+
+    /** A later native variant can invalidate a row already admitted during this traversal. */
+    private static void excludeConflicts(List<StoredResource> items, ItemIdentityRegistry.Listing listing) {
+        if (!AE2Controller.itemIdentities.hasAmbiguities()) return;
+        items.removeIf(row -> {
+            if (!AE2Controller.itemIdentities.isAmbiguous(row.itemKey)) return false;
+            listing.exclude(row.itemKey);
+            return true;
+        });
     }
 
     private static List<StoredResource> readItems(IAEGrid grid, ItemIdentityRegistry.Listing listing,
@@ -192,13 +203,15 @@ public final class GetItems extends LiveSnapshotRequest {
         ObjLongConsumer<IAEKey> add = (key, amount) -> {
             int previousSize = visible.size();
             ResourceDescriptor description = listing.describe(key);
+            if (description == null) return;
             StableKey item = description.itemKey();
-            boolean craftable = item == null ? key.web$isCraftable(grid) : crafting.web$isCurrentlyCraftable(key);
+            boolean craftable = crafting.web$isCurrentlyCraftable(key);
             if (amount == 0 && !craftable) {
                 // A duplicate empty stack must not hide a row already included in the response.
-                if (item != null && visible.size() > previousSize) listing.exclude(item);
+                if (visible.size() > previousSize) listing.exclude(item);
                 return;
             }
+            if (visible.size() > limit) excludeConflicts(items, listing);
             if (visible.size() > limit) throw new IllegalStateException("Storage resource capacity reached");
             items.add(new StoredResource(description, amount, craftable, mappings));
         };

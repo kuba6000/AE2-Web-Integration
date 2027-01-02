@@ -1723,6 +1723,7 @@ test('selected CPU aligns its heading search and resource viewport with the main
         items: Array.from({ length: 80 }, (_, index) => ({
             ...cpuWork.items[0],
             registryNamespace: 'test',
+            itemKey: String(index),
             registryPath: `part_${index}`,
             displayName: `Part ${String(index).padStart(3, '0')}`
         }))

@@ -3,6 +3,7 @@ package pl.kuba6000.ae2webintegration.core.http.dto;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.icons.IconMappings;
 import pl.kuba6000.ae2webintegration.core.identity.StableKey;
@@ -13,11 +14,20 @@ import pl.kuba6000.ae2webintegration.core.tracking.ResourceDescriptor;
 public class ResourceDescription {
 
     /**
+     * Stable resource key. Resources without a safe identity are omitted.
+     *
+     * @example AAAAAAAAAAAAAAAAAAAAAA
+     */
+    public final @NotNull StableKey itemKey;
+
+    /**
      * Resource category, such as an item or fluid.
      *
      * @example ITEM
      */
     public final @NotNull ResourceType resourceType;
+    /** Native type for OTHER resources, null for built-in or unknown types and older history. */
+    public final @Nullable AddonType addonType;
     /**
      * Native registry path without namespace or damage; null when unavailable.
      *
@@ -41,13 +51,6 @@ public class ResourceDescription {
     public final @NotNull String displayName;
 
     /**
-     * Stable resource key, or null when a stable identity is unavailable.
-     *
-     * @example AAAAAAAAAAAAAAAAAAAAAA
-     */
-    public final @Nullable StableKey itemKey;
-
-    /**
      * Static atlas location and optional animation reference within this response's icon tables;
      * null when not requested, unavailable, or absent from the pack.
      */
@@ -55,13 +58,14 @@ public class ResourceDescription {
 
     protected ResourceDescription(@Nullable String registryNamespace, @Nullable String registryPath,
         @NotNull String displayName, int componentCount, int damage, @NotNull ResourceType resourceType,
-        @Nullable StableKey itemKey, @Nullable IconMappings.Reference icon) {
+        @Nullable AddonType addonType, @NotNull StableKey itemKey, @Nullable IconMappings.Reference icon) {
         this.registryNamespace = registryNamespace;
         this.registryPath = registryPath;
         this.displayName = displayName;
         this.componentCount = componentCount;
         this.damage = damage;
         this.resourceType = resourceType;
+        this.addonType = addonType;
         this.itemKey = itemKey;
         this.icon = icon;
     }
@@ -74,8 +78,8 @@ public class ResourceDescription {
             descriptor.componentCount(),
             descriptor.damage(),
             descriptor.resourceType(),
+            descriptor.addonType(),
             descriptor.itemKey(),
-            mappings == null || descriptor.itemKey() == null ? null
-                : mappings.resolve(descriptor.itemKey(), descriptor.baseKey()));
+            mappings == null ? null : mappings.resolve(descriptor.itemKey(), descriptor.baseKey()));
     }
 }

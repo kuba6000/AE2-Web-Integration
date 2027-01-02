@@ -15,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 /** Current schema creation and required tables; historical upgrades belong to registered migrations. */
 final class WorldSchema {
 
-    static final int VERSION = 12;
+    static final int VERSION = 13;
     private static final Set<String> TABLES = new HashSet<>(
         Arrays.asList(
             "world_schema",
@@ -37,7 +37,6 @@ final class WorldSchema {
             "crafting_requesters",
             "crafting_resources",
             "crafting_products",
-            "crafting_resource_descriptions",
             "crafting_providers",
             "crafting_provider_locations",
             "crafting_resource_providers",
@@ -104,7 +103,9 @@ final class WorldSchema {
                         damage INTEGER NOT NULL CHECK (typeof(damage) = 'integer' AND damage BETWEEN -2147483648 AND 2147483647),
                         display_name TEXT NOT NULL CHECK (typeof(display_name) = 'text' AND length(display_name) <= 1048576),
                         resource_type TEXT NOT NULL CHECK (typeof(resource_type) = 'text' AND length(resource_type) <= 16),
-                        base_key TEXT CHECK (base_key IS NULL OR (typeof(base_key) = 'text' AND length(base_key) <= 22))
+                        base_key TEXT CHECK (base_key IS NULL OR (typeof(base_key) = 'text' AND length(base_key) <= 22)),
+                        addon_type TEXT CHECK (addon_type IS NULL OR (resource_type = 'OTHER' AND typeof(addon_type) = 'text' AND length(addon_type) BETWEEN 1 AND 512)),
+                        addon_label TEXT CHECK (addon_label IS NULL OR (addon_type IS NOT NULL AND typeof(addon_label) = 'text' AND length(addon_label) BETWEEN 1 AND 512))
                     )
                     """);
             sql.execute(
@@ -292,7 +293,7 @@ final class WorldSchema {
                     CREATE TABLE crafting_resources (
                         id INTEGER PRIMARY KEY,
                         job_id INTEGER NOT NULL CHECK (typeof(job_id) = 'integer') REFERENCES crafting_jobs(id) ON DELETE CASCADE,
-                        resource_id INTEGER CHECK (resource_id IS NULL OR (typeof(resource_id) = 'integer')) REFERENCES history_resources(id),
+                        resource_id INTEGER NOT NULL CHECK (typeof(resource_id) = 'integer') REFERENCES history_resources(id),
                         ordinal INTEGER NOT NULL CHECK (typeof(ordinal) = 'integer' AND ordinal BETWEEN 0 AND 2147483647),
                         quantity INTEGER NOT NULL CHECK (typeof(quantity) = 'integer' AND quantity >= 0),
                         time_spent INTEGER NOT NULL CHECK (typeof(time_spent) = 'integer'),
@@ -306,15 +307,6 @@ final class WorldSchema {
                         job_id INTEGER PRIMARY KEY,
                         crafting_resource_id INTEGER NOT NULL CHECK (typeof(crafting_resource_id) = 'integer'),
                         FOREIGN KEY (job_id, crafting_resource_id) REFERENCES crafting_resources(job_id, id) ON DELETE CASCADE
-                    )
-                    """);
-            sql.execute(
-                """
-                    CREATE TABLE crafting_resource_descriptions (
-                        crafting_resource_id INTEGER PRIMARY KEY REFERENCES crafting_resources(id) ON DELETE CASCADE,
-                        registry_namespace TEXT CHECK (registry_namespace IS NULL OR (typeof(registry_namespace) = 'text' AND length(registry_namespace) <= 4096)), registry_path TEXT CHECK (registry_path IS NULL OR (typeof(registry_path) = 'text' AND length(registry_path) <= 16384)),
-                        components INTEGER NOT NULL CHECK (typeof(components) = 'integer' AND components BETWEEN -2147483648 AND 2147483647), damage INTEGER NOT NULL CHECK (typeof(damage) = 'integer' AND damage BETWEEN -2147483648 AND 2147483647),
-                        display_name TEXT NOT NULL CHECK (typeof(display_name) = 'text' AND length(display_name) <= 1048576), resource_type TEXT NOT NULL CHECK (typeof(resource_type) = 'text' AND length(resource_type) <= 16)
                     )
                     """);
             sql.execute(

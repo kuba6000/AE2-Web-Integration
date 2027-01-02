@@ -2,6 +2,7 @@ import type { ThemeApplication, ThemeState, Translator } from '../../app/theme-a
 import type { HistoricalResource, TrackingDevice, Unattributed } from '../../app/api-types.js';
 import type { IconTarget } from '../../app/icons.js';
 import { registryId } from '../../app/resource-helpers.js';
+import { addonLabels } from '../../app/addon-types.js';
 import {
     catalogSortRequiresType,
     parentDevices,
@@ -190,6 +191,7 @@ function resourceRow(
     const id = registryId(resource);
     identity.append(name);
     if (id) identity.append(element('small', id));
+    if (resource.addonType) identity.append(element('small', resource.addonType.label || resource.addonType.id));
     product.append(identity);
     link.append(product);
     row.append(link);
@@ -308,6 +310,8 @@ function createPane(application: ThemeApplication, positions: Map<string, number
     const type = simpleSelect(types),
         period = simpleSelect(periods),
         sort = selectField();
+    const addons = element('optgroup');
+    let previousTypes: Catalog['addonTypes'] | undefined;
     form.append(searchGroup, type.label, period.label, sort.label);
     const status = element('p', '', 'history-status');
     status.role = 'status';
@@ -357,10 +361,13 @@ function createPane(application: ThemeApplication, positions: Map<string, number
         navigate({});
     };
     type.select.onchange = () => {
-        const value = type.select.value as TrackingCatalogLocation['type'] | '';
+        const selected = type.select.value;
+        const addonType = selected.startsWith('addon:') ? selected.slice(6) : null;
+        const value = addonType ? 'OTHER' : types.find((type) => type === selected);
         // Counts remain comparable when switching from one resource type to all types.
         navigate({
             type: value || null,
+            addonType,
             ...(!value && route && catalogSortRequiresType(route.sort) ? { sort: 'INSERTS' } : {})
         });
     };
@@ -417,6 +424,7 @@ function createPane(application: ThemeApplication, positions: Map<string, number
         }
         const allTypes = {
             type: null,
+            addonType: null,
             sort: catalogSortRequiresType(current.sort) ? ('INSERTS' as const) : current.sort
         };
         if (current.type && (!disabled || current.search))
@@ -503,7 +511,17 @@ function createPane(application: ThemeApplication, positions: Map<string, number
             );
             period.render(locale.t('trackingRange'), (value) => locale.duration(Number(value) * 60000));
             if (changed || previousLocale !== locale) renderSort(sort, current, locale);
-            type.select.value = current.type || '';
+            if (previousTypes !== catalog.addonTypes || changed || previousLocale !== locale) {
+                previousTypes = catalog.addonTypes;
+                const labels = addonLabels(catalog.addonTypes);
+                if (current.addonType && !labels.has(current.addonType))
+                    labels.set(current.addonType, current.addonType);
+                addons.label = locale.t('addonTypes');
+                addons.replaceChildren(...Array.from(labels, ([id, label]) => new Option(label, 'addon:' + id)));
+                if (labels.size) type.select.append(addons);
+                else addons.remove();
+            }
+            type.select.value = current.addonType ? 'addon:' + current.addonType : current.type || '';
             period.select.value = String(current.minutes);
             sort.select.value = current.sort;
             help.textContent = compact

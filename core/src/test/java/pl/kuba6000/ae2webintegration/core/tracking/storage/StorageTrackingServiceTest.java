@@ -53,8 +53,7 @@ class StorageTrackingServiceTest {
                 false,
                 Collections.emptyList(),
                 Collections.singletonList(new StorageObservation.Flow(item, 3, 0, 3, 0)),
-                Collections.singletonMap(item, resource(item, 0).description()),
-                Collections.emptyList());
+                Collections.singletonMap(item, resource(item, 0).description()));
             assertTrue(service.submit(grid, 1, observation, false, true, 0L, devices));
             drain(service);
             StorageHistoryPoint flow = store.read(grid, item, 1000, 100)
@@ -159,8 +158,7 @@ class StorageTrackingServiceTest {
                         false,
                         Collections.emptyList(),
                         Collections.singletonList(new StorageObservation.Flow(item, 7, 3, 5, 2)),
-                        Collections.singletonMap(item, resource(item, 0).description()),
-                        Collections.emptyList()),
+                        Collections.singletonMap(item, resource(item, 0).description())),
                     false,
                     true,
                     0L));
@@ -372,8 +370,7 @@ class StorageTrackingServiceTest {
                         false,
                         Collections.emptyList(),
                         Collections.emptyList(),
-                        Collections.emptyMap(),
-                        Collections.emptyList()),
+                        Collections.emptyMap()),
                     false,
                     true,
                     0L));
@@ -427,26 +424,6 @@ class StorageTrackingServiceTest {
                     .anyMatch(
                         point -> point.kind() == StorageHistoryPoint.Kind.STOCK && point.observedAt() == 3000
                             && point.quantity() == 0));
-        }
-    }
-
-    @Test
-    void unkeyedDisplayRowsConsumeQueueBudget() {
-        StableKey grid = StableKey.random();
-        ResourceSnapshot unknown = new ResourceSnapshot(
-            new ResourceDescriptor(null, null, 0, 0, "Unknown", ResourceType.OTHER, null, null),
-            1);
-        StorageObservation observation = StorageObservationFixtures.observation(
-            1000,
-            true,
-            true,
-            Arrays.asList(
-                new StorageObservationFixtures.Row(unknown, false),
-                new StorageObservationFixtures.Row(unknown, true)),
-            Collections.emptyList());
-        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 2)) {
-            service.open(grid, 1);
-            assertFalse(service.submit(grid, 1, observation, true, true, 0L));
         }
     }
 
@@ -568,86 +545,6 @@ class StorageTrackingServiceTest {
                 history.points()
                     .stream()
                     .anyMatch(point -> point.kind() == StorageHistoryPoint.Kind.FLOW));
-        }
-    }
-
-    @Test
-    void unkeyedRowsNeverEnterHistoryOrFlow() throws Exception {
-        StableKey grid = StableKey.random();
-        StableKey supported = StableKey.random();
-        StorageObservationFixtures.Row keyed = new StorageObservationFixtures.Row(resource(supported, 5), false);
-        ResourceSnapshot unknown = new ResourceSnapshot(
-            new ResourceDescriptor("test", "essentia", 0, 0, "Essentia", ResourceType.OTHER, null, null),
-            42);
-        ResourceSnapshot updated = new ResourceSnapshot(
-            new ResourceDescriptor("test", "essentia", 0, 0, "Essentia", ResourceType.OTHER, null, null),
-            7);
-        try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100)) {
-            service.open(grid, 1);
-            service.submit(
-                grid,
-                1,
-                StorageObservationFixtures.observation(
-                    1000,
-                    true,
-                    true,
-                    Arrays.asList(keyed, new StorageObservationFixtures.Row(unknown, false)),
-                    Collections.singletonList(new StorageObservationFixtures.Flow(unknown, 10, 0))),
-                true,
-                true,
-                0L);
-            drain(service);
-            service.submit(
-                grid,
-                1,
-                StorageObservationFixtures.observation(
-                    2000,
-                    false,
-                    true,
-                    Collections.singletonList(new StorageObservationFixtures.Row(updated, false)),
-                    Collections.emptyList()),
-                true,
-                true,
-                0L);
-            drain(service);
-            ResourceSnapshot removed = new ResourceSnapshot(
-                new ResourceDescriptor("test", "essentia", 0, 0, "Essentia", ResourceType.OTHER, null, null),
-                0);
-            service.submit(
-                grid,
-                1,
-                StorageObservationFixtures.observation(
-                    2500,
-                    false,
-                    true,
-                    Collections.singletonList(new StorageObservationFixtures.Row(removed, false)),
-                    Collections.emptyList()),
-                true,
-                true,
-                0L);
-            drain(service);
-            service.submit(
-                grid,
-                1,
-                StorageObservationFixtures
-                    .observation(3000, false, true, Collections.emptyList(), Collections.emptyList()),
-                true,
-                true,
-                0L);
-            drain(service);
-            List<StorageHistoryPoint> history = service.history(grid, null, 0, 100)
-                .points();
-            assertEquals(
-                1,
-                history.stream()
-                    .filter(point -> point.kind() == StorageHistoryPoint.Kind.STOCK)
-                    .count());
-            assertFalse(
-                history.stream()
-                    .anyMatch(point -> point.kind() == StorageHistoryPoint.Kind.FLOW));
-            assertTrue(
-                history.stream()
-                    .allMatch(point -> point.itemKey() == null || supported.equals(point.itemKey())));
         }
     }
 
@@ -833,8 +730,7 @@ class StorageTrackingServiceTest {
                     true,
                     first.rows(),
                     Collections.singletonList(new StorageObservation.Flow(item, 30, 30, 1, 1)),
-                    first.descriptions(),
-                    Collections.emptyList()),
+                    first.descriptions()),
                 true,
                 true,
                 0L);

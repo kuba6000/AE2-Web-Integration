@@ -343,7 +343,7 @@ public final class StandingOrderStore {
         String filter = order == null ? "" : " AND o.order_key = ?";
         Map<String, Set<StableKey>> links = new HashMap<>();
         String metadata = descriptions == null ? ""
-            : ", h.registry_namespace, h.registry_path, h.components, h.damage, h.display_name, h.resource_type, h.base_key";
+            : ", h.registry_namespace, h.registry_path, h.components, h.damage, h.display_name, h.resource_type, h.base_key, h.addon_type, h.addon_label";
         String sort = descriptions == null ? "" : " ORDER BY h.item_key";
         try (PreparedStatement query = db.prepareStatement("SELECT r.order_key, h.item_key" + metadata + "\n" + """
             FROM standing_order_resources r
@@ -423,7 +423,8 @@ public final class StandingOrderStore {
             rows.getString("display_name"),
             ResourceType.valueOf(rows.getString("resource_type")),
             item,
-            base == null ? null : StableKey.parse(base));
+            base == null ? null : StableKey.parse(base),
+            ResourceCatalogue.readAddonType(rows));
     }
 
     private static void bind(@NotNull PreparedStatement query, @NotNull StableKey grid, @Nullable StableKey order)

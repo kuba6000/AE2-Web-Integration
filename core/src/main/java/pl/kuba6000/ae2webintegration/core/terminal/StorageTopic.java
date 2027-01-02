@@ -37,7 +37,6 @@ public final class StorageTopic extends LiveTopic {
     private final Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
     private final WeakReference<IAEGrid> owner;
     private final LongSupplier recentTokens;
-    private List<StorageObservation.UnkeyedRow> unkeyed = Collections.emptyList();
     private long observedAt;
     private @Nullable RecentResourceActivity.Summary recent;
     private long recentToken;
@@ -62,42 +61,32 @@ public final class StorageTopic extends LiveTopic {
      * @param updates     absolute quantities and craftability for changed keyed resources
      * @param definitions full rows for new or changed resources, replacing rows with the same itemKey
      * @param removed     resource keys to remove from both the resource list and recent tracking measurements
-     * @param unkeyed     complete replacement of rows without keys; null keeps the previous list, empty clears it
      * @param icons       atlas metadata for this event's icon references; null adds none. Resolve icon.page against
      *                    these pages, not the snapshot's pages. A changed packId requires a new snapshot
      * @param recent      recent tracking update; null keeps the previous summary. Replace summary metadata and merge
      *                    resources by key, retaining omitted entries. Null measurements mean unavailable, not zero
-     * @example unkeyed null
      * @example icons null
      * @example recent null
      */
     @Desugar
     private record Delta(@NotNull LiveView view, @NotNull List<Amount> updates,
-        @NotNull List<StoredResource> definitions, @NotNull List<StableKey> removed,
-        @Nullable List<StoredResource> unkeyed, @Nullable IconMappings icons,
+        @NotNull List<StoredResource> definitions, @NotNull List<StableKey> removed, @Nullable IconMappings icons,
         @Nullable RecentResourceActivity.Summary recent) implements IResponseBody {}
 
     @Desugar
     private record Update(@NotNull LiveView view, @NotNull List<Amount> updates,
         @NotNull List<StorageObservation.Row> definitions, @NotNull List<StableKey> removed,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @Nullable List<StorageObservation.UnkeyedRow> unkeyed,
-        @Nullable RecentResourceActivity.Summary recent) implements LiveUpdate {
+        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @Nullable RecentResourceActivity.Summary recent)
+        implements LiveUpdate {
 
         @Override
         public boolean describes() {
-            return !definitions.isEmpty() || unkeyed != null && !unkeyed.isEmpty();
+            return !definitions.isEmpty();
         }
 
         @Override
         public @NotNull Delta body(@Nullable IconMappings mappings) {
-            return new Delta(
-                view,
-                updates,
-                resources(definitions, descriptions, Collections.emptyList(), mappings),
-                removed,
-                unkeyed == null ? null : resources(Collections.emptyList(), Collections.emptyMap(), unkeyed, mappings),
-                mappings,
-                recent);
+            return new Delta(view, updates, resources(definitions, descriptions, mappings), removed, mappings, recent);
         }
     }
 
@@ -114,21 +103,10 @@ public final class StorageTopic extends LiveTopic {
     }
 
     public static @NotNull List<StoredResource> resources(@NotNull List<StorageObservation.Row> rows,
-        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @NotNull List<StorageObservation.UnkeyedRow> unkeyed,
-        @Nullable IconMappings mappings) {
-        List<StoredResource> result = new ArrayList<>(rows.size() + unkeyed.size());
+        @NotNull Map<StableKey, ResourceDescriptor> descriptions, @Nullable IconMappings mappings) {
+        List<StoredResource> result = new ArrayList<>(rows.size());
         for (StorageObservation.Row row : rows) {
             result.add(new StoredResource(descriptions.get(row.itemKey()), row.quantity(), row.craftable(), mappings));
-        }
-        for (StorageObservation.UnkeyedRow row : unkeyed) {
-            result.add(
-                new StoredResource(
-                    row.resource()
-                        .description(),
-                    row.resource()
-                        .quantity(),
-                    row.craftable(),
-                    mappings));
         }
         return result;
     }
@@ -156,15 +134,8 @@ public final class StorageTopic extends LiveTopic {
             descriptions.remove(item);
             changed.add(item);
         }
-        List<StorageObservation.UnkeyedRow> visibleUnkeyed = new ArrayList<>();
-        for (StorageObservation.UnkeyedRow row : observation.unkeyed()) {
-            if (row.resource()
-                .quantity() != 0 || row.craftable()) visibleUnkeyed.add(row);
-        }
-        boolean unkeyedChanged = !visibleUnkeyed.equals(unkeyed);
-        unkeyed = Collections.unmodifiableList(visibleUnkeyed);
         observedAt = observation.observedAt();
-        boolean updated = !initialized() || !changed.isEmpty() || unkeyedChanged;
+        boolean updated = !initialized() || !changed.isEmpty();
         markInitialized();
         if (!updated) return;
         Set<StableKey> summaryKeys = new HashSet<>();
@@ -172,25 +143,16 @@ public final class StorageTopic extends LiveTopic {
             if (recent.resources()
                 .containsKey(item)) summaryKeys.add(item);
         }
-        publish(changed, definitions, unkeyedChanged, summaryKeys, !summaryKeys.isEmpty());
+        publish(changed, definitions, summaryKeys, !summaryKeys.isEmpty());
     }
 
     /** Detached rows and the subscription token, taken under the same lock that registers the subscription. */
     TerminalRegistry.Bootstrap bootstrap(@NotNull String token) {
-        return new TerminalRegistry.Bootstrap(token, view(), rows(), new HashMap<>(descriptions), unkeyed, recent);
+        return new TerminalRegistry.Bootstrap(token, view(), rows(), new HashMap<>(descriptions), recent);
     }
 
     StorageSnapshot snapshot() {
-        return new StorageSnapshot(
-            generation(),
-            revision(),
-            observedAt,
-            true,
-            true,
-            true,
-            rows(),
-            descriptions,
-            unkeyed);
+        return new StorageSnapshot(generation(), revision(), observedAt, true, true, true, rows(), descriptions);
     }
 
     @Nullable
@@ -230,7 +192,7 @@ public final class StorageTopic extends LiveTopic {
                 changed.add(entry.getKey());
         }
         if (changed.isEmpty() && !coverageChanged(previous, summary)) return;
-        publish(Collections.emptySet(), Collections.emptySet(), false, changed, true);
+        publish(Collections.emptySet(), Collections.emptySet(), changed, true);
     }
 
     public static @NotNull RecentResourceActivity.Summary visibleRecent(@NotNull RecentResourceActivity.Summary summary,
@@ -271,7 +233,6 @@ public final class StorageTopic extends LiveTopic {
         super.invalidate();
         rows.clear();
         descriptions.clear();
-        unkeyed = Collections.emptyList();
         recent = null;
         recentToken = recentTokens.getAsLong();
     }
@@ -298,7 +259,6 @@ public final class StorageTopic extends LiveTopic {
                 }
             }
         }
-        List<StorageObservation.UnkeyedRow> unknown = pending.unkeyedChanged() ? unkeyed : null;
         RecentResourceActivity.Summary summary = null;
         if (pending.summaryChanged() && recent != null) {
             Map<StableKey, RecentResourceActivity.Amount> amounts = new HashMap<>();
@@ -309,6 +269,6 @@ public final class StorageTopic extends LiveTopic {
             }
             summary = recent.withResources(amounts);
         }
-        return new Update(view(), updates, definitions, removed, described, unknown, summary);
+        return new Update(view(), updates, definitions, removed, described, summary);
     }
 }

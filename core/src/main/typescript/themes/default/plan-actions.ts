@@ -145,10 +145,7 @@ export function createPlanActions(
             more.setAttribute('aria-label', t('recalculateOptions'));
             menu.setAttribute('aria-label', t('recalculateOptions'));
             more.disabled =
-                !state.metadata?.itemKey ||
-                !!state.mutation ||
-                !!state.uncertain ||
-                !['ready', 'error'].includes(state.status);
+                !state.metadata || !!state.mutation || !!state.uncertain || !['ready', 'error'].includes(state.status);
             if (more.disabled) menu.hidePopover();
             const ordered = [...variants].sort((a, b) => {
                 const current = state.metadata;

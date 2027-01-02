@@ -52,7 +52,8 @@ public record CraftingRecipeCapture(@Nullable Amount result, boolean simulated,
 
     public enum Limit {
         ENTRIES,
-        DESCRIPTION_CHARACTERS
+        DESCRIPTION_CHARACTERS,
+        UNSUPPORTED_RESOURCE
     }
 
     @Desugar
@@ -107,7 +108,7 @@ public record CraftingRecipeCapture(@Nullable Amount result, boolean simulated,
         }
 
         /** Invokes the native description supplier only after entry admission; rejection returns -1. */
-        public int addResource(@NotNull Supplier<ResourceDescriptor> descriptor) {
+        public int addResource(@NotNull Supplier<@Nullable ResourceDescriptor> descriptor) {
             return budget.addResource(descriptor);
         }
 

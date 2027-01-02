@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jetbrains.annotations.NotNull;
@@ -484,10 +483,11 @@ class StorageCaptureTest {
         }
     }
 
-    @Test
-    void unsupportedVariantAtCapacityStaysUnkeyedWithoutLosingKnownFlow() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void unsupportedVariantAtCapacityIsSkippedWithoutLosingKnownFlow(boolean throwsOnEncode) {
         IAEKey known = resource(new AtomicInteger());
-        IAEKey variant = unsupported(true);
+        IAEKey variant = unsupported(true, throwsOnEncode);
         IAEGrid grid = grid(Arrays.asList(known, variant));
         StorageCapture capture = new StorageCapture(grid, 1);
         capture.recordFlow(known, 4, 0);
@@ -498,16 +498,6 @@ class StorageCaptureTest {
             1,
             observation.rows()
                 .size());
-        assertEquals(
-            1,
-            observation.unkeyed()
-                .size());
-        assertNull(
-            observation.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
         assertEquals(
             1,
             observation.flows()
@@ -688,6 +678,100 @@ class StorageCaptureTest {
                 .itemKey());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 3 })
+    void collisionInOneListingDropsBothVariantsAndDoesNotTriggerRepeatedScans(int capacity) {
+        StableKey key = StableKey.random();
+        IAEKey first = resource(new AtomicInteger(), key);
+        IAEKey second = resource(new AtomicInteger(), key);
+        IAEKey healthy = resource(new AtomicInteger());
+        AtomicInteger stockReads = new AtomicInteger();
+        List<IAEGenericStack> stacks = Arrays.asList(stored(first), stored(second), stored(healthy));
+        IAEGrid grid = grid(Collections.emptyList(), stacks, stockReads, new AtomicInteger());
+        try (StorageCapture capture = new StorageCapture(grid, capacity)) {
+            StorageObservation initial = capture.observe(grid, 1, true);
+            assertFalse(initial.flowComplete());
+            assertEquals(
+                Collections.singleton(healthy.web$getKey()),
+                initial.descriptions()
+                    .keySet());
+            assertEquals(
+                1,
+                initial.rows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                initial.rows()
+                    .get(0)
+                    .itemKey());
+            assertFalse(capture.requiresReconciliation());
+
+            // Both variants are now known conflicts, even when the healthy entry fills the grid.
+            StorageObservation repeated = capture.observe(grid, 2, true);
+            assertEquals(initial.rows(), repeated.rows());
+            assertFalse(repeated.flowComplete());
+            int reads = stockReads.get();
+            capture.recordFlow(first, 9, 0);
+            capture.recordFlow(healthy, 4, 0);
+            StorageObservation update = capture.observe(grid, 3, false);
+            assertFalse(update.full());
+            assertFalse(update.flowComplete());
+            assertEquals(
+                1,
+                update.flows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                update.flows()
+                    .get(0)
+                    .itemKey());
+            assertTrue(
+                capture.observe(grid, 4, false)
+                    .flowComplete());
+            assertEquals(reads, stockReads.get());
+        }
+    }
+
+    private static IAEGenericStack stored(IAEKey key) {
+        return new IAEGenericStack() {
+
+            public @NotNull IAEKey web$what() {
+                return key;
+            }
+
+            public long web$amount() {
+                return 42;
+            }
+        };
+    }
+
+    @Test
+    void collisionInAnotherOwnerDoesNotBlockAHealthyTransferAtCapacity() {
+        StableKey key = StableKey.random();
+        IAEKey first = resource(new AtomicInteger(), key);
+        IAEKey second = resource(new AtomicInteger(), key);
+        IAEKey healthy = resource(new AtomicInteger());
+        IAEGrid grid = grid();
+        try (StorageCapture capture = new StorageCapture(grid, 1)) {
+            capture.recordFlow(first, 1, 0);
+            assertThrows(
+                ItemIdentityRegistry.Ambiguous.class,
+                () -> AE2Controller.itemIdentities.remember(grid, second));
+            capture.recordFlow(healthy, 2, 0);
+            StorageObservation observed = capture.flushFlow(1);
+            assertFalse(observed.flowComplete());
+            assertEquals(
+                1,
+                observed.flows()
+                    .size());
+            assertEquals(
+                healthy.web$getKey(),
+                observed.flows()
+                    .get(0)
+                    .itemKey());
+        }
+    }
+
     @ParameterizedTest(name = "inventory retention {0}")
     @ValueSource(booleans = { false, true })
     void ambiguousResourcesAreDiscardedWithoutFailingFlowOrTheListing(boolean retainFirst) {
@@ -749,16 +833,6 @@ class StorageCaptureTest {
                 1,
                 stock.rows()
                     .size());
-            assertEquals(
-                1,
-                stock.unkeyed()
-                    .size());
-            assertNull(
-                stock.unkeyed()
-                    .get(0)
-                    .resource()
-                    .description()
-                    .itemKey());
             StableKey healthyKey = healthy.web$getKey();
             assertNotNull(healthyKey);
             assertTrue(
@@ -840,8 +914,6 @@ class StorageCaptureTest {
                 if (method.getName()
                     .equals("equals")) return proxy == args[0];
                 if (method.getName()
-                    .equals("web$supportsStableIdentity")) return true;
-                if (method.getName()
                     .equals("web$copyIdentity")) throw cause;
                 throw new AssertionError("Unexpected native operation " + method.getName());
             });
@@ -856,64 +928,120 @@ class StorageCaptureTest {
     }
 
     @Test
-    void unsupportedResourcesRemainVisibleWithoutKeysCopiesFlowOrCoverageLoss() {
-        IAEKey unsupported = unsupported(false);
-        AtomicLong amount = new AtomicLong(42);
-        List<IAEGenericStack> stacks = new ArrayList<>();
-        stacks.add(new IAEGenericStack() {
-
-            public @NotNull IAEKey web$what() {
-                return unsupported;
-            }
-
-            public long web$amount() {
-                return amount.get();
-            }
-        });
-        IAEGrid grid = grid(Collections.emptyList(), stacks);
-        StorageCapture capture = new StorageCapture(grid, 1);
-        capture.markChanged(resource(new AtomicInteger()));
-        capture.recordFlow(unsupported, 10, 3);
-        StorageObservation baseline = capture.observe(grid, 1000, true);
-        assertTrue(baseline.flowComplete());
+    void unsafeCopyIsSkippedWithoutRetryOrFullReconciliation() {
+        AtomicInteger attempts = new AtomicInteger();
+        IAEKey metadata = resource(new AtomicInteger());
+        IAEKey unsafe = (IAEKey) Proxy
+            .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("web$copyIdentity")) {
+                    attempts.incrementAndGet();
+                    return null;
+                }
+                return method.invoke(metadata, args);
+            });
+        IAEGrid grid = grid(Collections.singletonList(unsafe));
+        StorageCapture capture = new StorageCapture(grid, 10);
+        capture.setStockDemand(StorageCapture.StockDemand.LIVE);
         assertTrue(
-            baseline.flows()
+            capture.observe(grid, 1000, true)
+                .rows()
                 .isEmpty());
-        assertNull(
-            baseline.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
-        assertEquals(
-            42,
-            baseline.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
-        amount.set(7);
-        StorageObservation update = capture.observe(grid, 2000, false);
-        assertFalse(update.full());
-        assertEquals(
-            7,
-            update.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
-        stacks.clear();
+        StorageObservation next = capture.observe(grid, 2000, false);
+        assertTrue(next.flowComplete());
+        assertFalse(next.full());
         assertTrue(
-            capture.observe(grid, 3000, false)
-                .unkeyed()
+            next.rows()
                 .isEmpty());
+        assertEquals(1, attempts.get());
+        capture.close();
     }
 
     @Test
-    void anUnavailableEncoderKeepsDisplayButDropsUnidentifiableFlow() {
+    void unsupportedNotificationsDoNotRescanMixedStockOrCraftables() {
+        AtomicInteger copies = new AtomicInteger();
+        AtomicInteger stockReads = new AtomicInteger();
+        AtomicInteger craftableReads = new AtomicInteger();
+        IAEKey unsupported = unsupported(false);
+        IAEKey unsupportedCraftable = unsupported(true);
+        IAEKey craftable = resource(copies);
+        List<IAEGenericStack> stacks = new ArrayList<>();
+        IAEKey aspect = resource(copies, StableKey.random(), ResourceType.OTHER);
+        for (int i = 0; i <= 1025; i++) {
+            IAEKey key = i == 0 ? aspect : i == 1 ? unsupported : resource(copies);
+            stacks.add(new IAEGenericStack() {
+
+                public @NotNull IAEKey web$what() {
+                    return key;
+                }
+
+                public long web$amount() {
+                    return 10;
+                }
+            });
+        }
+        IAEGrid grid = grid(Arrays.asList(unsupportedCraftable, craftable), stacks, stockReads, craftableReads);
+        try (StorageCapture capture = new StorageCapture(grid, 2048)) {
+            capture.setStockDemand(StorageCapture.StockDemand.LIVE);
+            StorageObservation baseline = capture.observe(grid, 1000, true);
+            assertEquals(
+                1026,
+                baseline.rows()
+                    .size());
+            assertEquals(
+                1026,
+                baseline.descriptions()
+                    .size());
+            assertTrue(
+                baseline.descriptions()
+                    .containsKey(craftable.web$getKey()));
+            assertTrue(baseline.flowComplete());
+            assertEquals(1, stockReads.get());
+            assertEquals(1, craftableReads.get());
+            for (int i = 1; i <= 10; i++) {
+                capture.markChanged(unsupportedCraftable);
+                capture.recordFlow(unsupported, 7, 0);
+                capture.recordFlow(aspect, 2, 1);
+                capture.beginAbsoluteChanges();
+                capture.absoluteChanged(unsupported, i);
+                capture.absoluteChanged(aspect, 10 + i);
+                capture.endAbsoluteChanges(true);
+                StorageObservation update = capture.observe(grid, 1000 + i, false);
+                assertFalse(update.full());
+                assertTrue(update.flowComplete());
+                assertFalse(capture.requiresReconciliation());
+                assertEquals(
+                    1,
+                    update.flows()
+                        .size());
+                assertEquals(
+                    aspect.web$getKey(),
+                    update.flows()
+                        .get(0)
+                        .itemKey());
+                assertEquals(
+                    1,
+                    update.rows()
+                        .size());
+                assertEquals(
+                    10 + i,
+                    update.rows()
+                        .get(0)
+                        .quantity());
+            }
+            assertEquals(1, stockReads.get());
+            assertEquals(1, craftableReads.get());
+            assertEquals(1026, copies.get());
+        }
+    }
+
+    @Test
+    void canonicalWriterFailureMarksCoverageIncompleteAndDropsInvalidRows() {
         IAEKey metadata = resource(new AtomicInteger());
         IAEKey unencodable = (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
                 if (method.getName()
-                    .equals("web$getKey")) throw new IllegalArgumentException("Native NBT cannot be encoded");
+                    .equals("web$getCopiedKey")) throw new IllegalArgumentException("Native NBT cannot be encoded");
                 if (method.getName()
                     .equals("web$copyIdentity")) return proxy;
                 return method.invoke(metadata, args);
@@ -930,7 +1058,6 @@ class StorageCaptureTest {
         };
         IAEGrid grid = grid(Collections.emptyList(), Collections.singletonList(stack));
         StorageCapture capture = new StorageCapture(grid, 10);
-        assertTrue(metadata.web$supportsStableIdentity());
         capture.recordFlow(unencodable, Long.MAX_VALUE, 3);
         capture.recordFlow(unencodable, 1, 0);
         StorageObservation observed = capture.observe(grid, 1000, true);
@@ -938,31 +1065,25 @@ class StorageCaptureTest {
         assertTrue(
             observed.flows()
                 .isEmpty());
-        assertNull(
-            observed.unkeyed()
-                .get(0)
-                .resource()
-                .description()
-                .itemKey());
-        assertEquals(
-            21,
-            observed.unkeyed()
-                .get(0)
-                .resource()
-                .quantity());
+        assertTrue(
+            observed.rows()
+                .isEmpty());
         capture.recordFlow(unencodable, 2, 0);
         StorageObservation update = capture.observe(grid, 2000, false);
-        assertEquals(
-            1,
-            update.unkeyed()
-                .size());
+        assertTrue(
+            update.rows()
+                .isEmpty());
         assertTrue(
             update.flows()
                 .isEmpty());
         assertFalse(update.flowComplete());
     }
 
-    static IAEKey unsupported(boolean claimsSupport) {
+    static IAEKey unsupported(boolean canCopy) {
+        return unsupported(canCopy, false);
+    }
+
+    private static IAEKey unsupported(boolean canCopy, boolean throwsOnEncode) {
         return (IAEKey) Proxy
             .newProxyInstance(IAEKey.class.getClassLoader(), new Class<?>[] { IAEKey.class }, (proxy, method, args) -> {
                 switch (method.getName()) {
@@ -970,12 +1091,13 @@ class StorageCaptureTest {
                         return System.identityHashCode(proxy);
                     case "equals":
                         return proxy == args[0];
-                    case "web$supportsStableIdentity":
-                        return claimsSupport;
                     case "web$copyIdentity":
-                        if (claimsSupport) return proxy;
-                        throw new AssertionError("Unsupported resource must not be copied");
+                        return canCopy ? proxy : null;
                     case "web$getKey":
+                    case "web$getCopiedKey":
+                        if (throwsOnEncode) throw new UnsupportedOperationException();
+                        return null;
+                    case "web$getAddonType":
                         return null;
                     case "web$getRegistryNamespace":
                         return "test";
@@ -1143,6 +1265,11 @@ class StorageCaptureTest {
     }
 
     static IAEGrid grid(List<IAEKey> craftables, List<IAEGenericStack> stacks) {
+        return grid(craftables, stacks, new AtomicInteger(), new AtomicInteger());
+    }
+
+    private static IAEGrid grid(List<IAEKey> craftables, List<IAEGenericStack> stacks, AtomicInteger stockReads,
+        AtomicInteger craftableReads) {
         IStackList list = new IStackList() {
 
             public long web$getAmount(IAEKey key) {
@@ -1150,6 +1277,7 @@ class StorageCaptureTest {
             }
 
             public Iterable<IAEGenericStack> web$stacks() {
+                stockReads.incrementAndGet();
                 return stacks;
             }
         };
@@ -1176,8 +1304,22 @@ class StorageCaptureTest {
         IAECraftingGrid crafting = (IAECraftingGrid) Proxy.newProxyInstance(
             IAECraftingGrid.class.getClassLoader(),
             new Class<?>[] { IAECraftingGrid.class },
-            (proxy, method, args) -> method.getName()
-                .equals("web$isCurrentlyCraftable") ? craftables.contains(args[0]) : new HashSet<>(craftables));
+            (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("web$isCurrentlyCraftable")) return craftables.contains((IAEKey) args[0]);
+                if (method.getName()
+                    .equals("web$getCraftables")) {
+                    craftableReads.incrementAndGet();
+                    return new HashSet<>(craftables);
+                }
+                if (method.getName()
+                    .equals("hashCode")) return System.identityHashCode(proxy);
+                if (method.getName()
+                    .equals("equals")) return proxy == args[0];
+                if (method.getName()
+                    .equals("toString")) return "Test crafting grid";
+                throw new AssertionError(method);
+            });
         return (IAEGrid) Proxy.newProxyInstance(
             IAEGrid.class.getClassLoader(),
             new Class<?>[] { IAEGrid.class },
@@ -1199,10 +1341,14 @@ class StorageCaptureTest {
     }
 
     static IAEKey resource(AtomicInteger copies, StableKey itemKey) {
+        return resource(copies, itemKey, ResourceType.ITEM);
+    }
+
+    private static IAEKey resource(AtomicInteger copies, StableKey itemKey, ResourceType type) {
         return new IAEKey() {
 
             public @NotNull ResourceType web$getResourceType() {
-                return ResourceType.ITEM;
+                return type;
             }
 
             public @NotNull StableKey web$getKey() {

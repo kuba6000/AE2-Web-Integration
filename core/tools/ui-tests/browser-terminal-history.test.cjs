@@ -393,7 +393,7 @@ test('Minecraft names retain formatting across crafting plans, CPU work and hist
     await historyResource.locator('code').waitFor();
     assert.equal(await historyResource.getByText('example:cobalt_ingot', { exact: true }).isVisible(), true);
     await assertFormatted(page.getByRole('heading', { name: 'Cobalt Ingot', level: 3, exact: true }));
-    await assertFormatted(historyResource.getByRole('heading', { name: 'Cobalt Ingot', exact: true }));
+    await assertFormatted(historyResource.getByRole('heading', { level: 4, name: /Cobalt Ingot/ }));
 });
 
 test('Minecraft classic palette, obfuscation and literal HTML remain safe and readable', async (t) => {
@@ -647,7 +647,7 @@ test('terminal displays structured registry and optional resource metadata witho
             quantity: 12,
             craftable: false,
             resourceType: 'OTHER',
-            itemKey: null
+            itemKey: 'essentia'
         }
     ];
     await page.goto(`${base}#/grids/${gridA}/items`);
@@ -672,7 +672,7 @@ test('terminal displays structured registry and optional resource metadata witho
     assert.doesNotMatch(await details.innerText(), /Components:|Damage:/);
     await page.getByRole('button', { name: /Essentia/ }).click();
     assert.doesNotMatch(await details.innerText(), /Components:|Damage:|null|undefined/);
-    assert.equal(await details.locator('code').count(), 0);
+    assert.deepEqual(await details.locator('code').allTextContents(), ['essentia']);
     const search = page.getByRole('searchbox', { name: 'Search resources' });
     const names = () => page.locator('#items strong').allTextContents();
     await search.fill('@example');
@@ -707,11 +707,17 @@ test('CPU work, plans and history retain resources with unavailable registry met
         componentCount: 0,
         damage: 0
     };
-    const finalOutput = { ...metadata, itemKey: null, icon: null, quantity: 12 };
-    options.plan = { ...readyPlan, plan: [{ ...readyPlan.plan[0], ...metadata }] };
-    options.cpuDetails = { 'cpu-a': { ...cpuWork, finalOutput, items: [{ ...cpuWork.items[0], ...metadata }] } };
+    const finalOutput = { ...metadata, itemKey: 'essentia', icon: null, quantity: 12 };
+    options.plan = { ...readyPlan, plan: [{ ...readyPlan.plan[0], ...metadata, itemKey: 'essentia' }] };
+    options.cpuDetails = {
+        'cpu-a': { ...cpuWork, finalOutput, items: [{ ...cpuWork.items[0], ...metadata, itemKey: 'essentia' }] }
+    };
     options.history = [{ ...historyEntry, finalOutput }];
-    options.historyDetail = { ...historyDetail, finalOutput, items: [{ ...historyDetail.items[0], ...metadata }] };
+    options.historyDetail = {
+        ...historyDetail,
+        finalOutput,
+        items: [{ ...historyDetail.items[0], ...metadata, itemKey: 'essentia' }]
+    };
     await page.goto(`${base}#/grids/${gridA}/plans/7`);
     const resource = page
         .getByRole('list', { name: 'Plan resources', exact: true })
@@ -737,6 +743,7 @@ test('CPU work, plans and history retain resources with unavailable registry met
     await page.goto(`${base}#/grids/${gridA}/history/1`);
     const historyResource = page.getByRole('region', { name: 'Essentia', exact: true });
     await historyResource.locator('summary').click();
+    assert.equal(await historyResource.getByRole('img', { name: 'Final product', exact: true }).count(), 1);
     await historyResource.getByRole('list', { name: 'Exact intervals', exact: true }).waitFor();
     assert.equal(await historyResource.locator('code').count(), 0);
     await page.getByRole('heading', { name: 'Essentia', level: 3, exact: true }).waitFor();
@@ -773,6 +780,31 @@ test('terminal sort criterion cycles independently of order and persists both', 
     assert.deepEqual(await names(), ['Gamma', 'Beta', 'Alpha']);
     assert.equal(await sort.getAttribute('aria-pressed'), null);
     assert.equal(await order.getAttribute('aria-pressed'), null);
+});
+
+test('terminal filters addon types by ID across reloads while retaining unknown resources', async (t) => {
+    const { page, options, base } = await fixture(t);
+    const aspect = { ...iron, resourceType: 'OTHER', addonType: { id: 'thaumic.api.IEssentia', label: 'Essentia' } };
+    options.itemsA = [
+        { ...aspect, displayName: 'Aer', itemKey: 'aer' },
+        { ...aspect, displayName: 'Ignis', itemKey: 'ignis' },
+        { ...aspect, displayName: 'Unknown', itemKey: 'unknown', addonType: null }
+    ];
+    await page.goto(base + '#/grids/' + gridA + '/items');
+    await page.locator('#items button').first().waitFor();
+    const toggle = page.getByRole('button', { name: 'Additional resource types' });
+    await toggle.click({ timeout: 3000 });
+    const check = page.getByRole('checkbox', { name: 'Essentia' });
+    await check.uncheck();
+    assert.deepEqual(await page.locator('#items strong').allTextContents(), ['Unknown']);
+    const renamedType = { ...aspect.addonType, label: 'Aspects' };
+    options.itemsA = options.itemsA.map((row) => (row.addonType ? { ...row, addonType: renamedType } : row));
+    await page.reload();
+    await toggle.click();
+    const renamed = page.getByRole('checkbox', { name: 'Aspects' });
+    assert.equal(await renamed.isChecked(), false);
+    await renamed.check();
+    assert.deepEqual(await page.locator('#items strong').allTextContents(), ['Aer', 'Ignis', 'Unknown']);
 });
 
 test('terminal item and fluid switches intersect filters and preserve other resource kinds', async (t) => {
@@ -1099,7 +1131,10 @@ test('history preserves entry identity and opens measured cancelled work through
 test('history opens a deeply scrolled job at the start of its detail and preserves ordinary reading position', async (t) => {
     const { page, options, base } = await refreshingFixture(t);
     options.history = Array.from({ length: 30 }, (_, index) => ({ ...historyEntry, id: index + 1 }));
-    options.historyDetail = { ...historyDetail, items: Array.from({ length: 20 }, () => historyDetail.items[0]) };
+    options.historyDetail = {
+        ...historyDetail,
+        items: Array.from({ length: 20 }, (_, index) => ({ ...historyDetail.items[0], itemKey: 'part-' + index }))
+    };
     await page.goto(`${base}#/grids/${gridA}/history`);
     const last = page.getByRole('link', { name: /Iron Ingot.*#30$/ });
     await last.scrollIntoViewIfNeeded();
@@ -1310,7 +1345,7 @@ test('history exposes resource and provider intervals with their correct locatio
     const { page, options, base } = await fixture(t);
     options.historyDetail = {
         ...historyDetail,
-        items: [...historyDetail.items, { ...historyDetail.items[0], timings: [] }]
+        items: [...historyDetail.items, { ...historyDetail.items[0], itemKey: 'other-variant', timings: [] }]
     };
     await page.goto(`${base}#/grids/${gridA}/history/1`);
     await page.getByRole('list', { name: 'Resources', exact: true }).waitFor();

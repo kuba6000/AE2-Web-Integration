@@ -644,6 +644,12 @@ class StandingOrderEngineTest extends GridTestScope {
         ItemIdentityRequestTest.Resource variant = new ItemIdentityRequestTest.Resource("missing variant", 0, false) {
 
             @Override
+            public @NotNull IAEKey web$copyIdentity() {
+                // This immutable test variant keeps its base normalizer on the retained identity.
+                return this;
+            }
+
+            @Override
             public StableKey web$getBaseKey() {
                 return key("base variant");
             }

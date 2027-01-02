@@ -32,26 +32,20 @@ public final class StorageObservationFixtures {
         Map<StableKey, ResourceDescriptor> descriptions = new HashMap<>();
         List<StorageObservation.Row> rows = new ArrayList<>();
         List<StorageObservation.Flow> flows = new ArrayList<>();
-        List<StorageObservation.UnkeyedRow> unkeyed = new ArrayList<>();
         for (Row row : resources) {
             ResourceDescriptor description = row.resource()
                 .description();
-            if (description.itemKey() == null)
-                unkeyed.add(new StorageObservation.UnkeyedRow(row.resource(), row.craftable()));
-            else {
-                descriptions.put(description.itemKey(), description);
-                rows.add(
-                    new StorageObservation.Row(
-                        description.itemKey(),
-                        row.resource()
-                            .quantity(),
-                        row.craftable()));
-            }
+            descriptions.put(description.itemKey(), description);
+            rows.add(
+                new StorageObservation.Row(
+                    description.itemKey(),
+                    row.resource()
+                        .quantity(),
+                    row.craftable()));
         }
         for (Flow flow : transfers) {
             ResourceDescriptor description = flow.resource()
                 .description();
-            if (description.itemKey() == null) continue;
             descriptions.put(description.itemKey(), description);
             flows.add(
                 new StorageObservation.Flow(
@@ -61,6 +55,6 @@ public final class StorageObservationFixtures {
                     flow.input() > 0 ? 1 : 0,
                     flow.output() > 0 ? 1 : 0));
         }
-        return new StorageObservation(at, full, complete, stock, rows, flows, descriptions, unkeyed);
+        return new StorageObservation(at, full, complete, stock, rows, flows, descriptions);
     }
 }

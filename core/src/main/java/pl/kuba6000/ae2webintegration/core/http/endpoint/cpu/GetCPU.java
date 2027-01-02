@@ -145,7 +145,6 @@ public final class GetCPU extends LiveSnapshotRequest {
                         bootstrap.header(),
                         bootstrap.rows(),
                         bootstrap.descriptions(),
-                        bootstrap.unkeyed(),
                         bootstrap.at(),
                         mappings),
                     mappings,
@@ -160,21 +159,15 @@ public final class GetCPU extends LiveSnapshotRequest {
             HTTP_OK,
             new Response(
                 ApiStatus.OK,
-                clusterData(
-                    header,
-                    observation.rows(),
-                    observation.descriptions(),
-                    observation.unkeyed(),
-                    now,
-                    mappings),
+                clusterData(header, observation.rows(), observation.descriptions(), now, mappings),
                 mappings));
     }
 
     private static @NotNull GetCPUClusterData clusterData(@NotNull CpuObservation.Header header,
-        @NotNull List<CpuObservation.Row> rows, @NotNull Map<StableKey, ResourceDescriptor> descriptions,
-        @NotNull List<CpuObservation.UnkeyedRow> unkeyed, long at, @Nullable IconMappings mappings) {
+        @NotNull List<CpuObservation.Row> rows, @NotNull Map<StableKey, ResourceDescriptor> descriptions, long at,
+        @Nullable IconMappings mappings) {
         GetCPUClusterData data = new GetCPUClusterData(header, at, mappings);
-        if (header.busy()) data.items = CpuTopic.items(rows, descriptions, unkeyed, header, at, mappings);
+        if (header.busy()) data.items = CpuTopic.items(rows, descriptions, header, at, mappings);
         return data;
     }
 

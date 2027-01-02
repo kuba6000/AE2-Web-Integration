@@ -182,17 +182,8 @@ class StandingOrderHttpTest {
                 key,
                 new ResourceDescriptor("example", resource.id, 0, 0, resource.id, ResourceType.ITEM, key, key));
         }
-        terminals.observed(
-            gridKey,
-            1,
-            new StorageObservation(
-                now,
-                true,
-                true,
-                rows,
-                Collections.emptyList(),
-                descriptions,
-                Collections.emptyList()));
+        terminals
+            .observed(gridKey, 1, new StorageObservation(now, true, true, rows, Collections.emptyList(), descriptions));
     }
 
     private static String key(ItemIdentityRequestTest.Resource resource) {

@@ -26,9 +26,11 @@ export type AvailableUpdate = {
     releaseUrl: string;
     skipped: boolean;
 };
+export type AddonType = { id: string; label: string };
 export type ResourceDescription = {
+    itemKey: string;
     resourceType: 'ITEM' | 'FLUID' | 'OTHER';
-    itemKey: string | null;
+    addonType: AddonType | null;
     icon: IconReference | null;
     displayName: string;
     registryNamespace: string | null;
@@ -36,8 +38,7 @@ export type ResourceDescription = {
     componentCount: number;
     damage: number;
 };
-export type HistoricalResource = Omit<ResourceDescription, 'icon' | 'itemKey'> & {
-    itemKey: string;
+export type HistoricalResource = Omit<ResourceDescription, 'icon'> & {
     icon?: IconReference | null;
 };
 export type ResourceStack = ResourceDescription & {
@@ -77,12 +78,11 @@ export type RecentTracking = {
     resources: Record<string, RecentResource>;
 };
 /** Changes to one live keyed list; updates carry absolute values for rows that already exist. */
-export type LiveDelta<Row, Update> = {
+export type LiveDelta<Row extends { itemKey: string }, Update extends { itemKey: string }> = {
     view: TerminalView;
     updates: Update[];
     definitions: Row[];
     removed: string[];
-    unkeyed?: Row[] | null;
     icons: IconMetadata | null;
 };
 export type StoredResourceUpdate = { itemKey: string; quantity: number; craftable: boolean };
@@ -130,6 +130,7 @@ export type ResourceResponse<T> = {
     recent?: RecentTracking;
     nextAfter?: string | null;
     lastObservedAt?: Record<string, number>;
+    addonTypes?: AddonType[];
     activity?: Record<string, ActivityTotals>;
     stock?: Record<string, StockObservation>;
     windowEnd?: number;
@@ -402,9 +403,9 @@ export type StandingOrderReason =
     | 'NO_IDLE_PLAYER_CPU'
     | 'SELECTED_CPU_UNAVAILABLE'
     | 'CALCULATION_SLOTS_FULL';
-/** An ingredient a blocked calculation lacked; `resource` is null when the server cannot name it. */
+/** A blocked calculation's missing ingredient, identified by its exact resource key. */
 export type StandingOrderMissingIngredient = {
-    resource: string | null;
+    resource: string;
     displayName: string;
     amount: number;
     icon?: IconReference | null;

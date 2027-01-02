@@ -16,6 +16,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 
 import pl.kuba6000.ae2webintegration.core.ae2request.async.IAsyncRequest;
+import pl.kuba6000.ae2webintegration.core.api.AddonType;
 import pl.kuba6000.ae2webintegration.core.api.ResourceType;
 import pl.kuba6000.ae2webintegration.core.grid.GridPersistentData;
 import pl.kuba6000.ae2webintegration.core.http.endpoint.grid.GetGridSettings;
@@ -189,7 +190,8 @@ class TrackingResourcesRequestTest extends GridTestScope {
     @Test
     void explorerSortsAndEmptyDeviceTotalsRespectResourceUnits() {
         try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
-            StableKey grid = GRID_IDENTITIES.getKey(TestGridFixtures.grid(41, 42));
+            TestGridFixtures.TestGrid liveGrid = TestGridFixtures.grid(41, 42);
+            StableKey grid = GRID_IDENTITIES.getKey(liveGrid);
             WebPrincipal user = TestGridFixtures.principal(42);
             assertNotNull(grid);
             JsonObject all = devices(user, grid, "").getAsJsonObject("unattributed");
@@ -233,6 +235,8 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "OK",
                 request(user, grid, "&sort=OPERATIONS").get("status")
                     .getAsString());
+            // The registry holds only weak references. Keep the fixture online through the last request.
+            assertSame(liveGrid, GRID_IDENTITIES.getGrid(grid));
         }
     }
 
@@ -273,6 +277,8 @@ class TrackingResourcesRequestTest extends GridTestScope {
                 "&limit=101",
                 "&sort=INVALID",
                 "&type=INVALID",
+                "&type=ITEM&addonType=essentia",
+                "&addonType=essentia",
                 "&sort=STOCK",
                 "&deviceId=0",
                 "&deviceId=02",
@@ -282,6 +288,78 @@ class TrackingResourcesRequestTest extends GridTestScope {
                     request(user, gridKey, params).get("status")
                         .getAsString(),
                     params);
+        }
+    }
+
+    @Tag(CompatibilityTags.SQLITE)
+    @Test
+    void archivedAddonDiscoveryAndFilteringUseTheLastCapturedType() throws Exception {
+        try (CraftingHistoryWorld ignored = new CraftingHistoryWorld(gridSave)) {
+            TestGridFixtures.TestGrid grid = TestGridFixtures.grid(41, 42);
+            StableKey gridKey = GRID_IDENTITIES.getKey(grid);
+            assertNotNull(gridKey);
+            StorageTrackingService service = CoreEngine.getStorageTracking();
+            assertNotNull(service);
+            StableKey key = StableKey.random();
+            AddonType type = new AddonType("mod:essentia", "Essentia");
+            ResourceDescriptor aer = new ResourceDescriptor(
+                null,
+                null,
+                0,
+                0,
+                "Aer",
+                ResourceType.OTHER,
+                key,
+                null,
+                type);
+            service.open(gridKey, 1);
+            assertTrue(
+                service.submit(
+                    gridKey,
+                    1,
+                    new StorageObservation(
+                        System.currentTimeMillis(),
+                        true,
+                        true,
+                        true,
+                        Collections.singletonList(new StorageObservation.Row(key, 17, false)),
+                        Collections.emptyList(),
+                        Collections.singletonMap(key, aer)),
+                    true,
+                    false,
+                    0));
+            WebPrincipal admin = WebPrincipal.admin();
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (request(admin, gridKey, "").getAsJsonArray("data")
+                .size() == 0 && System.nanoTime() < deadline) Thread.sleep(10);
+            grid.web$getControllers()
+                .forEach(GRID_IDENTITIES::controllerRemoved);
+            GRID_IDENTITIES.saveIfDirty();
+            String query = "&archive=true&type=OTHER&addonType=";
+            JsonObject empty = request(admin, gridKey, query + "mod%3AEssentia");
+            assertEquals(
+                0,
+                empty.getAsJsonArray("data")
+                    .size());
+            JsonObject discovered = empty.getAsJsonArray("addonTypes")
+                .get(0)
+                .getAsJsonObject();
+            assertEquals(
+                type.id(),
+                discovered.get("id")
+                    .getAsString());
+            assertEquals(
+                type.label(),
+                discovered.get("label")
+                    .getAsString());
+            JsonObject row = request(admin, gridKey, query + "mod%3Aessentia").getAsJsonArray("data")
+                .get(0)
+                .getAsJsonObject();
+            assertEquals(
+                "OTHER",
+                row.get("resourceType")
+                    .getAsString());
+            assertEquals(discovered, row.get("addonType"));
         }
     }
 
@@ -317,8 +395,7 @@ class TrackingResourcesRequestTest extends GridTestScope {
                         true,
                         Arrays.asList(new StorageObservation.Row(a, 1, false), new StorageObservation.Row(b, 2, false)),
                         Collections.emptyList(),
-                        descriptions,
-                        Collections.emptyList()),
+                        descriptions),
                     true,
                     false,
                     0));

@@ -126,7 +126,7 @@ public record CraftingTraceCapture(@Nullable Integer root, boolean simulated,
         }
 
         /** Invokes the native description supplier only after entry admission; rejection returns -1. */
-        public int addResource(@NotNull Supplier<ResourceDescriptor> descriptor) {
+        public int addResource(@NotNull Supplier<@Nullable ResourceDescriptor> descriptor) {
             return budget.addResource(descriptor);
         }
 

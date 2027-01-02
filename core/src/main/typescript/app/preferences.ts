@@ -1,4 +1,5 @@
 import { createSettings } from './storage.js';
+import { isAddonTypeId } from './addon-types.js';
 
 export type Preferences = {
     language: string;
@@ -10,6 +11,7 @@ export type Preferences = {
     filter: 'all' | 'stored' | 'craftable';
     showItems: boolean;
     showFluids: boolean;
+    hiddenAddonTypes: string[];
     autoRefresh: boolean;
 };
 
@@ -26,6 +28,7 @@ export function createPreferences(base: URL) {
         filter: 'all',
         showItems: true,
         showFluids: true,
+        hiddenAddonTypes: [],
         autoRefresh: true
     };
     const allowed = {
@@ -36,6 +39,7 @@ export function createPreferences(base: URL) {
         filter: ['all', 'stored', 'craftable']
     };
     function isValid<K extends keyof Preferences>(name: K, value: unknown): value is Preferences[K] {
+        if (name === 'hiddenAddonTypes') return Array.isArray(value) && value.every(isAddonTypeId);
         if (name === 'autoRefresh' || name === 'showItems' || name === 'showFluids') return typeof value === 'boolean';
         if (name === 'selectedGridKey')
             return value === null || (typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value));

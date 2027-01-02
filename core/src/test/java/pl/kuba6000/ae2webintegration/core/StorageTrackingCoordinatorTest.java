@@ -431,12 +431,15 @@ class StorageTrackingCoordinatorTest extends GridTestScope {
         data.getSettings()
             .setStorageTracked(history);
         AtomicInteger admissions = new AtomicInteger();
-        ItemIdentityRequestTest.Resource transientItem = new ItemIdentityRequestTest.Resource("transient", 1, false) {
+        ItemIdentityRequestTest.Resource transientItem = new ItemIdentityRequestTest.Resource(
+            "transient-" + history,
+            1,
+            false) {
 
             @Override
-            public boolean web$supportsStableIdentity() {
+            public @NotNull IAEKey web$copyIdentity() {
                 admissions.incrementAndGet();
-                return true;
+                return super.web$copyIdentity();
             }
         };
         try (StorageTrackingService service = new StorageTrackingService(new InMemoryStorageHistoryStore(), 100);

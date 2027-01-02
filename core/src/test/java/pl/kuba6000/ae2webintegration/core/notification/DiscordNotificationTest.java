@@ -326,7 +326,7 @@ class DiscordNotificationTest {
             "Factory \"A\" – Łódź",
             "Assembly CPU",
             new ResourceSnapshot(
-                new ResourceDescriptor("minecraft", "rail", 0, 0, name, ResourceType.ITEM, null, null),
+                new ResourceDescriptor("minecraft", "rail", 0, 0, name, ResourceType.ITEM, StableKey.random(), null),
                 4096),
             "16m 42s",
             cancelled,

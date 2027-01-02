@@ -206,7 +206,7 @@ class CoreEngineTest {
     @Test
     @Tag(GSON)
     @Tag(SQLITE)
-    void mixedNetworkShowsUnkeyedResourcesButPersistsOnlySupportedIdentities() throws Exception {
+    void mixedNetworkShowsAndPersistsOnlySupportedIdentities() throws Exception {
         IAE previous = AE2Controller.AE2Interface;
         CoreEngine.init(new TestPlatform(configRoot, false));
         Config.INSTANCE.general.port = 0;
@@ -227,29 +227,8 @@ class CoreEngineTest {
                     return this;
                 }
             };
-            ItemIdentityRequestTest.Resource essentia = new ItemIdentityRequestTest.Resource("essentia", 73, false) {
-
-                @Override
-                public boolean web$supportsStableIdentity() {
-                    return false;
-                }
-
-                @Override
-                public @NotNull ResourceType web$getResourceType() {
-                    return ResourceType.OTHER;
-                }
-
-                @Override
-                public @NotNull StableKey web$getKey() {
-                    throw new AssertionError("Unkeyed resource must not be encoded");
-                }
-
-                @Override
-                public @NotNull IAEKey web$copyIdentity() {
-                    throw new AssertionError("Unkeyed resource must not be retained for tracking");
-                }
-            };
-            ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(771003, iron, water, essentia);
+            ItemIdentityRequestTest.Grid grid = new ItemIdentityRequestTest.Grid(771003, iron, water);
+            grid.rows.add(new CpuFixtures.Stack(ItemIdentityRequestTest.unsupportedResource(false), 73));
             StableKey key = TestGridFixtures.resolvedKey(grid);
             GridPersistentData data = GRID_IDENTITIES.getPersistentData(key);
             assertNotNull(data);
@@ -266,22 +245,17 @@ class CoreEngineTest {
             JsonArray rows = new JsonParser().parse(request.getJSON())
                 .getAsJsonObject()
                 .getAsJsonArray("data");
-            assertEquals(3, rows.size());
-            JsonObject custom = null;
+            assertEquals(2, rows.size());
             for (JsonElement element : rows) {
                 JsonObject row = element.getAsJsonObject();
-                if (row.get("resourceType")
-                    .getAsString()
-                    .equals("OTHER")) custom = row;
+                assertNotEquals(
+                    "OTHER",
+                    row.get("resourceType")
+                        .getAsString());
+                assertFalse(
+                    row.get("itemKey")
+                        .isJsonNull());
             }
-            assertNotNull(custom);
-            assertEquals(
-                73,
-                custom.get("quantity")
-                    .getAsLong());
-            assertTrue(
-                custom.get("itemKey")
-                    .isJsonNull());
             assertNull(grid.web$getStorageCapture(), "A plain request does not start tracking");
             CoreEngine.onServerTick();
             StorageTrackingService service = CoreEngine.getStorageTracking();

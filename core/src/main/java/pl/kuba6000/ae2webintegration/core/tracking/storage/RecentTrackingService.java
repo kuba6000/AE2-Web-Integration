@@ -64,8 +64,6 @@ public final class RecentTrackingService implements AutoCloseable {
         long cost = 1L + observation.rows()
             .size()
             + observation.flows()
-                .size()
-            + observation.unkeyed()
                 .size();
         if (cost > maximumRows
             || !offer(key, state, observation, stockSample, flowSample, observation.observedAt(), (int) cost)) {

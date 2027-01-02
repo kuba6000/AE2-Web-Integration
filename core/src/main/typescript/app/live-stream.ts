@@ -3,7 +3,7 @@ import type { EventHandlers } from './api.js';
 
 export type LiveStreamState = { status: 'connecting'; lastEventAt: null } | { status: 'live'; lastEventAt: number };
 
-/** Accepted delta content. `rows` is present only when keyed or unkeyed rows changed. */
+/** Accepted delta content. `rows` is present only when rows changed. */
 export type LiveChange<Row> = {
     rows: { all: Row[]; keyed: ReadonlyMap<string, Row> } | null;
     icons: IconMetadata | null;
@@ -37,7 +37,7 @@ const reconnectDelayMillis = 2000;
 
 /** One live subscription of a keyed list: events, icon pages, revision checks and keyed apply. */
 export function createLiveStream<
-    Row extends { itemKey: string | null; icon: IconReference | null },
+    Row extends { itemKey: string; icon: IconReference | null },
     Update extends { itemKey: string },
     Delta extends LiveDelta<Row, Update>
 >(host: LiveStreamHost<Row, Delta>) {
@@ -154,17 +154,17 @@ export function createLiveStream<
                     });
                     icons = { ...delta.icons, pages, animations };
                 }
-                host.section?.(delta, remap);
                 let rows: LiveChange<Row>['rows'] = null;
-                if (delta.definitions.length || delta.updates.length || delta.removed.length || delta.unkeyed) {
-                    const existing = host.rows();
+                if (delta.definitions.length || delta.updates.length || delta.removed.length) {
                     const keyed = new Map<string, Row>();
-                    for (const row of existing) {
-                        if (row.itemKey) keyed.set(row.itemKey, row);
-                    }
+                    for (const row of host.rows()) keyed.set(row.itemKey, row);
                     for (const removed of delta.removed) keyed.delete(removed);
                     for (const row of delta.definitions) {
-                        if (row.itemKey) keyed.set(row.itemKey, remap(row));
+                        if (typeof row.itemKey !== 'string' || !row.itemKey) {
+                            resync();
+                            return;
+                        }
+                        keyed.set(row.itemKey, remap(row));
                     }
                     for (const update of delta.updates) {
                         const row = keyed.get(update.itemKey);
@@ -174,9 +174,9 @@ export function createLiveStream<
                         }
                         keyed.set(update.itemKey, { ...row, ...update });
                     }
-                    const unkeyed = delta.unkeyed?.map(remap) ?? existing.filter((row) => !row.itemKey);
-                    rows = { all: [...keyed.values(), ...unkeyed], keyed };
+                    rows = { all: [...keyed.values()], keyed };
                 }
+                host.section?.(delta, remap);
                 host.apply({ rows, icons });
                 view = delta.view;
                 host.changed();

@@ -72,11 +72,11 @@ public abstract class LiveTopic {
      * keys exceed the bound is ended with a reset instead of growing without limit.
      */
     protected final void publish(@NotNull Set<StableKey> changed, @NotNull Set<StableKey> definitions,
-        boolean unkeyedChanged, @NotNull Set<StableKey> summaryKeys, boolean summaryChanged) {
+        @NotNull Set<StableKey> summaryKeys, boolean summaryChanged) {
         revision++;
         for (LiveSubscription subscriber : subscribers) {
             if (subscriber.end != null) continue;
-            subscriber.accept(changed, definitions, unkeyedChanged, summaryKeys, summaryChanged);
+            subscriber.accept(changed, definitions, summaryKeys, summaryChanged);
             if (subscriber.pendingKeys() > MAX_PENDING_KEYS) subscriber.end("reset");
         }
     }

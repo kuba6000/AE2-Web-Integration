@@ -345,6 +345,7 @@ test('CPU terminal hides stored-only resources, sorts explicit quantities and pr
         items: [
             {
                 ...cpuWork.items[0],
+                itemKey: 'zinc',
                 displayName: 'Zinc',
                 registryNamespace: 'minecraft',
                 registryPath: 'zinc',
@@ -354,6 +355,7 @@ test('CPU terminal hides stored-only resources, sorts explicit quantities and pr
             },
             {
                 ...cpuWork.items[0],
+                itemKey: 'alpha',
                 displayName: 'Alpha',
                 registryNamespace: 'minecraft',
                 registryPath: 'unique_pending',
@@ -363,6 +365,7 @@ test('CPU terminal hides stored-only resources, sorts explicit quantities and pr
             },
             {
                 ...cpuWork.items[0],
+                itemKey: 'beta',
                 displayName: 'Beta',
                 registryNamespace: 'ae2',
                 registryPath: 'beta',
@@ -372,6 +375,7 @@ test('CPU terminal hides stored-only resources, sorts explicit quantities and pr
             },
             {
                 ...cpuWork.items[0],
+                itemKey: 'mixed',
                 displayName: '§aMixed',
                 registryNamespace: 'other',
                 registryPath: 'mixed',
@@ -442,6 +446,7 @@ test('CPU tiles show elapsed shares and retain precise processing-share sorting 
     const items = [
         {
             ...cpuWork.items[0],
+            itemKey: 'alpha',
             displayName: 'Alpha',
             registryNamespace: 'example',
             registryPath: 'alpha',
@@ -451,6 +456,7 @@ test('CPU tiles show elapsed shares and retain precise processing-share sorting 
         },
         {
             ...cpuWork.items[0],
+            itemKey: 'beta',
             displayName: 'Beta',
             registryNamespace: 'example',
             registryPath: 'beta',
@@ -460,6 +466,7 @@ test('CPU tiles show elapsed shares and retain precise processing-share sorting 
         },
         {
             ...cpuWork.items[0],
+            itemKey: 'stored',
             displayName: 'Stored',
             registryNamespace: 'example',
             registryPath: 'stored',
@@ -471,6 +478,7 @@ test('CPU tiles show elapsed shares and retain precise processing-share sorting 
         },
         {
             ...cpuWork.items[0],
+            itemKey: 'waiting',
             displayName: 'Waiting',
             registryNamespace: 'example',
             registryPath: 'waiting',
@@ -618,6 +626,7 @@ test('CPU terminal scrolls resources within desktop and mobile viewports while c
         items: Array.from({ length: 120 }, (_, index) => ({
             ...cpuWork.items[0],
             registryNamespace: 'example',
+            itemKey: String(index),
             registryPath: `resource_${index}`,
             displayName: `Resource ${String(index).padStart(3, '0')}`
         }))

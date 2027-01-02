@@ -21,6 +21,7 @@ public final class TrackedResource extends ResourceDescription {
             resource.componentCount(),
             resource.damage(),
             resource.resourceType(),
+            resource.addonType(),
             resource.itemKey(),
             icon);
         this.quantity = Long.toString(quantity);

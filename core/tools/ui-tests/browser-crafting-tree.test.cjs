@@ -26,7 +26,7 @@ const resources = names.map((displayName, id) => ({
     componentCount: 0,
     damage: 0,
     resourceType: 'ITEM',
-    itemKey: null,
+    itemKey: 'resource-' + id,
     icon: { page: 0, x: (id % 2) * 64, y: 0 },
     missingAmount: '0',
     missing: false
@@ -119,6 +119,16 @@ async function openRecipe(page) {
     await expand(page, 'Recipe');
     await card(page, 'Plate').first().waitFor();
 }
+
+test('a partial tree explains that a resource may lack an identifier', async (t) => {
+    const page = await openTree(t, undefined, (url) => {
+        const result = tree(url);
+        result.data.partial = true;
+        return result;
+    });
+    await card(page, 'Machine').first().waitFor();
+    assert.match(await page.locator('.tree-message').innerText(), /server limits.*resource identifiers/i);
+});
 
 test('tree cards show resource icons, recipe craft counts and ingredient children without duplicate outputs', async (t) => {
     const page = await openTree(t);

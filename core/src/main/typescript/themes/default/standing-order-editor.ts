@@ -202,7 +202,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
     function createRatioFields(index: () => number | undefined) {
         const wrap = element('div', '', 'standing-order-ratio');
         const picker = createResourcePicker(
-            (item) => edit({ type: 'ratio', index: index(), field: 'reference', value: item.itemKey! }, item),
+            (item) => edit({ type: 'ratio', index: index(), field: 'reference', value: item.itemKey }, item),
             { craftableOnly: false, retry: () => void application.refresh(), changed: iconsChanged }
         );
         const reference = field(picker.choice);
@@ -256,7 +256,7 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
         legend.append(row.title, row.comparison);
         row.remove.type = 'button';
         const picker = createResourcePicker(
-            (item) => edit({ type: 'conditionResource', index: row.index, resource: { itemKey: item.itemKey! } }, item),
+            (item) => edit({ type: 'conditionResource', index: row.index, resource: { itemKey: item.itemKey } }, item),
             { craftableOnly: false, retry: () => void application.refresh(), changed: iconsChanged }
         );
         const resourceField = field(picker.choice, 'standing-order-condition-resource');
@@ -279,10 +279,11 @@ export function createStandingOrderEditor(application: ThemeApplication, iconsCh
 
     const craftSet = element('fieldset', '', 'standing-order-section');
     const craftLegend = element('legend');
-    const target = createResourcePicker(
-        (item) => edit({ type: 'target', resource: { itemKey: item.itemKey! } }, item),
-        { craftableOnly: true, retry: () => void application.refresh(), changed: iconsChanged }
-    );
+    const target = createResourcePicker((item) => edit({ type: 'target', resource: { itemKey: item.itemKey } }, item), {
+        craftableOnly: true,
+        retry: () => void application.refresh(),
+        changed: iconsChanged
+    });
     const targetField = field(target.choice);
     targetField.wrap.append(targetField.text, target.element, targetField.error);
     const amountType = element('select');

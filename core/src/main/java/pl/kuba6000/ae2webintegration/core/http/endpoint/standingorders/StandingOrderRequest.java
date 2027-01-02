@@ -137,9 +137,7 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
             for (ResourceSnapshot stack : snapshot.missing()) {
                 ResourceDescriptor descriptor = stack.description();
                 StableKey exact = descriptor.itemKey();
-                StableKey lookup = exact != null ? exact : descriptor.baseKey();
-                IconMappings.Reference icon = mappings == null || lookup == null ? null
-                    : mappings.resolve(lookup, descriptor.baseKey());
+                IconMappings.Reference icon = mappings == null ? null : mappings.resolve(exact, descriptor.baseKey());
                 missing.add(new MissingIngredient(exact, descriptor.displayName(), stack.quantity(), icon));
             }
             return new Status(
@@ -158,13 +156,13 @@ public abstract class StandingOrderRequest extends IAsyncRequest {
     }
 
     /**
-     * @param resource    exact resource identifier, or null when the server cannot name it
+     * @param resource    exact resource identifier, including the variant
      * @param displayName original resource name
      * @param amount      positive quantity missing from this calculation
      * @param icon        optional exact or base variant image within this response's icon tables
      */
     @Desugar
-    public record MissingIngredient(@Nullable StableKey resource, @NotNull String displayName, long amount,
+    public record MissingIngredient(@NotNull StableKey resource, @NotNull String displayName, long amount,
         @Nullable IconMappings.Reference icon) {}
 
     protected final @Nullable StandingOrderEditor editor() {
